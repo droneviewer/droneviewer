@@ -2,19 +2,45 @@
 
 ## Avant ce dépôt
 
-Le projet a commencé bien avant sa mise en forme actuelle :
-une première carte mémoire conserve les dates, les essais et
-les solutions retenues à l'époque par son auteur. Cette
-antériorité sera relue et datée ici, et les choix anciens
-seront confrontés aux choix actuels : ce qui a été gardé, ce
-qui a été abandonné, et pourquoi. Un projet qui montre son
-historique est un projet qui dure.
+Le projet a commencé bien avant sa mise en forme actuelle.
+La première carte mémoire, relue en lecture seule le
+20 décembre 2026, date les essais : **septembre 2025**, sur la
+même Banana Pi M2 Zero, sous Armbian bookworm. Le nom
+`droneviewer`, le point d'accès du même nom, l'entrée RTMP du
+drone et la lecture dans le navigateur existaient déjà.
+
+Ce qui a été gardé : le nom, la carte, le point d'accès, le
+RTMP en entrée, le flux de test Big Buck Bunny, l'idée SBS,
+le réflexe de documenter les commandes dans un README.
+Ce qui a changé : Docker, nginx-rtmp et SRS ont laissé la
+place à des services natifs et à WebRTC, la latence HLS de
+quelques secondes à une fraction de seconde, et le
+transcodage SBS sur la carte à une duplication côté
+téléphone. Les bonnes idées de 2025 — segments HLS d'une
+seconde, copie sans transcodage, ffmpeg minimal compilé sur
+mesure, scripts de démarrage à la publication du flux —
+annonçaient déjà les choix de 2026.
 
 ## Chronologie
 
-- **Avant décembre 2026** — premiers essais de l'auteur,
-  conservés sur l'ancienne carte mémoire. Détail à
-  reconstituer depuis les dates des fichiers.
+- **2 septembre 2025** — la carte prend le nom
+  `droneviewer`, point d'accès Wi-Fi du même nom.
+- **3 septembre 2025** — premier serveur vidéo : nginx-rtmp
+  en conteneur Docker, lecture HLS dans le navigateur,
+  page de test.
+- **7 septembre 2025** — images Docker maison, ffmpeg
+  compilé, première page SBS.
+- **12 au 14 septembre 2025** — configurations nginx
+  datées, contexte de construction complet : SRS compilé,
+  ffmpeg minimal, scripts copie et SBS lancés à la
+  publication du flux.
+- **16 septembre 2025** — exploration de SRS en source.
+- **18 septembre 2025** — README de l'auteur : URLs de
+  push et de lecture, commandes Docker, flux de test,
+  variante SRS et flux SBS.
+- **Octobre 2025** — la carte continue de vivre et de se
+  mettre à jour, puis le projet sommeille jusqu'en
+  décembre 2026.
 - **16 décembre 2026** — formulation du projet : portail
   captif éphémère sur petite carte Linux, flux d'un drone
   grand public partagé avec les accompagnants sur leur propre
