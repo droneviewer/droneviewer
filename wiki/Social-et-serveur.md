@@ -47,7 +47,7 @@ Rien d'autre.
 - Chaque rendez-vous : pseudo, position, horaires, invités
   annoncés, notes moyennes, et lien « Ajouter à mon agenda »
   (.ics avec rappel 30 min par défaut).
-- Abonnement au calendrier complet : `/calendar.ics`.
+- Aucun .ics en téléchargement public : l'invitation ne part que par email depuis l'adresse du projet.
 - Aucune donnée personnelle au-delà du pseudo choisi et de la
   position publiée volontairement.
 
@@ -138,7 +138,6 @@ coordonnées exactes et liens carte ne voyagent que dans le
 
 Détail complet dans `server/README.md`. En résumé :
 `POST /api/sessions` (avec `starts_at` optionnel),
-`GET /api/sessions/<id>.ics`, `GET /calendar.ics`,
 `POST /api/sessions/<id>/guests`,
 `POST /api/sessions/<id>/ratings`,
 `POST /api/sessions/<id>/heartbeat`,

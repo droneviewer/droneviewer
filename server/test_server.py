@@ -213,16 +213,16 @@ class ServerTest(unittest.TestCase):
         session = self.call("GET", "/api/sessions")["json"]["sessions"][0]
         self.assertEqual(session["state"], "upcoming")
         ics = self.call("GET", "/api/sessions/%s.ics" % created["id"])
-        self.assertTrue(ics["status"].startswith("200"), ics)
-        text = ics["body"].decode()
+        self.assertTrue(ics["status"].startswith("404"), ics)
+        text = server.calendar_ics([session], "http://test", 30)
         self.assertIn("BEGIN:VCALENDAR", text)
         self.assertIn("UID:%s@droneviewer" % created["id"], text)
         self.assertIn("DTSTART:", text)
         self.assertNotIn("GEO:", text)  # exact seulement par email
         self.assertIn("BEGIN:VALARM", text)
         self.assertIn("TRIGGER:-PT30M", text)
-        calendar = self.call("GET", "/calendar.ics")["body"].decode()
-        self.assertIn(created["id"], calendar)
+        calendar = self.call("GET", "/calendar.ics")
+        self.assertTrue(calendar["status"].startswith("404"))
 
     def test_uuid7_unique_and_sortable(self):
         ids = [server.new_uuid7(1_700_000_000_000 + i * 1000)
@@ -341,9 +341,8 @@ class ServerTest(unittest.TestCase):
     def test_presentation_message_and_courtesy(self):
         created = self.create(
             place_name="Plaine de jeux")["json"]
-        ics = self.call(
-            "GET", "/api/sessions/%s.ics" % created["id"]
-        )["body"].decode()
+        session = self.call("GET", "/api/sessions")["json"]["sessions"][0]
+        ics = server.calendar_ics([session], "http://test", 30)
         self.assertIn("session drone", ics)
         self.assertIn("Plaine de jeux", ics)
         self.assertNotIn("google.com/maps", ics)
@@ -463,9 +462,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn('href="/confidentialite"', invite)
         self.assertIn("filmée ou enregistrée", invite)
         # Phrase droit à l'image aussi dans le .ics d'invitation.
-        ics = self.call(
-            "GET", "/api/sessions/%s.ics" % created["id"]
-        )["body"].decode()
+        session = self.call("GET", "/api/sessions")["json"]["sessions"][0]
+        ics = server.calendar_ics([session], "http://test", 30)
         self.assertIn("Droit à l'image", ics)
 
     def test_admin_moderation(self):

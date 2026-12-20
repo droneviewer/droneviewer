@@ -1004,7 +1004,7 @@ class Server:
             "token": token,
             "starts_at": fields["starts_at"],
             "ends_at": fields["ends_at"],
-            "ics_url": "%s/api/sessions/%s.ics"
+            "invite_url": "%s/invite/%s"
                        % (self.base_url(environ), session_id),
             "email_sent": email_sent,
         })
@@ -1096,7 +1096,7 @@ class Server:
             conn.close()
         return self.respond_json(start_response, "201 Created", {
             "guest_id": guest_id, "token": token,
-            "ics_url": "%s/api/sessions/%s.ics"
+            "invite_url": "%s/invite/%s"
                        % (self.base_url(environ), session_id)})
 
     def add_feedback(self, environ, start_response, session_id):
@@ -1221,36 +1221,6 @@ class Server:
             "sessions": sessions, "total": total,
             "limit": limit, "offset": offset})
 
-    def session_ics_route(self, environ, start_response, session_id):
-        conn = connect(self.db_path)
-        try:
-            row = self.load_session(conn, session_id)
-            session = session_public(conn, row, int(self.clock()))
-        finally:
-            conn.close()
-        text = calendar_ics([session], self.base_url(environ),
-                            self.reminder_min(environ))
-        return self.respond_ics(
-            start_response, text,
-            "droneviewer-%s.ics" % session_id[:8])
-
-    def calendar_route(self, environ, start_response):
-        """Calendrier abonnable : sessions à venir et en cours."""
-        now = int(self.clock())
-        conn = connect(self.db_path)
-        try:
-            rows = conn.execute(
-                "SELECT * FROM sessions WHERE cancelled_at IS NULL "
-                "AND ends_at > ? ORDER BY starts_at",
-                (now,)).fetchall()
-            sessions = [session_public(conn, row, now) for row in rows]
-        finally:
-            conn.close()
-        text = calendar_ics(sessions, self.base_url(environ),
-                            self.reminder_min(environ))
-        return self.respond_ics(start_response, text,
-                                "droneviewer-sessions.ics")
-
     def invite_page(self, environ, start_response, session_id):
         """Page « recevoir l'invitation » : saisie email spectateur."""
         conn = connect(self.db_path)
@@ -1326,7 +1296,7 @@ class Server:
         return self.respond_json(start_response, "200 OK", {
             "email_sent": sent,
             "organizer_notified": organizer_notified,
-            "ics_url": "%s/api/sessions/%s.ics"
+            "invite_url": "%s/invite/%s"
                        % (self.base_url(environ), session_id)})
 
     def push_subscribe(self, environ, start_response):
@@ -1811,17 +1781,10 @@ class Server:
             if match and method == "POST":
                 return self.invite_send(
                     environ, start_response, match.group(1))
-            if path == "/calendar.ics" and method == "GET":
-                return self.calendar_route(environ, start_response)
             if path == "/api/sessions" and method == "GET":
                 return self.list_route(environ, start_response)
             if path == "/api/sessions" and method == "POST":
                 return self.create_session(environ, start_response)
-            match = re.fullmatch(
-                r"/api/sessions/(%s)\.ics" % UUID_RE, path)
-            if match and method == "GET":
-                return self.session_ics_route(
-                    environ, start_response, match.group(1))
             match = re.fullmatch(
                 r"/api/sessions/(%s)/heartbeat" % UUID_RE, path)
             if match and method == "POST":
@@ -1917,8 +1880,6 @@ placeholder="vous@exemple.fr"></label><br>
 <button>Recevoir l'invitation par email</button>
 </form>
 <p id="result"></p>
-<p>Ou directement : <a href="/api/sessions/%s.ics">télécharger
-le .ics</a>.</p>
 <script>
 document.getElementById('invite').addEventListener(
 'submit', function(event) {
@@ -1933,8 +1894,8 @@ document.getElementById('invite').addEventListener(
   .then(function(d) {
     document.getElementById('result').textContent = d.email_sent
       ? 'Invitation envoyée, vérifiez votre boîte mail.'
-      : "L'envoi email n'est pas configuré sur ce serveur : "
-        + 'téléchargez le .ics ci-dessous.';
+      : "L'envoi email n'est pas configuré sur ce serveur, "
+        + 'réessayez plus tard.';
   });
 });
 </script>
@@ -1943,8 +1904,7 @@ document.getElementById('invite').addEventListener(
         format_time(session["starts_at"]),
         format_time(session["ends_at"]),
         html.escape(IMAGE_NOTICE),
-        captcha,
-        session["id"])
+        captcha)
 
 
 def render_admin_login(message=""):
@@ -2358,8 +2318,8 @@ def render_session(session):
             for guest in session["guests"])
     ics_link = ""
     if state in ("upcoming", "ongoing"):
-        ics_link = ('<br>📅 <a href="/api/sessions/%s.ics">'
-                    "Ajouter à mon agenda (.ics, rappel 30 min)</a>"
+        ics_link = ('<br>📅 <a href="/invite/%s">'
+                    "Recevoir l'invitation par email (.ics, rappel 30 min)</a>"
                     % session["id"])
     return """<article class="session %s">
 <h2>%s <span class="state">%s</span></h2>
@@ -2438,9 +2398,7 @@ aucun service commercial, aucune publicité, développé bénévolement
 sur le temps libre de son auteur.</p>
 <p class="sub">Des opérateurs partagent leur session de vol comme un
 rendez-vous : ajoutez-la à votre agenda, venez assister au vol en
-vrai, connectez-vous à leur point d'accès droneviewer sur place.<br>
-📅 <a href="/calendar.ics">S'abonner au calendrier des sessions
-(.ics)</a></p>
+vrai, connectez-vous à leur point d'accès droneviewer sur place.</p>
 %s
 <p><button id="push">🔔 Recevoir les notifications des
 nouvelles sessions</button></p>

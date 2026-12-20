@@ -102,10 +102,8 @@ priment sur les variables d'environnement équivalentes.
   stockage). `duration_min` 15 à 480, défaut 120.
   Réponse 201 : `{"id", "token", "starts_at", "ends_at", "ics_url"}`,
   jeton organisateur stocké haché (SHA-256).
-- `GET /api/sessions/<id>.ics` : le rendez-vous iCalendar
   (`DTSTART`/`DTEND`, `GEO`, `VALARM` de rappel,
   `?reminder_min=30` par défaut, 0 pour aucun).
-- `GET /calendar.ics` : calendrier abonnable des sessions à venir
   et en cours.
 - `POST /api/sessions/<id>/guests` : un spectateur s'annonce,
   `{"pseudo"}` → `{"guest_id", "token", "ics_url"}`.
