@@ -1,0 +1,24 @@
+[Unit]
+Description={{ droneviewer_user }} lightweight analytics collector (all modes, low priority)
+After=droneviewer-firstboot.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/analytics.py
+Restart=always
+RestartSec=5
+User={{ droneviewer_user }}
+Nice=10
+CPUWeight=30
+CPUAffinity=2 3
+IOSchedulingClass=idle
+OOMScoreAdjust=500
+MemoryMax=48M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/{{ droneviewer_user }} /run/{{ droneviewer_user }}
+
+[Install]
+WantedBy=multi-user.target

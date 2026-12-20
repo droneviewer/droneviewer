@@ -1,0 +1,9 @@
+---
+- name: droneviewer
+  hosts: droneviewer
+  become: true
+  roles:
+    - {role: base, tags: [base]}
+    - {role: network, tags: [network]}
+    - {role: video, tags: [video]}
+    - {role: app, tags: [app]}

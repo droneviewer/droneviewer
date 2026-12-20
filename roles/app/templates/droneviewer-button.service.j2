@@ -1,0 +1,17 @@
+[Unit]
+Description={{ droneviewer_user }} PWR button (short press Wi-Fi toggle, long press poweroff)
+After=systemd-udevd.service droneviewer-net.service
+Wants=droneviewer-net.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/button.py
+Restart=always
+RestartSec=3
+Nice=5
+CPUWeight=50
+CPUAffinity=2 3
+OOMScoreAdjust=500
+MemoryMax=32M
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

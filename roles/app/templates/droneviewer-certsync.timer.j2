@@ -1,0 +1,11 @@
+[Unit]
+Description=droneviewer certificate sync daily and at boot
+
+[Timer]
+OnBootSec=2min
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

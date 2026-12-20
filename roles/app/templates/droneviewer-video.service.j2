@@ -1,0 +1,24 @@
+[Unit]
+Description={{ droneviewer_user }} video server (go2rtc default, MediaMTX alternative)
+After=droneviewer-firstboot.service
+[Service]
+Type=simple
+User={{ droneviewer_user }}
+ExecStart=/usr/local/lib/{{ droneviewer_user }}/video.sh
+Restart=always
+RestartSec=2
+# Relais video prioritaire, tous les coeurs (runtime Go :
+# GOMAXPROCS explicite = 4 Cortex-A7, aucune affinite qui
+# enfermerait go2rtc/MediaMTX sur un coeur).
+Environment=GOMAXPROCS=4
+Nice=-5
+CPUWeight=200
+OOMScoreAdjust=-500
+MemoryHigh=192M
+MemoryMax=256M
+LimitNOFILE=4096
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target

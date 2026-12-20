@@ -1,0 +1,47 @@
+# Changelog
+
+Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/),
+versions en [semver](https://semver.org/lang/fr/) : `MAJEUR.MINEUR.CORRECTIF`.
+Une version n'est publiée (tag + release GitHub) qu'après test sur la
+carte de référence, plusieurs jours et itérations, dans les contextes
+d'usage réels — voir le processus de release dans le wiki.
+
+## [Non publié]
+
+### Modifié
+- Admin alignée sur le style de la page kiosque : fond sombre,
+  cartes arrondies, boutons pilule bleus, même palette.
+
+### Ajouté
+- Serveur social : page publique `/confidentialite` (données
+  traitées, durées, droits, droit à l'image ; adresse de contact
+  à compléter avant mise en service), modération des sessions
+  dans `/admin` (annulation confirmée et journalisée, sans email
+  ni coordonnées exactes affichés), sauvegarde cohérente de la
+  base téléchargeable par l'admin (`/admin/sauvegarde.sqlite3`,
+  API backup SQLite ; procédure d'export planifié et de
+  restauration dans le wiki, aucun cron configuré).
+- Bouton **Mise à jour** dans l'admin, à côté d'un champ **URL du
+  dépôt source** éditable (dépôt GitHub en cible ; URL de manifeste
+  de release acceptée pour tester le flux avant publication) :
+  vérifie la dernière release, télécharge, vérifie le checksum
+  quand il est publié,
+  sauvegarde le code actuel, installe, redémarre les services,
+  revient en arrière automatiquement en cas d'échec. Refusé pendant
+  un flux. Configuration, réseaux connus et vidéos intacts.
+- Versionnement du projet (`VERSION`, ce changelog), pipeline CI/CD
+  complet : CI à chaque push/pull request, CD par tag de release
+  (archive, checksum, notes), déploiement par le bouton de mise à
+  jour, porte humaine de test terrain avant tout tag, gabarits de
+  pull request et de retour d'expérience, Dependabot.
+
+## [0.9.0] - 2026-12-19
+
+Première version préparée pour publication. Prototype validé sur
+Banana Pi M2 Zero : portail captif AP ouvert, bascule client/AP au
+bouton, Internet Gateway AP+client, RTMP DJI vers WebRTC sans
+transcodage, vue SBS Cardboard, admin toujours disponible,
+enregistrement SD et galeries, relais RTMP sortant avec audio
+silencieux optionnel, mode démo, analytics, DLNA au calme, annonce
+Bluetooth, page d'accueil grand public. Push RTMP depuis un vrai
+drone DJI encore à valider en conditions réelles.

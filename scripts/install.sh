@@ -1,0 +1,211 @@
+#!/bin/sh
+# droneviewer — installation par scripting système (sans Ansible).
+#
+# Projet personnel partagé tel quel : aucun support, aucune maintenance,
+# aucune garantie, aucune responsabilité. Lisez ce script avant de
+# l'exécuter en root, adaptez les variables ci-dessous, et comprenez ce
+# qu'il change sur votre machine (paquets, utilisateur, services systemd,
+# gestionnaires réseau concurrents si vous l'autorisez explicitement).
+#
+# Usage, depuis la racine du dépôt, sur la carte cible (Debian / Armbian
+# et dérivés) :
+#   sudo sh scripts/install.sh
+#   sudo DV_DISABLE_NETWORK_MANAGERS=1 sh scripts/install.sh
+#
+# Secrets : ce script n'en contient aucun et n'en demande aucun.
+# - Réseaux Wi-Fi connus : créez éventuellement, hors dépôt,
+#   /etc/droneviewer/known-networks.json (format : liste JSON d'objets
+#   {"ssid": "...", "psk": "...", "ig": false}), permissions 600.
+#   Le script ne l'écrase jamais s'il existe.
+# - Mot de passe admin : définissez-le après installation avec
+#   droneviewer-set-password, ou déposez un hash dans
+#   /etc/droneviewer/admin.hash (600). Le script ne l'écrase jamais.
+# - Clés SSH : déposez vos clés publiques vous-même dans le compte créé.
+
+set -eu
+
+# ---------------------------------------------------------------- variables
+DV_USER="${DV_USER:-droneviewer}"
+DV_TIMEZONE="${DV_TIMEZONE:-Europe/Paris}"
+DV_WIFI_IFACE="${DV_WIFI_IFACE:-wlan0}"
+DV_AP_SSID="${DV_AP_SSID:-droneviewer}"
+DV_AP_IP="${DV_AP_IP:-192.168.4.1}"
+DV_AP_CHANNEL="${DV_AP_CHANNEL:-6}"
+DV_COUNTRY="${DV_COUNTRY:-FR}"
+DV_STREAM_NAME="${DV_STREAM_NAME:-dji}"
+DV_VIDEO_ENGINE="${DV_VIDEO_ENGINE:-go2rtc}"   # go2rtc uniquement ici
+DV_GO2RTC_VERSION="${DV_GO2RTC_VERSION:-1.11.0}"
+DV_GO2RTC_SHA256="${DV_GO2RTC_SHA256:-}"       # à épingler, recommandé
+DV_ENABLE_BUTTON="${DV_ENABLE_BUTTON:-0}"      # 1 si bouton GPIO/evdev
+# droneviewer pilote hostapd/wpa_supplicant/dhcpcd lui-même. Mettre à 1
+# désactive NetworkManager et systemd-networkd s'ils sont présents.
+DV_DISABLE_NETWORK_MANAGERS="${DV_DISABLE_NETWORK_MANAGERS:-0}"
+DV_START_SERVICES="${DV_START_SERVICES:-1}"
+
+# ------------------------------------------------------------------ contrôles
+[ "$(id -u)" = "0" ] || { echo "À lancer en root (sudo)." >&2; exit 1; }
+command -v apt-get >/dev/null || { echo "apt-get introuvable : OS Debian-like requis." >&2; exit 1; }
+command -v systemctl >/dev/null || { echo "systemd requis." >&2; exit 1; }
+[ "$DV_VIDEO_ENGINE" = "go2rtc" ] || {
+  echo "Ce script n'installe que go2rtc ; pour MediaMTX, voir le wiki, page Reproduction Ansible." >&2
+  exit 1
+}
+
+REPO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+APP_FILES="$REPO_DIR/roles/app/files"
+TEMPLATES="$REPO_DIR/roles"
+[ -d "$APP_FILES" ] || { echo "Code applicatif introuvable dans $APP_FILES" >&2; exit 1; }
+
+case "$(uname -m)" in
+  armv7l) DV_ARCH=arm ;;
+  aarch64) DV_ARCH=arm64 ;;
+  x86_64) DV_ARCH=amd64 ;;
+  *) echo "Architecture non gérée : $(uname -m)" >&2; exit 1 ;;
+esac
+
+echo "droneviewer : installation pour $DV_USER, AP $DV_AP_SSID ($DV_AP_IP), go2rtc $DV_GO2RTC_VERSION ($DV_ARCH)"
+
+# -------------------------------------------------------------------- paquets
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends \
+  python3 hostapd dnsmasq wpasupplicant dhcpcd5 iw iproute2 \
+  avahi-daemon bluez openssl ca-certificates curl tzdata openssh-server
+
+# ---------------------------------------------------------------- utilisateur
+if ! id "$DV_USER" >/dev/null 2>&1; then
+  useradd --create-home --shell /bin/bash "$DV_USER"
+fi
+install -d -o "$DV_USER" -m 0700 "/home/$DV_USER/.ssh"
+touch "/home/$DV_USER/.ssh/authorized_keys"
+chown "$DV_USER" "/home/$DV_USER/.ssh/authorized_keys"
+chmod 0600 "/home/$DV_USER/.ssh/authorized_keys"
+
+# ---------------------------------------------------------------- répertoires
+install -d -o "$DV_USER" -m 0755 \
+  /etc/droneviewer /usr/local/lib/droneviewer \
+  /usr/local/share/droneviewer/portal /usr/local/share/droneviewer/admin \
+  /usr/local/share/droneviewer/wiki \
+  /var/lib/droneviewer/media
+
+# Hors-ligne (chroot) comme sur la carte : timedatectl exige systemd en PID 1.
+ln -sf "/usr/share/zoneinfo/$DV_TIMEZONE" /etc/localtime
+printf '%s\n' "$DV_TIMEZONE" > /etc/timezone
+
+# ------------------------------------------------------------- code applicatif
+for f in manager.py button.py admin.py portal.py recorder.py relay.py \
+         demo.py analytics.py dlna.py silence_aac.py updater.py video.sh; do
+  install -m 0755 "$APP_FILES/$f" "/usr/local/lib/droneviewer/$f"
+done
+for f in index.html index-minimal.html style.css config.js; do
+  install -m 0644 "$APP_FILES/portal/$f" "/usr/local/share/droneviewer/portal/$f"
+done
+install -m 0644 "$APP_FILES/admin/analytics.html" \
+  /usr/local/share/droneviewer/admin/analytics.html
+# Wiki embarque : documentation lisible hors-ligne dans l'admin.
+for f in "$REPO_DIR"/wiki/*.md; do
+  [ -f "$f" ] && install -m 0644 "$f" /usr/local/share/droneviewer/wiki/
+done
+install -m 0755 "$APP_FILES/droneviewer-set-password" \
+  /usr/local/sbin/droneviewer-set-password
+# Version et depot GitHub des releases (bouton Mise a jour de l'admin).
+# DV_GITHUB_REPO au format OWNER/droneviewer, vide = bouton inactif.
+install -m 0644 "$REPO_DIR/VERSION" \
+  /etc/droneviewer/version 2>/dev/null || echo "0.0.0" > /etc/droneviewer/version
+printf '{"repo": "%s"}\n' "${DV_GITHUB_REPO:-}" > /etc/droneviewer/update.json
+chmod 0644 /etc/droneviewer/update.json
+
+# --------------------------------------------------------------- configuration
+# Rendu minimal des templates Jinja2 du dépôt (variables simples uniquement).
+render() {
+  sed \
+    -e "s|{{ droneviewer_user }}|$DV_USER|g" \
+    -e "s|{{ droneviewer_wifi_iface }}|$DV_WIFI_IFACE|g" \
+    -e "s|{{ droneviewer_ap_ssid }}|$DV_AP_SSID|g" \
+    -e "s|{{ droneviewer_ap_ip }}|$DV_AP_IP|g" \
+    -e "s|{{ droneviewer_ap_channel }}|$DV_AP_CHANNEL|g" \
+    -e "s|{{ droneviewer_country }}|$DV_COUNTRY|g" \
+    -e "s|{{ droneviewer_stream_name }}|$DV_STREAM_NAME|g" \
+    -e "s|{{ droneviewer_video_engine }}|$DV_VIDEO_ENGINE|g" \
+    "$1"
+}
+
+render "$TEMPLATES/network/templates/config.json.j2" \
+  > /etc/droneviewer/config.json
+chmod 0644 /etc/droneviewer/config.json
+
+render "$TEMPLATES/video/templates/go2rtc.yaml.j2" \
+  > /etc/droneviewer/go2rtc.yaml
+chmod 0644 /etc/droneviewer/go2rtc.yaml
+
+# Réseaux connus : jamais écrasés, aucun secret dans ce script.
+if [ ! -e /etc/droneviewer/known-networks.json ]; then
+  printf '[]\n' > /etc/droneviewer/known-networks.json
+  echo "Réseaux connus : aucun. Éditez /etc/droneviewer/known-networks.json (600) ou passez par l'admin."
+fi
+chown root /etc/droneviewer/known-networks.json
+chmod 0600 /etc/droneviewer/known-networks.json
+
+# --------------------------------------------------------------------- go2rtc
+GO2RTC_URL="https://github.com/AlexxIT/go2rtc/releases/download/v${DV_GO2RTC_VERSION}/go2rtc_linux_${DV_ARCH}"
+TMP_BIN=$(mktemp)
+trap 'rm -f "$TMP_BIN"' EXIT INT TERM
+curl -fsSL "$GO2RTC_URL" -o "$TMP_BIN"
+if [ -n "$DV_GO2RTC_SHA256" ]; then
+  echo "$DV_GO2RTC_SHA256  $TMP_BIN" | sha256sum -c -
+else
+  echo "AVERTISSEMENT : checksum go2rtc non épinglé (DV_GO2RTC_SHA256 vide)." >&2
+fi
+install -m 0755 "$TMP_BIN" /usr/local/bin/go2rtc
+
+# -------------------------------------------------------------------- systemd
+for unit in net portal admin video dlna analytics recorder relay demo hostkeys; do
+  render "$TEMPLATES/app/templates/droneviewer-$unit.service.j2" \
+    > "/etc/systemd/system/droneviewer-$unit.service"
+  chmod 0644 "/etc/systemd/system/droneviewer-$unit.service"
+done
+if [ "$DV_ENABLE_BUTTON" = "1" ]; then
+  render "$TEMPLATES/app/templates/droneviewer-button.service.j2" \
+    > /etc/systemd/system/droneviewer-button.service
+  chmod 0644 /etc/systemd/system/droneviewer-button.service
+fi
+
+if [ "$DV_DISABLE_NETWORK_MANAGERS" = "1" ]; then
+  for mgr in NetworkManager systemd-networkd; do
+    systemctl disable --now "$mgr" 2>/dev/null || true
+  done
+else
+  echo "Gestionnaires réseau concurrents non touchés."
+  echo "Si NetworkManager/systemd-networkd gèrent le Wi-Fi, droneviewer ne pourra pas piloter l'AP : relancez avec DV_DISABLE_NETWORK_MANAGERS=1 en connaissance de cause."
+fi
+
+systemctl daemon-reload
+for unit in net portal admin video analytics recorder relay hostkeys; do
+  systemctl enable "droneviewer-$unit.service" >/dev/null
+done
+if [ "$DV_ENABLE_BUTTON" = "1" ]; then
+  systemctl enable droneviewer-button.service >/dev/null
+fi
+
+if [ "$DV_START_SERVICES" = "1" ]; then
+  for unit in net portal admin video analytics recorder relay; do
+    systemctl restart "droneviewer-$unit.service" || \
+      echo "Service droneviewer-$unit non démarré : voir journalctl -u droneviewer-$unit" >&2
+  done
+  if [ "$DV_ENABLE_BUTTON" = "1" ]; then
+    systemctl restart droneviewer-button.service || true
+  fi
+fi
+
+cat <<EOF
+
+Installation terminée.
+- Portail : http://$DV_AP_IP/ en mode point d'accès, ou l'adresse obtenue en mode client.
+- Admin : /admin sur la même adresse. Définissez le mot de passe avec :
+    sudo droneviewer-set-password
+- Flux entrant : rtmp://$DV_AP_IP:1935/$DV_STREAM_NAME
+- Journaux : journalctl -u droneviewer-net -u droneviewer-video -u droneviewer-portal
+
+Rappel : projet personnel, aucun support, aucune maintenance, aucune
+garantie, aucune responsabilité. Vérifiez ce que vous exposez.
+EOF

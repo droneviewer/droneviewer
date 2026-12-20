@@ -1,0 +1,51 @@
+---
+- name: Code applicatif
+  ansible.builtin.copy: {src: "{{ item }}", dest: "/usr/local/lib/droneviewer/{{ item }}", mode: "0755"}
+  loop: [manager.py, button.py, admin.py, portal.py, recorder.py, relay.py, demo.py, analytics.py, dlna.py, silence_aac.py, updater.py, video.sh]
+  notify: restart droneviewer
+- name: Portail
+  ansible.builtin.copy: {src: "portal/{{ item }}", dest: "/usr/local/share/droneviewer/portal/{{ item }}", mode: "0644"}
+  loop: [index.html, index-minimal.html, style.css, config.js]
+- name: Dashboard analytics
+  ansible.builtin.copy: {src: admin/analytics.html, dest: /usr/local/share/droneviewer/admin/analytics.html, mode: "0644"}
+- name: Wiki embarque (documentation hors-ligne dans l'admin)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/wiki/"
+    dest: /usr/local/share/droneviewer/wiki/
+    mode: "0644"
+- name: Outil mot de passe
+  ansible.builtin.copy: {src: droneviewer-set-password, dest: /usr/local/sbin/droneviewer-set-password, mode: "0755"}
+- name: Version installee
+  ansible.builtin.copy: {src: "{{ playbook_dir }}/VERSION", dest: /etc/droneviewer/version, mode: "0644"}
+- name: Configuration mise a jour GitHub
+  ansible.builtin.copy:
+    content: "{{ {'repo': droneviewer_github_repo} | to_json }}\n"
+    dest: /etc/droneviewer/update.json
+    mode: "0644"
+- name: Hash admin (vault, optionnel)
+  ansible.builtin.copy: {content: "{{ droneviewer_admin_password_hash }}\n", dest: /etc/droneviewer/admin.hash, owner: root, mode: "0600"}
+  when: droneviewer_admin_password_hash | length > 0
+  no_log: true
+- name: Unites systemd
+  ansible.builtin.template: {src: "droneviewer-{{ item }}.service.j2", dest: "/etc/systemd/system/droneviewer-{{ item }}.service", mode: "0644"}
+  loop: [net, portal, admin, video, dlna, analytics, recorder, relay, demo, hostkeys]
+  notify: [daemon-reload, restart droneviewer]
+- name: Bouton optionnel
+  ansible.builtin.template: {src: droneviewer-button.service.j2, dest: /etc/systemd/system/droneviewer-button.service, mode: "0644"}
+  when: droneviewer_enable_button
+- name: Bouton optionnel actif
+  ansible.builtin.systemd:
+    name: droneviewer-button
+    enabled: true
+    state: "{{ 'started' if (droneviewer_start_services | default(true)) else omit }}"
+    daemon_reload: true
+  when: droneviewer_enable_button
+# droneviewer_start_services=false pour un build d'image / chroot sans systemd
+# en PID 1 : les unites sont activees (symlinks) mais pas demarrees.
+- name: Services actifs
+  ansible.builtin.systemd:
+    name: "droneviewer-{{ item }}"
+    enabled: true
+    state: "{{ 'started' if (droneviewer_start_services | default(true)) else omit }}"
+    daemon_reload: true
+  loop: [net, portal, admin, video, analytics, recorder, relay, hostkeys]

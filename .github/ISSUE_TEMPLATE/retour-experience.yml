@@ -1,0 +1,28 @@
+name: Retour d'expérience
+description: Matériel, OS, ce qui a marché, ce qui a cassé, mesures
+title: "[Retour] "
+body:
+  - type: textarea
+    id: materiel
+    attributes:
+      label: Matériel et OS
+      description: Carte, radio Wi-Fi, antenne, OS et version, drone et téléphone pilote
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Voie de reproduction
+      description: Assistant IA, Ansible, scripting système, autre
+  - type: textarea
+    id: resultat
+    attributes:
+      label: Ce qui a marché, ce qui a cassé
+      description: Comportements observés, messages d'erreur, journaux utiles (sans secret)
+    validations:
+      required: true
+  - type: textarea
+    id: mesures
+    attributes:
+      label: Mesures
+      description: Latence, température, débit, portée, autonomie, si mesurés

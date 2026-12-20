@@ -1,0 +1,16 @@
+---
+- name: Architecture
+  ansible.builtin.set_fact:
+    dv_arch: "{{ {'armv7l':'arm','aarch64':'arm64','x86_64':'amd64'}.get(ansible_facts.architecture, ansible_facts.architecture) }}"
+- name: go2rtc
+  ansible.builtin.get_url:
+    url: "https://github.com/AlexxIT/go2rtc/releases/download/v{{ droneviewer_go2rtc_version }}/go2rtc_linux_{{ dv_arch }}"
+    dest: /usr/local/bin/go2rtc
+    mode: "0755"
+    checksum: "{{ droneviewer_binary_checksums.get('go2rtc_' ~ dv_arch, omit) }}"
+  when: droneviewer_video_engine == 'go2rtc'
+- name: Config go2rtc
+  ansible.builtin.template: {src: go2rtc.yaml.j2, dest: /etc/droneviewer/go2rtc.yaml, mode: "0644"}
+- name: MediaMTX (optionnel, archive officielle)
+  ansible.builtin.debug: {msg: "Installez MediaMTX {{ droneviewer_mediamtx_version }} pour {{ dv_arch }} depuis les releases officielles, checksum epingle, si vous basculez le moteur."}
+  when: droneviewer_video_engine == 'mediamtx'

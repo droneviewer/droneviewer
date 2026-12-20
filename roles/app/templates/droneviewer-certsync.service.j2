@@ -1,0 +1,7 @@
+[Unit]
+Description=droneviewer certificate sync
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/droneviewer/certsync.py

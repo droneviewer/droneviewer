@@ -1,0 +1,23 @@
+[Unit]
+Description={{ droneviewer_user }} DLNA gallery (calm mode only, stopped while streaming)
+After=droneviewer-firstboot.service
+# No [Install]: started/stopped by droneviewer-net manager exactly like
+# the admin interface (partitioning diffusion vs calm).
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/dlna.py --startup-delay 10
+Restart=on-failure
+RestartSec=5
+User={{ droneviewer_user }}
+Nice=10
+CPUWeight=50
+CPUAffinity=2 3
+IOSchedulingClass=idle
+OOMScoreAdjust=500
+MemoryMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/var/lib/{{ droneviewer_user }}/media

@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""droneviewer captive portal (port 80).
+
+Serves the fullscreen video page and answers the usual captive-portal
+detection probes with a redirect to the portal, so phones open it
+automatically. The page itself lives in
+/usr/local/share/droneviewer/portal/ (minimal built-in page; the
+simulation workstream's richer portal can replace index.html there).
+"""
+import json
+import os
+import re
+import socket
+import http.client
+import html as html_mod
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = "/usr/local/share/droneviewer/portal"
+ANALYTICS_SOCK = "/run/droneviewer/analytics.sock"
+# Whitelisted beacon fields only: analytics must never carry secrets.
+BEACON_FIELDS = ("sid", "ev", "screen", "viewport", "dpr", "orient",
+                 "lang", "sbs", "fs", "vw", "vh", "rtc", "dur")
+
+
+def parse_ua(ua):
+    """Tiny OS/browser guess from User-Agent (raw UA kept alongside)."""
+    os_name = "?"
+    for pat, name in ((r"Android", "Android"), (r"iPhone|iPad|iOS", "iOS"),
+                      (r"Windows", "Windows"), (r"Mac OS X|Macintosh", "macOS"),
+                      (r"Linux", "Linux")):
+        if re.search(pat, ua):
+            os_name = name
+            break
+    browser = "?"
+    for pat, name in ((r"Edg/", "Edge"), (r"OPR/|Opera", "Opera"),
+                      (r"Firefox/", "Firefox"), (r"CriOS|Chrome/", "Chrome"),
+                      (r"Safari/", "Safari")):
+        if re.search(pat, ua):
+            browser = name
+            break
+    return os_name, browser
+PROBES = ("/generate_204", "/gen_204", "/hotspot-detect.html",
+          "/library/test/success.html", "/ncsi.txt", "/connecttest.txt",
+          "/redirect", "/success.txt", "/canonical.html")
+
+
+CAPTIVE_PAGE = '<!doctype html><html lang="fr"><head><meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>droneviewer — bienvenue</title><style>\n*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;\nbackground:#0b0f14;color:#eef4f9}main{max-width:30rem;margin:0 auto;padding:1.1rem 1rem 2rem}\n.hero{text-align:center}h1{font-size:2rem;margin:.7rem 0 .25rem}\n.sub{color:#b8c4d0;margin:0 0 1rem;line-height:1.45}\na.btn{display:block;padding:1.05rem;border-radius:.9rem;background:#1f8fff;color:#fff;\ntext-decoration:none;font-size:1.2rem;font-weight:800;text-align:center}\n.url{color:#b8c4d0;font-size:.92rem;line-height:1.5;text-align:center}\n.url code{color:#fff;background:#1c2a38;padding:.12rem .4rem;border-radius:.35rem}\nsection{background:#121c26;border:1px solid #22344a;border-radius:1rem;\npadding:1rem 1.1rem;margin-top:1rem}h2{font-size:1.08rem;margin:.1rem 0 .6rem}\np,li{color:#c9d6e2;line-height:1.5}ol{margin:.4rem 0;padding-left:1.3rem}\n.qr{text-align:center}.qr svg{border-radius:.6rem}\n.legend{font-weight:700;color:#fff}\n.pwr{color:#7db8ff;font-weight:800}.rst{color:#fca5a5;font-weight:800}\n.led{color:#fecaca;font-weight:700}a.alt{color:#9fc9ff}\n.center{text-align:center}.orga{opacity:.92}.orga summary{cursor:pointer;color:#9fb6c9;font-size:.95rem}.orga p{font-size:.9rem}</style></head><body><main>\n<div class="hero"><svg viewBox="0 0 320 150" width="300" height="141" role="img" aria-label="Illustration d\'un drone type DJI Mini" style="max-width:100%;height:auto">\n<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#123a5c"/><stop offset="1" stop-color="#0b0f14"/></linearGradient></defs>\n<rect width="320" height="150" rx="16" fill="url(#sky)"/>\n<circle cx="272" cy="30" r="13" fill="#ffd97a" opacity=".9"/>\n<path d="M0 128 Q70 108 140 122 T320 116 V150 H0 Z" fill="#10251c"/>\n<g stroke="#dfe9f2" stroke-width="5" stroke-linecap="round">\n<path d="M138 74 L82 48"/><path d="M182 74 L238 48"/><path d="M140 92 L92 112"/><path d="M180 92 L228 112"/></g>\n<g fill="#9fb6c9"><ellipse cx="76" cy="44" rx="34" ry="5"/><ellipse cx="244" cy="44" rx="34" ry="5"/>\n<ellipse cx="86" cy="116" rx="30" ry="5"/><ellipse cx="234" cy="116" rx="30" ry="5"/></g>\n<g fill="#263746" stroke="#dfe9f2" stroke-width="2"><circle cx="76" cy="48" r="7"/><circle cx="244" cy="48" r="7"/>\n<circle cx="86" cy="112" r="7"/><circle cx="234" cy="112" r="7"/></g>\n<rect x="126" y="62" width="68" height="42" rx="18" fill="#e8eef4"/>\n<rect x="126" y="62" width="68" height="16" rx="8" fill="#c7d3de"/>\n<circle cx="160" cy="94" r="11" fill="#1b2a38"/><circle cx="160" cy="94" r="6" fill="#35b6ff"/>\n<circle cx="158" cy="92" r="2" fill="#fff"/>\n<path d="M140 104 l-6 14 M180 104 l6 14" stroke="#dfe9f2" stroke-width="4" stroke-linecap="round"/>\n<circle cx="160" cy="70" r="3" fill="#35d07f"/></svg>\n<h1>droneviewer</h1>\n<p class="sub">Bienvenue ! Vous êtes connecté au point d\'accès du drone.\nRegardez la caméra en direct, sans rien installer.</p>\n<a class="btn" href="intent://192.168.4.1/#Intent;scheme=http;action=android.intent.action.VIEW;end">▶ Ouvrir la vidéo</a>\n<p class="url">Ce bouton ouvre <code>http://192.168.4.1/</code> dans le vrai\nnavigateur du téléphone : c\'est l\'adresse fixe de droneviewer quand il émet\nson propre Wi-Fi. Si le bouton ne bascule pas, tapez cette adresse à la main,\nou essayez <code>http://droneviewer.local/</code>.</p>\n<p style="background:#3a2b00;border:1px solid #ffb020;border-radius:.8rem;padding:.9rem;text-align:left"><b>⚠ Votre téléphone peut afficher un avertissement : c\'est normal.</b> La vidéo vient du boîtier du drone, juste à côté de vous, pas d\'internet. Touchez <b>« Continuer »</b> pour la regarder. Rien n\'est demandé, aucun mot de passe.</p></div>\n\n<section><h2>Mode d\'emploi express</h2><ol>\n<li>Connectez-vous au Wi-Fi <b>droneviewer</b> : aucun mot de passe.</li>\n<li>Touchez <b>« Ouvrir la vidéo »</b> ci-dessus : le direct s\'affiche en plein écran.</li>\n<li>Icône <b>plein écran</b> pour agrandir, icône <b>masque</b> pour la vue\ndouble (SBS) dans un casque type Cardboard.</li>\n<li>Icône <b>film</b> pour revoir et télécharger les vidéos enregistrées après le vol.</li>\n</ol><p>Si l\'écran dit « pas de vidéo pour le moment », le drone ne diffuse\npas encore : patientez, l\'image arrivera toute seule.</p></section>\n\n<section class="qr"><h2>Partager la connexion</h2>\n<svg viewBox="-4 -4 37 37" width="180" height="180" role="img" aria-label="QR code Wi-Fi droneviewer"><rect x="-4" y="-4" width="37" height="37" fill="#fff"/><path d="M0 0h7v1h-7zM9 0h1v1h-1zM11 0h1v1h-1zM19 0h1v1h-1zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h6v1h-6zM15 1h3v1h-3zM20 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h6v1h-6zM16 2h1v1h-1zM18 2h1v1h-1zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM10 3h1v1h-1zM12 3h1v1h-1zM14 3h2v1h-2zM17 3h1v1h-1zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM9 4h1v1h-1zM11 4h2v1h-2zM14 4h1v1h-1zM18 4h2v1h-2zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM16 5h2v1h-2zM19 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM16 7h3v1h-3zM20 7h1v1h-1zM1 8h3v1h-3zM5 8h2v1h-2zM9 8h2v1h-2zM13 8h5v1h-5zM19 8h2v1h-2zM26 8h2v1h-2zM2 9h4v1h-4zM8 9h1v1h-1zM11 9h3v1h-3zM16 9h1v1h-1zM19 9h6v1h-6zM27 9h1v1h-1zM1 10h1v1h-1zM4 10h1v1h-1zM6 10h2v1h-2zM9 10h2v1h-2zM13 10h1v1h-1zM15 10h1v1h-1zM21 10h1v1h-1zM23 10h2v1h-2zM27 10h1v1h-1zM1 11h1v1h-1zM3 11h3v1h-3zM7 11h1v1h-1zM11 11h6v1h-6zM18 11h3v1h-3zM22 11h2v1h-2zM27 11h1v1h-1zM0 12h3v1h-3zM4 12h8v1h-8zM17 12h1v1h-1zM20 12h2v1h-2zM23 12h2v1h-2zM26 12h1v1h-1zM5 13h1v1h-1zM7 13h2v1h-2zM11 13h2v1h-2zM14 13h1v1h-1zM16 13h1v1h-1zM18 13h2v1h-2zM21 13h2v1h-2zM27 13h2v1h-2zM1 14h2v1h-2zM4 14h4v1h-4zM11 14h2v1h-2zM14 14h1v1h-1zM17 14h1v1h-1zM19 14h2v1h-2zM24 14h1v1h-1zM27 14h2v1h-2zM2 15h1v1h-1zM5 15h1v1h-1zM10 15h6v1h-6zM19 15h2v1h-2zM25 15h1v1h-1zM27 15h1v1h-1zM3 16h2v1h-2zM6 16h3v1h-3zM10 16h1v1h-1zM12 16h3v1h-3zM16 16h2v1h-2zM19 16h3v1h-3zM24 16h1v1h-1zM26 16h2v1h-2zM2 17h2v1h-2zM5 17h1v1h-1zM7 17h1v1h-1zM9 17h1v1h-1zM12 17h1v1h-1zM14 17h1v1h-1zM16 17h1v1h-1zM20 17h1v1h-1zM23 17h1v1h-1zM26 17h3v1h-3zM0 18h1v1h-1zM4 18h3v1h-3zM8 18h2v1h-2zM12 18h1v1h-1zM15 18h4v1h-4zM20 18h7v1h-7zM2 19h1v1h-1zM4 19h1v1h-1zM7 19h1v1h-1zM9 19h1v1h-1zM11 19h4v1h-4zM17 19h3v1h-3zM22 19h1v1h-1zM25 19h3v1h-3zM1 20h2v1h-2zM4 20h5v1h-5zM10 20h1v1h-1zM12 20h1v1h-1zM14 20h1v1h-1zM17 20h1v1h-1zM19 20h9v1h-9zM8 21h2v1h-2zM12 21h2v1h-2zM20 21h1v1h-1zM24 21h2v1h-2zM27 21h2v1h-2zM0 22h7v1h-7zM9 22h2v1h-2zM12 22h1v1h-1zM14 22h1v1h-1zM16 22h2v1h-2zM19 22h2v1h-2zM22 22h1v1h-1zM24 22h1v1h-1zM27 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h2v1h-2zM11 23h2v1h-2zM14 23h3v1h-3zM20 23h1v1h-1zM24 23h1v1h-1zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM10 24h1v1h-1zM13 24h1v1h-1zM15 24h1v1h-1zM18 24h1v1h-1zM20 24h5v1h-5zM27 24h2v1h-2zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM8 25h1v1h-1zM10 25h5v1h-5zM16 25h1v1h-1zM21 25h1v1h-1zM24 25h2v1h-2zM27 25h1v1h-1zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM8 26h1v1h-1zM10 26h2v1h-2zM13 26h5v1h-5zM20 26h1v1h-1zM25 26h2v1h-2zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM8 27h1v1h-1zM10 27h3v1h-3zM14 27h1v1h-1zM16 27h1v1h-1zM19 27h2v1h-2zM23 27h3v1h-3zM27 27h1v1h-1zM0 28h7v1h-7zM9 28h1v1h-1zM11 28h1v1h-1zM14 28h8v1h-8zM23 28h2v1h-2zM27 28h1v1h-1z" fill="#000"/></svg>\n<p class="legend">Scannez pour rejoindre le Wi-Fi droneviewer</p>\n<p>Montrez ce QR code à vos voisins : leur téléphone rejoindra le réseau\n<b>droneviewer</b> (ouvert, sans mot de passe), puis cette page s\'ouvrira.</p></section>\n\n<section class="orga"><details><summary>Pour l\'organisateur — aide-mémoire boutons</summary>\n<div class="center"><svg viewBox="0 0 340 210" width="240" height="148" role="img" aria-label="Schéma de la Banana Pi M2 Zero et de ses boutons PWR et RST" style="max-width:100%;height:auto">\n<rect x="70" y="38" width="210" height="118" rx="10" fill="#14532d" stroke="#4ade80" stroke-width="2"/>\n<text x="175" y="58" text-anchor="middle" fill="#bbf7d0" font-size="13" font-weight="700">Banana Pi M2 Zero</text>\n<!-- antenna -->\n<path d="M96 44 L52 10" stroke="#e5e7eb" stroke-width="5" stroke-linecap="round"/>\n<rect x="38" y="2" width="18" height="34" rx="8" transform="rotate(-38 47 19)" fill="#e5e7eb"/>\n<text x="30" y="52" fill="#b8c4d0" font-size="11">antenne</text>\n<!-- SoC + wifi module -->\n<rect x="140" y="72" width="52" height="40" rx="4" fill="#1f2937" stroke="#9ca3af"/>\n<text x="166" y="90" text-anchor="middle" fill="#e5e7eb" font-size="11">H2+</text>\n<text x="166" y="104" text-anchor="middle" fill="#9ca3af" font-size="9">processeur</text>\n<rect x="206" y="72" width="58" height="34" rx="4" fill="#374151" stroke="#9ca3af"/>\n<text x="235" y="92" text-anchor="middle" fill="#e5e7eb" font-size="10">Wi-Fi / BT</text>\n<!-- GPIO -->\n<g fill="#fbbf24"><circle cx="86" cy="140" r="2.4"/><circle cx="96" cy="140" r="2.4"/><circle cx="106" cy="140" r="2.4"/><circle cx="116" cy="140" r="2.4"/><circle cx="126" cy="140" r="2.4"/><circle cx="136" cy="140" r="2.4"/><circle cx="146" cy="140" r="2.4"/><circle cx="156" cy="140" r="2.4"/><circle cx="166" cy="140" r="2.4"/><circle cx="176" cy="140" r="2.4"/><circle cx="186" cy="140" r="2.4"/><circle cx="196" cy="140" r="2.4"/></g>\n<text x="86" y="132" fill="#b8c4d0" font-size="10">GPIO</text>\n<!-- HDMI -->\n<rect x="252" y="118" width="34" height="14" rx="3" fill="#111827" stroke="#9ca3af"/>\n<text x="269" y="146" text-anchor="middle" fill="#b8c4d0" font-size="10">HDMI</text>\n<!-- LED -->\n<circle cx="252" cy="56" r="6" fill="#ef4444" stroke="#fecaca" stroke-width="2"/>\n<text x="252" y="46" text-anchor="middle" fill="#fecaca" font-size="11" font-weight="700">LED</text>\n<!-- buttons row bottom edge: PWR near LED/HDMI side, RST, micro-USB -->\n<rect x="232" y="156" width="30" height="16" rx="4" fill="#2563eb" stroke="#bfdbfe" stroke-width="2"/>\n<text x="247" y="168" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">PWR</text>\n<rect x="192" y="156" width="30" height="16" rx="4" fill="#7f1d1d" stroke="#fca5a5" stroke-width="2"/>\n<text x="207" y="168" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">RST</text>\n<rect x="138" y="156" width="40" height="16" rx="4" fill="#111827" stroke="#9ca3af"/>\n<text x="158" y="168" text-anchor="middle" fill="#e5e7eb" font-size="9">micro-USB</text>\n<path d="M247 172 v14" stroke="#60a5fa" stroke-width="2"/><circle cx="247" cy="189" r="3" fill="#60a5fa"/>\n<path d="M207 172 v8" stroke="#f87171" stroke-width="2"/>\n<text x="247" y="205" text-anchor="middle" fill="#bfdbfe" font-size="11" font-weight="700">bascule Wi-Fi</text>\n</svg></div>\n<p><span class="pwr">PWR</span> — le bouton <b>le plus près de la\n<span class="led">LED rouge</span> et du HDMI</b> : c\'est le bouton de\n<b>bascule du mode Wi-Fi</b> (point d\'accès ↔ client d\'un réseau connu).\n<b>Appui court</b> (&lt; 1 s) pour basculer. <b>Appui long</b> (≥ 3 s) :\narrêt propre de la carte.</p>\n<p><span class="rst">RST</span> — entre PWR et le micro-USB : reset matériel.\n<b>Ne pas toucher</b> en usage normal.</p>\n<p><span class="led">LED rouge clignotante</span> = point d\'accès actif, connectez-vous.\n<span class="led">Fixe</span> = cliente d\'un réseau connu.</p>\n<p class="center"><a class="alt" href="http://192.168.4.1/">Continuer ici, sans changer de navigateur</a></p>\n</details></section>\n</main></body></html>'
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="text/html; charset=utf-8",
+              extra=None):
+        data = body.encode() if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+
+    def _proxy_admin(self):
+        """Reverse proxy /admin -> admin service on 127.0.0.1:8080, so
+        the admin is reachable on the portal port (no :8080 to type).
+        Basic auth and POST forms pass through; absolute links in the
+        admin HTML are rewritten under /admin. When a stream is live
+        the admin service is stopped (calm/live partitioning): answer
+        502 with a plain explanation instead of hanging."""
+        path = self.path
+        upstream = path[len("/admin"):] or "/"
+        if not upstream.startswith("/"):
+            upstream = "/" + upstream
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        body = self.rfile.read(length) if length else None
+        headers = {k: v for k, v in self.headers.items()
+                   if k.lower() not in ("host", "content-length",
+                                        "connection")}
+        conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=10)
+        try:
+            conn.request(self.command, upstream, body=body,
+                         headers=headers)
+            resp = conn.getresponse()
+            data = resp.read()
+        except OSError:
+            self._send(502, "<h1>Admin indisponible</h1><p>L'admin ne "
+                            "répond pas pour le moment, réessayez dans "
+                            "quelques secondes.</p>")
+            return
+        finally:
+            conn.close()
+        ctype = resp.getheader("Content-Type", "text/html; charset=utf-8")
+        if "text/html" in ctype:
+            text = data.decode("utf-8", "replace")
+            text = text.replace('href="/analytics', 'href="/admin/analytics')
+            text = text.replace('href="/media', 'href="/admin/media')
+            text = text.replace("href='/media", "href='/admin/media")
+            text = text.replace("src='/media", "src='/admin/media")
+            text = text.replace('href="/"', 'href="/admin"')
+            text = text.replace('action="/', 'action="/admin/')
+            text = text.replace("action='/", "action='/admin/")
+            text = text.replace('fetch("/analytics', 'fetch("/admin/analytics')
+            data = text.encode()
+        extra = {}
+        for h in ("WWW-Authenticate", "Content-Disposition", "Location"):
+            v = resp.getheader(h)
+            if v:
+                if h == "Location" and v.startswith("/"):
+                    # admin redirects to its own root: keep the browser
+                    # under /admin instead of bouncing to the portal
+                    v = "/admin" + ("" if v == "/" else v)
+                extra[h] = v
+        self._send(resp.status, data, ctype, extra)
+
+
+    def _proxy_whep(self):
+        """Same-origin WHEP proxy to go2rtc (127.0.0.1:1984): the portal
+        page never calls another port, so no CORS allowance is needed
+        whatever IP/name the board has (AP, LAN, .local, .home)."""
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        body = self.rfile.read(length) if length else None
+        conn = http.client.HTTPConnection("127.0.0.1", 1984, timeout=10)
+        try:
+            conn.request("POST", "/api/webrtc?src=dji", body=body,
+                         headers={"Content-Type": "application/sdp"})
+            resp = conn.getresponse()
+            data = resp.read()
+        except OSError:
+            self._send(502, "", "text/plain")
+            return
+        finally:
+            conn.close()
+        self._send(resp.status, data, "application/sdp")
+
+
+    MEDIA_DIR = "/var/lib/droneviewer/media"
+
+    def _media_list(self):
+        try:
+            names = sorted((n for n in os.listdir(self.MEDIA_DIR)
+                            if n.endswith(".mp4")
+                            and not n.endswith(".part.mp4")), reverse=True)
+        except OSError:
+            names = []
+        rows = ""
+        for n in names:
+            try:
+                size = os.path.getsize(os.path.join(self.MEDIA_DIR, n))
+            except OSError:
+                size = 0
+            q = urllib.parse.quote(n)
+            rows += ("<li class='card'><video controls preload='none' "
+                     "src='/media/file?name=%s'></video>"
+                     "<div><b>%s</b><br>%.1f Mio · "
+                     "<a href='/media/file?name=%s&dl=1'>Télécharger</a>"
+                     "</div></li>"
+                     % (q, html_mod.escape(n), size / 1048576, q))
+        if not rows:
+            rows = "<li>Aucune vidéo enregistrée pour le moment.</li>"
+        self._send(200, "<!doctype html><html lang='fr'><head>"
+                        "<meta charset='utf-8'><meta name='viewport' "
+                        "content='width=device-width,initial-scale=1'>"
+                        "<title>droneviewer — vidéos</title></head><body "
+                        "style='font-family:system-ui,sans-serif;margin:1rem'>"
+                        "<style>ul{display:grid;grid-template-columns:"
+                        "repeat(auto-fill,minmax(220px,1fr));gap:1rem;"
+                        "list-style:none;padding:0}"
+                        ".card video{width:100%;aspect-ratio:16/9;"
+                        "object-fit:cover;background:#000;border-radius:"
+                        ".5rem}.card div{margin-top:.35rem;font-size:"
+                        ".9rem;word-break:break-all}</style>"
+                        "<h1>Vidéos enregistrées</h1><p><a href='/'>← "
+                        "Retour au direct</a></p><ul>" + rows +
+                        "</ul></body></html>")
+
+    def _media_file(self, query):
+        name = os.path.basename(query.get("name", [""])[0])
+        full = os.path.join(self.MEDIA_DIR, name)
+        if not name.endswith(".mp4") or not os.path.isfile(full):
+            self._send(404, "introuvable", "text/plain")
+            return
+        size = os.path.getsize(full)
+        start, end = 0, size - 1
+        rng = self.headers.get("Range", "")
+        m = re.match(r"bytes=(\d+)-(\d*)", rng or "")
+        if m:
+            start = int(m.group(1))
+            if m.group(2):
+                end = min(int(m.group(2)), size - 1)
+        length = end - start + 1
+        self.send_response(206 if m else 200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if m:
+            self.send_header("Content-Range",
+                             "bytes %d-%d/%d" % (start, end, size))
+        if query.get("dl"):
+            self.send_header("Content-Disposition",
+                             'attachment; filename="%s"' % name)
+        self.end_headers()
+        with open(full, "rb") as f:
+            f.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        if path == "/admin" or path.startswith("/admin/"):
+            self._proxy_admin()
+            return
+        if path == "/api/webrtc":
+            self._proxy_whep()
+            return
+        if path != "/api/analytics":
+            self._send(404, "", "text/plain")
+            return
+        try:
+            length = min(int(self.headers.get("Content-Length", 0)), 8192)
+            data = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError
+        except Exception:
+            self._send(400, "", "text/plain")
+            return
+        rec = {k: data[k] for k in BEACON_FIELDS if k in data}
+        ua = self.headers.get("User-Agent", "")[:300]
+        rec["ip"] = self.client_address[0]
+        rec["ua"] = ua
+        rec["os"], rec["browser"] = parse_ua(ua)
+        rec["ualang"] = self.headers.get("Accept-Language", "")[:40]
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            sock.settimeout(0.2)
+            sock.sendto(json.dumps(rec).encode(), ANALYTICS_SOCK)
+            sock.close()
+        except OSError:
+            pass  # collector absent: beacon dropped, portal unaffected
+        self._send(204, "", "text/plain")
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/admin" or path.startswith("/admin/"):
+            self._proxy_admin()
+            return
+        host = self.headers.get("Host", "192.168.4.1").split(":")[0]
+        if path == "/media":
+            self._media_list()
+            return
+        if path == "/media/file":
+            self._media_file(urllib.parse.parse_qs(
+                urllib.parse.urlparse(self.path).query))
+            return
+        if path in PROBES:
+            # Android/iOS captive-portal mini-browsers render the full
+            # portal poorly and often block WebRTC/fullscreen: serve a
+            # light landing page that hands off to the real browser.
+            self._send(200, CAPTIVE_PAGE)
+            return
+        if path == "/api/state.json":
+            state = {}
+            try:
+                with open("/run/droneviewer/state.json") as f:
+                    state = json.load(f)
+            except Exception:
+                pass
+            try:
+                with open("/etc/droneviewer/config.json") as f:
+                    state["config"] = json.load(f)
+            except Exception:
+                pass
+            self._send(200, json.dumps(state), "application/json")
+            return
+        if path == "/":
+            path = "/index.html"
+        # static files, no directory traversal
+        rel = os.path.normpath(path).lstrip("/")
+        full = os.path.join(ROOT, rel)
+        if not full.startswith(ROOT) or not os.path.isfile(full):
+            self._send(302, "", extra={"Location": "http://%s/" % host})
+            return
+        ctype = "text/html; charset=utf-8"
+        if rel.endswith(".js"):
+            ctype = "text/javascript"
+        elif rel.endswith(".css"):
+            ctype = "text/css"
+        elif rel.endswith(".json"):
+            ctype = "application/json"
+        with open(full, "rb") as f:
+            self._send(200, f.read(), ctype)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("0.0.0.0", 80), Handler).serve_forever()

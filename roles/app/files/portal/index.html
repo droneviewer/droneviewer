@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>droneviewer — vidéo du drone</title>
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+</head>
+<body>
+<div id="stage">
+  <!-- Un seul flux décodé. En mode SBS, ce même élément vidéo est dessiné
+       deux fois dans le canvas : synchronisation par construction. -->
+  <video id="video" autoplay muted playsinline></video>
+  <canvas id="sbsCanvas"></canvas>
+  <div id="status"><span class="dot"></span><span id="statusText">Connexion à la vidéo…</span></div>
+  <nav id="hud" aria-label="Commandes">
+    <button id="btnFullscreen" class="icon-btn" type="button" aria-label="Plein écran" title="Plein écran"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button id="btnSbs" class="icon-btn" type="button" aria-pressed="false" aria-label="Mode masque (SBS)" title="Mode masque (SBS)"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v6a2.5 2.5 0 0 1-2.5 2.5h-2.2a2 2 0 0 1-1.6-.8l-1.2-1.5a2.2 2.2 0 0 0-3 0l-1.2 1.5a2 2 0 0 1-1.6.8H5.5A2.5 2.5 0 0 1 3 14.5z"/><circle cx="8" cy="11.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="16" cy="11.5" r="1.6" fill="currentColor" stroke="none"/></svg></button>
+    <button id="btnDistort" class="icon-btn" type="button" aria-pressed="true" aria-label="Correction lentille" title="Correction lentille" hidden><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg></button>
+    <a href="/media" class="icon-btn" aria-label="Vidéos enregistrées" title="Vidéos enregistrées" style="color:#fff;align-self:center"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 5v14M17 5v14"/></svg></a>
+    <a href="/admin" style="color:#9aa7b4;align-self:center">Admin</a>
+  </nav>
+</div>
+
+<script>
+"use strict";
+const video = document.getElementById("video");
+const statusEl = document.getElementById("status");
+const statusText = document.getElementById("statusText");
+let pc = null, reconnectTimer = null;
+
+function setStatus(kind, text) {
+  statusEl.className = kind;           // "", "ok" ou "err"
+  statusText.textContent = text;
+  statusEl.style.display = kind === "ok" ? "none" : "block";
+}
+
+/* ---------- Réception WebRTC / WHEP ---------- */
+async function connectWhep(url) {
+  const peer = new RTCPeerConnection({ iceServers: [] }); // LAN uniquement, aucun STUN
+  peer.addTransceiver("video", { direction: "recvonly" });
+  // Vidéo sans son : aucune piste audio demandée en WebRTC.
+  peer.ontrack = (ev) => { video.srcObject = ev.streams[0] || new MediaStream([ev.track]); };
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === "connected") setStatus("ok", "Vidéo en direct");
+    if (["failed", "disconnected", "closed"].includes(peer.connectionState)) scheduleReconnect();
+  };
+  await peer.setLocalDescription(await peer.createOffer());
+  // Attendre la collecte ICE complète (candidats hôte uniquement, rapide sur LAN)
+  await new Promise((resolve) => {
+    if (peer.iceGatheringState === "complete") return resolve();
+    peer.addEventListener("icegatheringstatechange", () => {
+      if (peer.iceGatheringState === "complete") resolve();
+    });
+    setTimeout(resolve, 2000);
+  });
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/sdp" },
+    body: peer.localDescription.sdp
+  });
+  if (!resp.ok) throw new Error("WHEP HTTP " + resp.status);
+  await peer.setRemoteDescription({ type: "answer", sdp: await resp.text() });
+  return peer;
+}
+
+async function connect() {
+  clearTimeout(reconnectTimer);
+  if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+  setStatus("", "Connexion à la vidéo…");
+  for (const url of window.DV_CONFIG.whepUrls) {
+    try { pc = await connectWhep(url); return; }
+    catch (e) { /* essayer l'URL suivante (go2rtc par defaut, puis MediaMTX) */ }
+  }
+  setStatus("err", "Pas de vidéo pour le moment — le drone diffuse-t-il ? Nouvel essai…");
+  scheduleReconnect();
+}
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(connect, window.DV_CONFIG.reconnectDelayMs);
+}
+video.addEventListener("playing", () => setStatus("ok", "Vidéo en direct"));
+/* Watchdog: a stale WebRTC session can stay "connected" with a black
+   picture after the producer changes (e.g. intra-refresh test then a
+   normal stream). If currentTime stops advancing, reconnect. */
+let lastTime = -1, staleCount = 0;
+setInterval(() => {
+  if (!pc || pc.connectionState !== "connected") return;
+  if (video.readyState >= 2 && video.currentTime !== lastTime) {
+    lastTime = video.currentTime; staleCount = 0; return;
+  }
+  if (++staleCount >= 2) { staleCount = 0; lastTime = -1; scheduleReconnect(); }
+}, 4000);
+connect();
+
+/* ---------- Commandes ---------- */
+const btnSbs = document.getElementById("btnSbs");
+const btnDistort = document.getElementById("btnDistort");
+btnSbs.addEventListener("click", () => {
+  const on = document.body.classList.toggle("sbs");
+  btnSbs.setAttribute("aria-pressed", String(on));
+  btnDistort.hidden = !on;
+  if (on) startSbs(); else stopSbs();
+});
+btnDistort.addEventListener("click", () => {
+  distort = !distort;
+  btnDistort.setAttribute("aria-pressed", String(distort));
+});
+document.getElementById("btnFullscreen").addEventListener("click", () => {
+  const el = document.getElementById("stage");
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (el.requestFullscreen) el.requestFullscreen();
+  // Repli iOS Safari : plein écran de l'élément vidéo (hors SBS)
+  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+});
+
+/* Masquer les commandes après 3 s sans toucher (vue dégagée, masque Cardboard) */
+let idleTimer = null;
+function poke() {
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add("idle"), 3000);
+}
+["pointerdown", "pointermove", "touchstart"].forEach((e) =>
+  document.addEventListener(e, poke, { passive: true }));
+poke();
+
+/* ---------- Mode SBS : un flux, deux yeux ----------
+   Le même <video> est dessiné à gauche et à droite du canvas à chaque frame
+   (requestVideoFrameCallback si dispo) : les deux yeux montrent par
+   construction la même image, aucun décalage possible.
+   Distorsion barillet simple en WebGL (pré-correction lentille Cardboard) ;
+   repli canvas 2D plat si WebGL indisponible. */
+const canvas = document.getElementById("sbsCanvas");
+let distort = true, sbsRunning = false, gl = null, glProgram = null, glTexture = null;
+
+function initGl() {
+  gl = canvas.getContext("webgl", { alpha: false, antialias: false });
+  if (!gl) return false;
+  const vs = "attribute vec2 p; varying vec2 uv; void main(){ uv=p*0.5+0.5; gl_Position=vec4(p,0.,1.); }";
+  const fs = [
+    "precision mediump float; varying vec2 uv; uniform sampler2D tex;",
+    "uniform float eyeAspect; uniform vec2 srcScale; uniform float k;",
+    "void main(){",
+    "  float eye = step(0.5, uv.x);",
+    "  vec2 c = vec2((fract(uv.x*2.0)-0.5)*eyeAspect, uv.y-0.5);",
+    "  float r2 = dot(c,c);",
+    "  vec2 d = c * (1.0 + k*r2 + 0.6*k*k*r2*r2);",  // distorsion radiale simple
+    "  vec2 src = vec2(0.5) + d * srcScale;  // centre source = centre de chaque oeil",
+    "  if (src.x<0.0||src.x>1.0||src.y<0.0||src.y>1.0) { gl_FragColor=vec4(0.,0.,0.,1.); return; }",
+    "  gl_FragColor = texture2D(tex, src);",
+    "}"
+  ].join("\n");
+  function shader(type, src) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+  }
+  const v = shader(gl.VERTEX_SHADER, vs), f = shader(gl.FRAGMENT_SHADER, fs);
+  if (!v || !f) { gl = null; return false; }
+  glProgram = gl.createProgram();
+  gl.attachShader(glProgram, v); gl.attachShader(glProgram, f);
+  gl.linkProgram(glProgram);
+  if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) { gl = null; return false; }
+  gl.useProgram(glProgram);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(glProgram, "p");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  glTexture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, glTexture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  return true;
+}
+
+function drawSbs() {
+  if (!sbsRunning) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  if (video.readyState >= 2) {
+    if (gl) {
+      gl.viewport(0, 0, w, h);
+      gl.bindTexture(gl.TEXTURE_2D, glTexture);
+      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); } catch (e) {}
+      // Recadrage "cover" centré, sans déformation : le centre du flux
+      // d'origine est au centre de chaque œil, le recadrage éventuel est
+      // symétrique autour du centre (jamais calé à gauche).
+      const eyeAspect = (w / 2) / h, videoAspect = video.videoWidth / video.videoHeight;
+      const cover = Math.min(1, videoAspect / eyeAspect);
+      gl.uniform1f(gl.getUniformLocation(glProgram, "eyeAspect"), eyeAspect);
+      gl.uniform2f(gl.getUniformLocation(glProgram, "srcScale"),
+                   cover / videoAspect, cover);
+      gl.uniform1f(gl.getUniformLocation(glProgram, "k"), distort ? 0.22 : 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    } else {
+      // Repli plat : même frame dessinée deux fois, recadrage "cover"
+      // centré sur le centre du flux (symétrique, jamais calé à gauche)
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
+      const eyeW = w / 2, eyeAspect = eyeW / h;
+      const vw = video.videoWidth, vh = video.videoHeight;
+      let sw = vw, sh = vh;
+      if (vw / vh > eyeAspect) sw = vh * eyeAspect; else sh = vw / eyeAspect;
+      const sx = (vw - sw) / 2, sy = (vh - sh) / 2;  // centre source conservé
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, eyeW, h);
+      ctx.drawImage(video, sx, sy, sw, sh, eyeW, 0, eyeW, h);
+    }
+  }
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(drawSbs);
+  else requestAnimationFrame(drawSbs);
+}
+function startSbs() {
+  if (!gl && !initGl()) btnDistort.hidden = true; // pas de WebGL : SBS plat
+  sbsRunning = true; drawSbs();
+}
+function stopSbs() { sbsRunning = false; }
+
+/* Analytics legeres (troubleshoot) : beacon ~1,5 Ko, heartbeat 15 s,
+   sendBeacon, aucune ressource externe. Session id aleatoire local. */
+(function(){
+  var sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  var t0 = Date.now(), lastBytes = 0, lastT = 0;
+  function send(ev, rtc){
+    var d = {sid:sid, ev:ev, dur:Math.round((Date.now()-t0)/1000),
+      screen:[screen.width,screen.height],
+      viewport:[innerWidth,innerHeight],
+      dpr:window.devicePixelRatio||1,
+      orient:(screen.orientation&&screen.orientation.type)||
+             (innerWidth>innerHeight?"landscape":"portrait"),
+      lang:navigator.language||"",
+      sbs:document.body.classList.contains("sbs"),
+      fs:!!document.fullscreenElement};
+    if (typeof video !== "undefined" && video.videoWidth) {
+      d.vw = video.videoWidth; d.vh = video.videoHeight;
+    }
+    if (rtc) d.rtc = rtc;
+    try {
+      var body = JSON.stringify(d);
+      if (!(navigator.sendBeacon &&
+            navigator.sendBeacon("/api/analytics",
+              new Blob([body],{type:"application/json"}))))
+        fetch("/api/analytics",{method:"POST",body:body,keepalive:true,
+          headers:{"Content-Type":"application/json"}}).catch(function(){});
+    } catch(e) {}
+  }
+  function stats(){
+    if (typeof pc === "undefined" || !pc || !pc.getStats) { send("hb"); return; }
+    pc.getStats().then(function(rep){
+      var rtc = {};
+      rep.forEach(function(r){
+        if (r.type === "inbound-rtp" && r.kind === "video") {
+          var now = Date.now();
+          if (lastT && r.bytesReceived >= lastBytes)
+            rtc.kbps = Math.round((r.bytesReceived-lastBytes)*8/(now-lastT));
+          lastBytes = r.bytesReceived; lastT = now;
+          rtc.fps = r.framesPerSecond; rtc.w = r.frameWidth;
+          rtc.h = r.frameHeight; rtc.lost = r.packetsLost;
+          rtc.jitter_ms = r.jitter ? Math.round(r.jitter*1000) : 0;
+        }
+        if (r.type === "candidate-pair" && r.state === "succeeded" &&
+            r.currentRoundTripTime != null)
+          rtc.rtt_ms = Math.round(r.currentRoundTripTime*1000);
+      });
+      send("hb", rtc);
+    }).catch(function(){ send("hb"); });
+  }
+  send("start");
+  setInterval(stats, 15000);
+  addEventListener("pagehide", function(){ send("end"); });
+})();
+</script>
+</body>
+</html>

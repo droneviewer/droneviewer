@@ -1,0 +1,1662 @@
+#!/usr/bin/env python3
+"""droneviewer administration (port 8080).
+
+HTTP Basic auth, user "droneviewer", password = rescue password. Only a
+sha512crypt hash is stored (/etc/droneviewer/admin.hash, mode 600),
+verified by recomputing with `openssl passwd -6`. If the hash file is
+absent the admin is locked (503) until the password is set over SSH by
+key:  sudo droneviewer-set-password
+Admin stays up during a stream; DLNA/Bluetooth are partitioned
+but can be force-started from the Services buttons.
+"""
+import base64
+import html
+import json
+import os
+import re
+import socket
+import urllib.request
+import subprocess
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HASH_FILE = "/etc/droneviewer/admin.hash"
+KNOWN = "/etc/droneviewer/known-networks.json"
+CONFIG = "/etc/droneviewer/config.json"
+TOGGLE = "/run/droneviewer/toggle.json"
+ANALYTICS = "/var/lib/droneviewer/analytics.jsonl"
+DASHBOARD = "/usr/local/share/droneviewer/admin/analytics.html"
+MEDIA = "/var/lib/droneviewer/media"
+RECORDING = "/etc/droneviewer/recording.json"
+RELAY = "/etc/droneviewer/relay.json"
+VERSION_FILE = "/etc/droneviewer/version"
+UPDATE_CONFIG = "/etc/droneviewer/update.json"
+SOCIAL = "/etc/droneviewer/social.json"
+WIKI_DIR = "/usr/local/share/droneviewer/wiki"
+UPDATE_STATE = "/run/droneviewer/update-state.json"
+UPDATER = "/usr/local/lib/droneviewer/updater.py"
+
+
+_internet_cache = {"ts": 0, "ok": False}
+
+
+def internet_status():
+    """True if the board itself reaches the internet (any mode: box
+    client, or AP with IG uplink). Cached 10 s, short timeout."""
+    now = time.time()
+    if now - _internet_cache["ts"] < 5:
+        return _internet_cache["ok"]
+    ok = False
+    # Several probes: some mobile hotspots filter TCP/53 to public
+    # resolvers while normal web traffic works fine.
+    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53),
+                       ("connectivitycheck.gstatic.com", 80)):
+        try:
+            with socket.create_connection((host, port), timeout=2):
+                ok = True
+                break
+        except OSError:
+            continue
+    _internet_cache.update(ts=now, ok=ok)
+    return ok
+
+
+_weather_cache = {"ts": 0, "temp": None}
+
+
+def weather_status():
+    """Outside temperature from the board's public IP location
+    (phone hotspot geolocation when IG is attached), via free
+    ip-api.com + Open-Meteo. None when offline. Cached 30 min."""
+    now = time.time()
+    if now - _weather_cache["ts"] < 1800:
+        return _weather_cache["temp"]
+    temp = None
+    try:
+        with urllib.request.urlopen(
+                "http://ip-api.com/json/?fields=lat,lon", timeout=4) as r:
+            loc = json.load(r)
+        url = ("https://api.open-meteo.com/v1/forecast?latitude=%s"
+               "&longitude=%s&current=temperature_2m"
+               % (loc["lat"], loc["lon"]))
+        with urllib.request.urlopen(url, timeout=4) as r:
+            temp = json.load(r)["current"]["temperature_2m"]
+    except Exception:
+        temp = None
+    _weather_cache.update(ts=now, temp=temp)
+    return temp
+
+
+_now_cache = {"ts": 0, "bytes": 0, "pid": None, "since": 0, "mbps": None}
+
+
+def _svc_active(name):
+    return subprocess.run(["systemctl", "is-active", name],
+                          capture_output=True, text=True).stdout.strip() == "active"
+
+
+def now_playing():
+    """At-a-glance stream state for the admin header. No secrets."""
+    state = load("/run/droneviewer/state.json", {})
+    demo = load("/run/droneviewer/demo-state.json", {})
+    relay = load("/run/droneviewer/relay-state.json", {})
+    out = {"source": "aucun flux", "detail": "", "codec": "",
+           "mbps": None, "viewers": 0, "duration_sec": None,
+           "mode": state.get("mode", "?"), "ip": state.get("ip", "?"),
+           "ig": bool((state.get("ig") or {}).get("attached")),
+           "ig_ssid": (state.get("ig") or {}).get("ssid"),
+           "ig_state": (state.get("ig") or {}).get("state"),
+           "ig_ip": (state.get("ig") or {}).get("ip"),
+           "ap_channel": state.get("ap_channel"),
+           "recorder": _svc_active("droneviewer-recorder.service"),
+           "relay": relay.get("state") or "désactivé",
+           "relay_host": relay.get("host")}
+    try:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:1984/api/streams", timeout=2) as r:
+            streams = json.load(r)
+    except Exception:
+        streams = {}
+    dji = streams.get("dji") or {}
+    producers = dji.get("producers") or []
+    consumers = dji.get("consumers") or []
+    out["viewers"] = sum(1 for c in consumers
+                         if "webrtc" in str(c.get("format_name", "")))
+    if producers:
+        prod = producers[0]
+        recv = (prod.get("receivers") or [{}])[0]
+        codec = recv.get("codec") or {}
+        if codec:
+            out["codec"] = "%s %sx%s profil %s niveau %s" % (
+                str(codec.get("codec_name", "?")).upper(),
+                codec.get("width", "?"), codec.get("height", "?"),
+                codec.get("profile", "?"), codec.get("level", "?"))
+        now = time.time()
+        total = prod.get("bytes_recv") or recv.get("bytes") or 0
+        if _now_cache["pid"] != prod.get("id"):
+            _now_cache.update(pid=prod.get("id"), since=now,
+                              ts=now, bytes=total, mbps=None)
+        elif now - _now_cache["ts"] >= 2:
+            dt = now - _now_cache["ts"]
+            _now_cache["mbps"] = round(
+                max(0, total - _now_cache["bytes"]) * 8 / dt / 1e6, 2)
+            _now_cache.update(ts=now, bytes=total)
+        out["mbps"] = _now_cache["mbps"]
+        out["duration_sec"] = int(now - _now_cache["since"])
+        if _svc_active("droneviewer-demo.service"):
+            out["source"] = "démo galerie"
+            out["detail"] = str(demo.get("file", ""))
+        else:
+            out["source"] = "RTMP externe"
+            out["detail"] = str(prod.get("remote_addr", "")).split(" ")[0]
+    else:
+        _now_cache.update(pid=None, mbps=None)
+    return out
+
+
+def check_password(user, password):
+    if user != "droneviewer":
+        return False
+    try:
+        stored = open(HASH_FILE).read().strip()
+    except OSError:
+        return False
+    parts = stored.split("$")
+    if len(parts) < 4 or parts[1] != "6":
+        return False
+    salt = parts[2]
+    r = subprocess.run(["openssl", "passwd", "-6", "-salt", salt, "-stdin"],
+                       input=password.encode(), capture_output=True)
+    return r.stdout.decode().strip() == stored
+
+
+def change_password(current, new, confirm):
+    """Change le mot de passe Basic Auth de l'admin.
+
+    Meme secret que le mot de passe de secours SSH : hash
+    SHA-512-crypt dans HASH_FILE et dans /etc/shadow, jamais en
+    clair. Exige le mot de passe actuel, 8 caracteres minimum.
+    Retourne (ok, message).
+    """
+    if not check_password("droneviewer", current or ""):
+        return False, "Mot de passe actuel incorrect."
+    if not new or len(new) < 8:
+        return False, "Nouveau mot de passe trop court (8+)."
+    if new != confirm:
+        return False, "Confirmation differente du nouveau mot de passe."
+    import base64 as _b64
+    salt = "".join(c for c in _b64.b64encode(os.urandom(12)).decode()
+                   if c.isalnum() or c in "./")[:16]
+    r = subprocess.run(["openssl", "passwd", "-6", "-salt", salt,
+                        "-stdin"], input=new.encode(),
+                       capture_output=True)
+    hashed = r.stdout.decode().strip()
+    if r.returncode != 0 or not hashed.startswith("$6$"):
+        return False, "Echec du hachage."
+    tmp = HASH_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(hashed + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, HASH_FILE)
+    try:
+        lines = open("/etc/shadow").read().splitlines()
+        out = []
+        for line in lines:
+            parts = line.split(":")
+            if parts[0] == "droneviewer":
+                parts[1] = hashed
+                line = ":".join(parts)
+            out.append(line)
+        with open("/etc/shadow", "w") as f:
+            f.write("\n".join(out) + "\n")
+    except OSError:
+        pass
+    return True, "Mot de passe admin change."
+
+
+def cert_info_html():
+    """Residence et etat de synchro du certificat HTTPS."""
+    state = load("/run/droneviewer/cert-state.json", {})
+    if not state:
+        return ("<p>Certificat HTTPS : pas encore synchronise. "
+                "Residence prevue : /var/lib/droneviewer/cert.pem, "
+                "synchro quotidienne et au demarrage des qu'internet "
+                "est disponible, meme si le certificat local est "
+                "perime.</p>")
+    return ("<p>Certificat HTTPS : <b>%s</b><br>"
+            "Residence : %s<br>Source : %s<br>"
+            "Expire le : %s<br>Derniere verification : %s<br>"
+            "Domaine du projet : %s<br>"
+            "Hostname : %s · couvert par le certificat : %s</p>" % (
+                state.get("status", "inconnu"),
+                state.get("residence", "-"),
+                state.get("source") or "non configuree",
+                state.get("expires_at") or "-",
+                state.get("checked_at") or "-",
+                state.get("domain") or
+                os.environ.get("DRONEVIEWER_DOMAIN") or
+                "non defini (DRONEVIEWER_DOMAIN)",
+                state.get("hostname") or "-",
+                {True: "oui", False: "NON"}.get(
+                    state.get("hostname_coherent"), "inconnu")))
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save(path, data, mode=0o600):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+_meteo_cache = {}
+
+
+def ip_location():
+    """Position approximative deduite de l'IP publique de la carte
+    (box ou hotspot). Repli quand le GPS du telephone est refuse,
+    ce qui arrive en HTTP local : les navigateurs n'autorisent la
+    geolocalisation qu'en contexte securise."""
+    try:
+        with urllib.request.urlopen(
+                "http://ip-api.com/json/?fields=lat,lon,city",
+                timeout=4) as r:
+            loc = json.load(r)
+        return float(loc["lat"]), float(loc["lon"]), loc.get("city")
+    except Exception:
+        return None
+
+
+NEWS_CONFIG = "/etc/droneviewer/news.json"
+_news_cache = {"ts": 0, "data": None}
+
+
+def _rss_items(url, limit=10):
+    """Lit un flux RSS 2.0 ou Atom, retourne titre/lien/date.
+
+    Les deux formats sont acceptes : le flux public Helicomicro et
+    Google News sont du RSS 2.0 (<item>), mais un flux Google
+    Alerts est de l'Atom (<entry>, lien en attribut href). Sans
+    ce second cas, l'onglet News afficherait zero article en
+    silence pour le flux Google configure par l'operateur.
+    """
+    import xml.etree.ElementTree as ET
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "droneviewer/0.9"})
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        root = ET.fromstring(resp.read())
+
+    def clean(value):
+        # Les titres Google Alerts contiennent du HTML (<b>...)
+        # echappe : on ne garde que le texte lisible.
+        return html.unescape(re.sub(r"<[^>]+>", "", value)).strip()
+
+    def text(node, tag):
+        child = node.find(tag)
+        return clean(child.text) if child is not None \
+            and child.text else ""
+
+    items = []
+    for item in root.iter("item"):  # RSS 2.0
+        items.append({"title": text(item, "title"),
+                      "link": text(item, "link"),
+                      "date": text(item, "pubDate")})
+    atom = "{http://www.w3.org/2005/Atom}"
+    for entry in root.iter(atom + "entry"):  # Atom
+        link = ""
+        for node in entry.findall(atom + "link"):
+            if node.get("rel") in (None, "alternate"):
+                link = node.get("href", "")
+                break
+        items.append({"title": text(entry, atom + "title"),
+                      "link": link,
+                      "date": text(entry, atom + "published")
+                      or text(entry, atom + "updated")})
+    return items[:limit]
+
+
+def _helicomicro_items(limit=10):
+    """Derniers articles Helicomicro (WordPress).
+
+    Tentative XML-RPC d'abord (wp.getPosts) : elle exige en
+    pratique un compte et Cloudflare bloque souvent les IP de
+    datacenter. Repli sur le flux RSS public du site, meme
+    contenu, sans compte.
+    """
+    try:
+        import xmlrpc.client
+        proxy = xmlrpc.client.ServerProxy(
+            "https://www.helicomicro.com/xmlrpc.php")
+        posts = proxy.wp.getPosts(1, "", "", {"number": limit})
+        return [{"title": post.get("post_title", ""),
+                 "link": post.get("link", ""),
+                 "date": str(post.get("post_date", ""))}
+                for post in posts]
+    except Exception:
+        return _rss_items("https://www.helicomicro.com/feed/",
+                          limit)
+
+
+def news_payload():
+    """News de l'onglet : Helicomicro + flux RSS Google configure."""
+    now = time.time()
+    if _news_cache["data"] and now - _news_cache["ts"] < 1800:
+        return _news_cache["data"]
+    config = {}
+    try:
+        with open(NEWS_CONFIG) as fh:
+            config = json.load(fh)
+    except Exception:
+        pass
+    google_url = config.get("google_rss_url", "")
+    data = {"helicomicro": [], "google": [],
+            "google_url": google_url}
+    try:
+        data["helicomicro"] = _helicomicro_items()
+    except Exception:
+        pass
+    if google_url:
+        try:
+            data["google"] = _rss_items(google_url)
+        except Exception:
+            pass
+    _news_cache.update(ts=now, data=data)
+    return data
+
+
+def meteo_payload(lat, lon):
+    """Conditions de vol a la position de l'operateur : meteo
+    Open-Meteo (vent, rafales, pluie, temperature, visibilite) et
+    indice K planetaire NOAA (activite geomagnetique, influence la
+    precision GPS). Cache 10 min par position arrondie."""
+    key = (round(lat, 2), round(lon, 2))
+    now = time.time()
+    cached = _meteo_cache.get(key)
+    if cached and now - cached["ts"] < 600:
+        return cached["data"]
+    out = {"lat": lat, "lon": lon, "weather": None, "kp": None}
+    try:
+        url = ("https://api.open-meteo.com/v1/forecast?latitude=%s"
+               "&longitude=%s&current=temperature_2m,wind_speed_10m,"
+               "wind_gusts_10m,wind_direction_10m,precipitation,"
+               "weather_code&hourly=wind_speed_10m,wind_gusts_10m,"
+               "precipitation_probability,visibility"
+               "&forecast_hours=6&timezone=auto" % (lat, lon))
+        with urllib.request.urlopen(url, timeout=6) as r:
+            out["weather"] = json.load(r)
+    except Exception:
+        pass
+    try:
+        url = ("https://services.swpc.noaa.gov/products/"
+               "noaa-planetary-k-index.json")
+        with urllib.request.urlopen(url, timeout=6) as r:
+            rows = json.load(r)
+        out["kp"] = [{"time": row["time_tag"], "kp": float(row["Kp"])}
+                     for row in rows[-8:]]
+    except Exception:
+        pass
+    _meteo_cache.clear()
+    _meteo_cache[key] = {"ts": now, "data": out}
+    return out
+
+
+def wiki_pages():
+    """Pages du wiki embarquees sur la carte, lisibles hors-ligne."""
+    try:
+        return sorted(f[:-3] for f in os.listdir(WIKI_DIR)
+                      if f.endswith(".md") and not f.startswith("_"))
+    except OSError:
+        return []
+
+
+def _md_inline(text):
+    text = html.escape(text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
+    text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)",
+                  r'<a href="\2" target="_blank" rel="noopener">\1</a>',
+                  text)
+    text = re.sub(r"\[([^\]]+)\]\(([A-Za-z0-9_-]+)\)",
+                  r'<a href="#" onclick="loadWiki(\'\2\');return false">\1</a>',
+                  text)
+    return text
+
+
+def wiki_html(name):
+    """Rendu HTML simple d'une page markdown du wiki embarque."""
+    if name not in wiki_pages():
+        return None
+    with open(os.path.join(WIKI_DIR, name + ".md")) as f:
+        lines = f.read().splitlines()
+    out, in_list, in_code = [], False, False
+    for line in lines:
+        if line.startswith("```"):
+            out.append("</pre>" if in_code else "<pre>")
+            in_code = not in_code
+            continue
+        if in_code:
+            out.append(html.escape(line))
+            continue
+        if line.startswith("- ") or line.startswith("* "):
+            if not in_list:
+                out.append("<ul>"); in_list = True
+            out.append("<li>%s</li>" % _md_inline(line[2:]))
+            continue
+        if in_list:
+            out.append("</ul>"); in_list = False
+        if line.startswith("### "):
+            out.append("<h3>%s</h3>" % _md_inline(line[4:]))
+        elif line.startswith("## "):
+            out.append("<h2>%s</h2>" % _md_inline(line[3:]))
+        elif line.startswith("# "):
+            out.append("<h2>%s</h2>" % _md_inline(line[2:]))
+        elif line.startswith("> "):
+            out.append("<blockquote>%s</blockquote>"
+                       % _md_inline(line[2:]))
+        elif line.strip() in ("---", "***"):
+            out.append("<hr>")
+        elif line.strip():
+            out.append("<p>%s</p>" % _md_inline(line))
+    if in_list:
+        out.append("</ul>")
+    if in_code:
+        out.append("</pre>")
+    return "\n".join(out)
+
+
+def social_state_text():
+    cfg = load(SOCIAL, {})
+    if cfg.get("id") and cfg.get("expires", 0) > time.time():
+        return "session publiée (%s), fin prévue %s" % (
+            cfg.get("pseudo", "?"),
+            time.strftime("%H:%M", time.localtime(cfg["expires"])))
+    return "aucune session publiée"
+
+
+def update_status():
+    st = load(UPDATE_STATE, {})
+    try:
+        with open(VERSION_FILE) as f:
+            st["current"] = f.read().strip() or "inconnue"
+    except OSError:
+        st["current"] = "inconnue"
+    cfg = load(UPDATE_CONFIG, {})
+    st["source"] = cfg.get("source") or cfg.get("repo", "")
+    st.setdefault("repo", st["source"])
+    st.setdefault("status", "unknown")
+    st.setdefault("message", "")
+    return st
+
+
+PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>droneviewer admin</title>
+<style>*{{box-sizing:border-box}}
+body{{display:flex;flex-direction:column;margin:0 auto;padding:1.1rem 1rem 2rem;max-width:44rem;
+font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+background:#0b0f14;color:#eef4f9;line-height:1.5}}
+h1{{font-size:1.3rem;margin:.2rem 0 .5rem}}p{{margin:.4rem 0}}
+a{{color:#9fc9ff}}code{{color:#fff;background:#1c2a38;
+padding:.12rem .4rem;border-radius:.35rem}}
+details.card{{background:#121c26;border:1px solid #22344a;border-radius:.8rem;
+padding:.45rem .9rem;margin:.35rem 0}}
+details.card>summary{{font-weight:700;font-size:1rem;cursor:pointer;
+padding:.15rem 0;list-style-position:outside}}
+details.card>summary::marker{{color:#1f8fff}}
+details.card[open]>summary{{margin-bottom:.5rem}}
+details.card.danger[open]{{border-color:#ef4444;background:#1c1114}}
+details.card.danger[open]>summary{{color:#fca5a5}}
+details.card.danger[open]>summary::marker{{color:#ef4444}}
+details.card.danger button{{background:#8c2f26}}
+[hidden]{{display:none!important}}
+.tabs{{display:flex;gap:0;margin:.6rem 0 0;border-bottom:2px solid #22344a}}
+.tabs button{{flex:1;background:transparent;border:1px solid transparent;
+border-bottom:0;border-radius:.7rem .7rem 0 0;color:#9fb6c9;
+padding:.65rem .4rem;margin:0 0 -2px;font-weight:700}}
+.tabs button[aria-selected="true"]{{background:#121c26;color:#fff;
+border-color:#22344a;box-shadow:inset 0 3px 0 #1f8fff}}
+.tabpanel{{background:#121c26;border:1px solid #22344a;border-top:0;
+border-radius:0 0 .8rem .8rem;padding:.8rem .9rem;margin:0 0 .6rem}}
+#tab-admin{{display:flex;flex-direction:column}}
+.kpbar{{height:.7rem;border-radius:.35rem;background:linear-gradient(
+90deg,#2ecc71 0 44%,#e0a800 44% 66%,#e74c3c 66% 100%);position:relative}}
+.kpmark{{position:absolute;top:-.2rem;width:.25rem;height:1.1rem;
+background:#fff;border-radius:.1rem}}
+.mapgrid{{position:relative;width:100%;aspect-ratio:1;overflow:hidden;
+border-radius:.8rem;background:#0b0f14}}
+.mapgrid img{{position:absolute;width:33.34%;height:33.34%}}
+.mapgrid .pin{{position:absolute;left:50%;top:50%;width:.9rem;height:.9rem;
+margin:-.45rem;border-radius:50%;background:#1f8fff;
+border:2px solid #fff;z-index:2}}
+p,li{{color:#c9d6e2}}b{{color:#fff}}
+input,select,button{{font:inherit;font-size:1rem}}
+input[type="text"],input[type="password"],input:not([type]),select{{
+background:#0b0f14;color:#eef4f9;border:1px solid #2c4258;
+border-radius:.6rem;padding:.55rem .7rem;margin:.2rem .15rem}}
+input[type="number"]{{width:6rem}}
+button{{background:#1f8fff;color:#fff;border:0;border-radius:999px;
+padding:.6rem 1.2rem;font-weight:700;cursor:pointer;margin:.2rem .15rem}}
+button:active{{background:#1c6dd9}}
+table{{border-collapse:collapse;width:100%}}
+td,th{{border-bottom:1px solid #22344a;padding:.45rem .5rem;text-align:left}}
+</style></head><body>
+<h1>droneviewer — administration
+<span id="inet" title="Accès internet de droneviewer" style="float:right;color:#888"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><span id="temp" style="float:right;margin-right:.5rem;font-size:1.1rem">n/a</span></h1>
+<nav class="tabs" role="tablist">
+<button role="tab" id="btn-admin" aria-selected="true"
+onclick="showTab('admin')">Admin</button>
+<button role="tab" id="btn-meteo" aria-selected="false"
+onclick="showTab('meteo')">Météo</button>
+<button role="tab" id="btn-wiki" aria-selected="false"
+onclick="showTab('wiki')">Wiki</button>
+<button role="tab" id="btn-news" aria-selected="false"
+onclick="showTab('news')">News</button>
+</nav>
+<div id="tab-meteo" class="tabpanel" hidden>
+<h2>Météo et conditions de vol</h2>
+<div id="meteo-body"><p>Ouverture de l'onglet : lecture de votre
+position GPS, puis météo, carte des restrictions et indice K.</p></div>
+<p><label>Latitude <input id="meteo-lat" size="10"></label>
+<label>Longitude <input id="meteo-lon" size="10"></label>
+<button onclick="meteoManual()">Utiliser cette position</button><br>
+<small>En HTTP local, le navigateur refuse souvent le GPS : la position
+déduite de la connexion internet peut être loin du lieu de vol.
+Corrigez-la ici, elle sera mémorisée sur ce téléphone.</small></p>
+</div>
+<div id="tab-wiki" class="tabpanel" hidden>
+<p>Documentation du projet, embarquée sur la carte : lisible même
+sans internet, sur le terrain.</p>
+<div id="wiki-list"></div>
+<div id="wiki-body"></div>
+</div>
+<div id="tab-news" class="tabpanel" hidden>
+<h2>News drone</h2>
+<h3>Helicomicro — derniers articles</h3>
+<div id="news-heli"><p>Chargement…</p></div>
+<h3>Recherche Google (flux RSS)</h3>
+<div id="news-google"><p>Flux pas encore configuré : l'URL RSS
+sera fournie après la création de l'adresse email du projet.</p>
+</div>
+<p><label>URL du flux RSS Google
+<input id="news-google-url" size="44"
+placeholder="https://news.google.com/rss/search?q=..."></label>
+<button onclick="saveNewsUrl()">Enregistrer le flux</button></p>
+</div>
+<div id="tab-admin">
+<script>
+function paintInet(ok){{var e=document.getElementById("inet");
+e.style.color=ok?"#22c55e":"#ef4444";
+e.title=ok?"droneviewer a accès à internet":"droneviewer n'a pas accès à internet";}}
+function pollInet(){{fetch(location.pathname.replace(/\\/$/,"")+"/internet.json").then(function(r){{return r.json();}})
+.then(function(d){{paintInet(d.internet);document.getElementById("temp").textContent=(d.temp===null||d.temp===undefined)?"n/a":Math.round(d.temp)+"°C";}}).catch(function(){{paintInet(false);}});}}
+pollInet();setInterval(pollInet,5000);
+</script>
+<details class="card" open style="background:#0b0f14;color:#eef4f9;border:0;border-radius:1rem;padding:1rem 1.1rem 1.1rem;margin-top:1rem;box-sizing:border-box">
+<summary>▶ Now playing</summary>
+<div id="now" style="clear:both;font-size:1.05rem;line-height:1.55;padding-top:.1rem">chargement…</div>
+</details>
+<script>
+function fmtDur(s){{if(s===null||s===undefined)return "?";
+var m=Math.floor(s/60),h=Math.floor(m/60);
+return (h?h+" h ":"")+(m%60)+" min "+(s%60)+" s";}}
+function pollNow(){{fetch(location.pathname.replace(/\\/$/,"")+"/now.json")
+.then(function(r){{return r.json();}}).then(function(d){{
+var lines=["<b>"+d.source+"</b>"+(d.detail?" — "+d.detail:"")];
+if(d.codec)lines.push(d.codec+(d.mbps!==null?" · "+d.mbps+" Mbit/s entrant":"")
++" · depuis "+fmtDur(d.duration_sec));
+var igtxt=d.ig_state==="attached"?" · IG attachée ("+d.ig_ssid+", "+d.ig_ip+", canal "+d.ap_channel+")"
+:d.ig_state==="lost"?" · IG perdue, détache imminent ("+d.ig_ssid+")"
+:d.ig_state==="searching"?" · IG en recherche ("+d.ig_ssid+")":" · pas d'IG";
+lines.push("Spectateurs WebRTC : <b>"+d.viewers+"</b> · Wi-Fi : <b>"+d.mode
++"</b> ("+d.ip+")"+igtxt);
+var igel=document.getElementById("igstate");
+if(igel)igel.textContent=d.ig_state==="attached"?("connectée à "+d.ig_ssid+", IP "+d.ig_ip+", canal AP "+d.ap_channel)
+:d.ig_state==="lost"?(d.ig_ssid+" perdue, détache après hystérésis")
+:d.ig_state==="searching"?(d.ig_ssid+" sélectionnée, en recherche (mode AP)")
+:(d.ig_ssid?(d.ig_ssid+" sélectionnée, en attente (mode AP)"):"aucune");
+lines.push("Enregistreur : <b>"+(d.recorder?"actif":"arrêté")+"</b>"
++" · Relais : <b>"+d.relay+"</b>"
++(d.relay_host?" ("+d.relay_host+", clé masquée)":""));
+document.getElementById("now").innerHTML=lines.join("<br>");
+}}).catch(function(){{}});}}
+pollNow();setInterval(pollNow,3000);
+</script>
+<p><a href="/media">🎞️ Galerie vidéos enregistrées</a> · <a href="/analytics">📊 Analytics / dashboard troubleshoot</a></p>
+<p>État : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo : <b>{engine}</b>
+— flux actif : {stream} — clients AP : {clients}</p>
+<p>Adresse sur ce réseau : {url_line}</p>
+<p style="color:#b8c4d0">Les rubriques ci-dessous s'ouvrent ou se
+referment toutes seules selon que la carte est en point d'accès
+ou connectée à un réseau connu : on ne voit d'abord que l'utile
+du moment. Touchez un titre pour ouvrir ou refermer une rubrique.</p>
+<script>window.addEventListener("pageshow",function(e){{
+if(e.persisted)location.reload();}});</script>
+<details class="card" style="order:{ord_ssid}"><summary id="ssid">Wi-Fi connus (mode client)</summary>
+<form method="post" action="/networks/ig">
+<table><tr><th>SSID</th><th>Internet gateway</th><th></th></tr>{rows}
+<tr><td><i>Aucun</i></td><td><input type="radio" name="ig" value=""{ig_none}></td><td></td></tr>
+</table>
+<button>Enregistrer l'internet gateway</button></form>
+<p>État internet gateway : <b id="igstate">{ig_state}</b></p>
+<p><b>À quoi sert l'Internet Gateway ?</b> En mode AP, elle donne
+internet à la carte seule (hotspot du téléphone), ce qui ouvre :
+le <a href="#relais">relais RTMP</a> vers YouTube/Facebook, la
+<a href="#social">publication sociale</a> de votre session, la
+<a href="#maj">mise à jour</a> du logiciel, et la météo/température
+affichée en haut de cette page. Sans IG en mode AP, ces fonctions
+restent en attente ; le direct local pour les spectateurs, lui,
+n'en a pas besoin. En mode client, la box joue ce rôle.</p>
+<form method="post" action="/networks/add">
+<input name="ssid" placeholder="SSID" required>
+<input name="psk" type="password" placeholder="Mot de passe Wi-Fi">
+<button>Ajouter</button></form>
+<p>Au démarrage, si un SSID de box (non internet gateway) est vu,
+la carte s'y connecte ; sinon elle démarre son point d'accès.
+En mode AP, elle cherche le SSID internet gateway (hotspot du
+téléphone) et s'y connecte en plus, sans couper les spectateurs :
+internet pour la carte uniquement, les spectateurs ne consomment
+pas la 5G. <b>Le hotspot du téléphone doit être en 2,4 GHz</b>,
+la carte ne connaît pas le 5 GHz. Le bouton PWR ou le bouton
+ci-dessous bascule de mode à tout moment.</p></details>
+<details class="card" style="order:{ord_mode}"><summary id="mode">Mode Wi-Fi</summary>
+<form method="post" action="/toggle">
+<button>Basculer le mode Wi-Fi (AP ↔ client)</button>
+</form>
+<p>Équivalent au bouton physique PWR : bascule immédiate, même
+avec des clients connectés ou un flux en cours.</p></details>
+<details class="card"{open_engine} style="order:{ord_moteur}"><summary id="moteur">Moteur vidéo</summary>
+<form method="post" action="/engine">
+<select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
+<option value="mediamtx"{sel_mediamtx}>MediaMTX (test comparatif)</option></select>
+<button title="Redémarre le serveur vidéo : à éviter pendant un flux, les spectateurs perdront l'image quelques secondes">Basculer (redémarre le serveur vidéo)</button></form>
+<p>Flux DJI Fly (RTMP personnalisé) : <code>rtmp://192.168.4.1:1935/dji</code>
+(en mode AP) ou <code>rtmp://droneviewer.local:1935/dji</code>.</p></details>
+<details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD</summary>
+<form method="post" action="/recording">
+<label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
+<label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
+<label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
+<label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
+<button>Enregistrer les réglages</button></form>
+<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés.</p>
+</details>
+<details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…)</summary>
+<p>État : <b>{relay_state}</b>{relay_host}</p>
+<form method="post" action="/relay">
+<input name="url" type="password" size="52" autocomplete="off"
+placeholder="rtmp://a.rtmp.youtube.com/live2/CLE-DE-STREAM">
+<br><label title="Ne sert que si une destination de relais est enregistrée ci-dessus"><input type="checkbox" name="silent_audio" value="1"{relay_silent_checked}>
+Piste audio silencieuse (YouTube)</label><br>
+<button>Enregistrer la destination</button>
+<button name="action" value="clear">Effacer</button></form>
+<p>Champ vide = relais désactivé, aucune action. Si une URL est
+enregistrée, droneviewer relaie le flux DJI, sans transcodage,
+dès qu'un flux est présent et qu'internet est joignable (partage
+5G en mode AP, box en mode client). L'URL contient la clé de
+stream : elle est stockée en secret, jamais réaffichée.
+<b>Attention :</b> le relais consomme la 5G en envoi, environ le
+débit du flux (~3 Mbit/s en 720P). YouTube exige une piste audio
+AAC : cochez « Piste audio silencieuse » pour ajouter une piste
+AAC muette au seul flux relayé, le direct local reste sans son.
+Champ URL vide + Enregistrer = destination conservée, seule la
+case est mise à jour.</p></details>
+<details class="card" style="order:{ord_services}"><summary id="services">Services</summary>
+<p>DLNA et Bluetooth sont arrêtés par défaut pendant un flux
+(airtime/CPU) ; démarre-les ici au besoin, le forçage tient
+jusqu'à l'arrêt manuel ou le redémarrage.</p>
+<table><tr><th>Service</th><th>État</th><th></th></tr>{svc_rows}</table>
+</details>
+<details class="card"{open_update} style="order:{ord_maj}"><summary id="maj">Mise à jour</summary>
+<p>Version installée : <b>{version}</b></p>
+<form method="post" action="/update">
+<label>URL du dépôt source (GitHub en cible)<br>
+<input type="text" name="source" size="52" value="{update_source}"
+placeholder="OWNER/droneviewer ou https://…/release.json"></label>
+<button name="action" value="save-source">Enregistrer l'URL source</button>
+</form>
+<p id="updstate">état inconnu</p>
+<form method="post" action="/update" style="display:inline">
+<button name="action" value="check" data-needs="internet">Vérifier les mises à jour</button>
+</form>
+<form method="post" action="/update" style="display:inline"
+onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarreront, ne pas lancer pendant un vol.')">
+<button name="action" value="apply" data-needs="internet">Mettre à jour</button>
+</form>
+<p>Tire la dernière release publiée sur GitHub, vérifie son checksum
+quand il est publié, sauvegarde le code actuel, installe, redémarre
+les services et revient en arrière tout seul si quelque chose casse.
+Configuration, réseaux connus et vidéos ne sont pas touchés.
+Nécessite internet (box en mode client ou Internet Gateway en AP).
+Refusé pendant un flux.</p>
+<script>
+function pollUpd(){{fetch(location.pathname.replace(/\\/$/,"")+"/update.json")
+.then(function(r){{return r.json();}}).then(function(d){{
+document.getElementById("updstate").textContent=
+(d.message||d.status||"")+(d.latest?" (dernière : "+d.latest+")":"");
+}}).catch(function(){{}});}}
+pollUpd();setInterval(pollUpd,3000);
+</script></details>
+<details class="card"{open_social} style="order:{ord_social}"><summary id="social">Social — inviter des spectateurs</summary>
+<p>État : <b>{social_state}</b></p>
+<p>Le nombre de convives qui pourront regarder le flux en même
+temps dépend des performances de la carte qui héberge
+droneviewer (petites cartes Linux type Raspberry Pi, Banana Pi
+ou équivalent) : processeur, mémoire et radio Wi-Fi 2,4 GHz.
+Invitez en conséquence, et testez avec quelques spectateurs
+avant une grande session.</p>
+<form method="post" action="/social" id="socialform">
+<label>Pseudo public<br><input type="text" name="pseudo" maxlength="32" required
+placeholder="votre pseudo de pilote"></label><br>
+<label>Votre email (optionnel)<br>
+<input type="email" name="organizer_email" size="40"
+placeholder="vous@exemple.fr"></label>
+<small>Cet email ne sera jamais partagé ni publié. Il vous
+permettra de recevoir votre rendez-vous .ics, ainsi qu'une
+notification à chaque téléchargement de l'invitation par un
+spectateur, avec son email.</small><br>
+<label>URL du serveur d'invitations<br>
+<input type="text" name="server" size="52" value="{social_server}"
+placeholder="https://… (serveur droneviewer-server)"></label><br>
+<label><input type="radio" name="precision" value="exact" checked>
+Position exacte</label>
+<label><input type="radio" name="precision" value="approx">
+Position approchée (~500 m)</label><br>
+<label>Lieu nommé<br>
+<input type="text" name="place_name" maxlength="80" size="40"
+placeholder="ex. plaine de jeux de Marolles"></label><br>
+<label>Message de présentation (libre, [pseudo], [lieu], [heure]
+et [lien carte] seront remplacés)<br>
+<textarea name="message" rows="4" cols="52">Objet : session drone à [lieu]
+Vous êtes invité à voler avec [pseudo] à [lieu] à [heure].
+[lieu] : [lien carte]</textarea></label><br>
+<label>Quand ? <input type="datetime-local" name="starts_at">
+<small>(vide = maintenant ; à l'avance, les spectateurs pourront
+mettre un rappel dans leur agenda)</small></label><br>
+<label>Durée (minutes) <input name="duration_min" type="number"
+min="15" max="480" value="120"></label><br>
+<input type="hidden" name="starts_epoch" id="socialstarts">
+<input type="hidden" name="lat" id="sociallat">
+<input type="hidden" name="lon" id="sociallon">
+<label><input type="checkbox" name="drone_spot" value="1">
+Contribuer à <a href="https://www.drone-spot.tech/" target="_blank"
+rel="noopener">drone-spot.tech</a> (ouvrir leur site sur la zone)</label><br>
+<p>En publiant, votre pseudo et votre position deviennent publics :
+des spectateurs pourront venir vous rejoindre pour assister au
+vol, c'est le but. Comme toute rencontre avec des inconnus,
+volez dans un lieu dégagé et autorisé, jamais en zone urbanisée
+ni au-dessus du public, les spectateurs à vos côtés, et gardez
+un œil sur votre matériel. Vous publiez sous votre responsabilité ;
+les auteurs du projet ne sont pas responsables des rencontres qui
+en résultent.</p>
+<button id="socialpublish" data-needs="internet">Publier mon invitation</button>
+</form>
+<form method="post" action="/social/stop" style="display:inline">
+<button>Terminer ma session</button></form>
+<p>La position GPS est lue sur ce téléphone au moment de publier,
+jamais en continu. La publication exige internet : Internet
+Gateway en mode AP, box en mode client
+(<a href="#ssid">voir Wi-Fi connus</a>).</p>
+<script>
+document.getElementById("socialform").addEventListener("submit",function(e){{
+var when=document.querySelector("[name=starts_at]").value;
+document.getElementById("socialstarts").value=
+when?Math.floor(new Date(when).getTime()/1000):"";
+if(document.getElementById("sociallat").value)return;
+e.preventDefault();
+if(!navigator.geolocation){{alert("GPS non disponible sur ce navigateur.");return;}}
+navigator.geolocation.getCurrentPosition(function(pos){{
+document.getElementById("sociallat").value=pos.coords.latitude;
+document.getElementById("sociallon").value=pos.coords.longitude;
+e.target.submit();
+}},function(){{alert("Position GPS refusée ou indisponible : invitation non publiée.");}});
+}});
+</script></details>
+<details class="card" style="order:{ord_demo}"><summary id="demo">Mode démo</summary>
+<p>État : <b>{demo_state}</b></p>
+<form method="post" action="/demo">
+<select name="file">{demo_options}</select>
+<button name="action" value="start">Lancer</button>
+<button name="action" value="stop">Arrêter</button>
+</form>
+<p>Lit une vidéo de la galerie en boucle sur le portail, depuis la
+carte elle-même, sans transcodage. Si un vrai flux DJI arrive, la
+démo s'arrête toute seule et lui laisse la place.</p>
+</details>
+<details class="card" style="order:{ord_systeme}"><summary id="motdepasse">Mot de passe admin</summary>
+<p>Change le mot de passe d'accès à cette administration (Basic Auth), qui est aussi le mot de passe de secours SSH. Haché, jamais stocké en clair. À faire de préférence en mode client, pas depuis le point d'accès ouvert.</p>
+<form method="post" action="/password">
+<input name="current" type="password" placeholder="Mot de passe actuel" required>
+<input name="new" type="password" placeholder="Nouveau mot de passe (8+)" required>
+<input name="confirm" type="password" placeholder="Confirmer" required>
+<button>Changer le mot de passe</button></form>{cert_info}</details>
+<details class="card danger" style="order:{ord_systeme}"><summary id="systeme">Système — redémarrage / arrêt</summary>
+<p>Actions critiques : elles interrompent tout, y compris un flux
+en cours et les spectateurs connectés.</p>
+<form method="post" action="/power">
+<button name="action" value="reboot">Redémarrer</button>
+<button name="action" value="poweroff">Éteindre</button>
+</form></details>
+</div>
+<script>
+function showTab(name){{
+["admin","meteo","wiki","news"].forEach(function(n){{
+document.getElementById("tab-"+n).hidden=name!==n;
+document.getElementById("btn-"+n).setAttribute(
+"aria-selected",name===n);
+}});
+if(name==="meteo")loadMeteo();
+if(name==="wiki")loadWikiList();
+if(name==="news")loadNews();
+}}
+var wikiListLoaded=false;
+function meteoManual(){{
+var lat=parseFloat(document.getElementById("meteo-lat").value),
+lon=parseFloat(document.getElementById("meteo-lon").value);
+if(isNaN(lat)||isNaN(lon)){{alert("Coordonnées invalides.");return;}}
+try{{localStorage.setItem("dv-position",
+JSON.stringify({{lat:lat,lon:lon}}));}}catch(e){{}}
+meteoLoaded=false;loadMeteo();
+}}
+function loadWikiList(){{
+if(wikiListLoaded)return;wikiListLoaded=true;
+fetch(location.pathname.replace(/\\/$/,"")+"/wiki.json")
+.then(function(r){{return r.json();}}).then(function(d){{
+document.getElementById("wiki-list").innerHTML=d.pages.map(
+function(p){{return '<button onclick="loadWiki(&quot;'+p+'&quot;)">'
++p.replace(/-/g," ")+"</button>";}}).join(" ");
+if(d.pages.length)loadWiki(d.pages.indexOf("Home")>=0?"Home":d.pages[0]);
+}}).catch(function(){{wikiListLoaded=false;}});
+}}
+function loadWiki(page){{
+fetch(location.pathname.replace(/\\/$/,"")+"/wiki/"+page)
+.then(function(r){{return r.text();}}).then(function(html){{
+document.getElementById("wiki-body").innerHTML=html;
+window.scrollTo(0,0);
+}});
+}}
+var newsLoaded=false;
+function newsItems(items){{
+if(!items||!items.length)return "<p>Rien à afficher.</p>";
+return "<ul>"+items.map(function(a){{
+return '<li><a href="'+a.link+'" target="_blank" rel="noopener">'
++a.title+"</a><br><small>"+(a.date||"")+"</small></li>";}}).join("")
++"</ul>";}}
+function loadNews(){{
+if(newsLoaded)return;newsLoaded=true;
+fetch(location.pathname.replace(/\\/$/,"")+"/news.json")
+.then(function(r){{return r.json();}}).then(function(d){{
+document.getElementById("news-heli").innerHTML=
+newsItems(d.helicomicro);
+if(d.google_url){{
+document.getElementById("news-google-url").value=d.google_url;
+document.getElementById("news-google").innerHTML=
+newsItems(d.google);}}
+}}).catch(function(){{newsLoaded=false;
+document.getElementById("news-heli").innerHTML=
+"<p>News indisponibles : pas d'internet, ou flux injoignable.</p>";}});
+}}
+function saveNewsUrl(){{
+var url=document.getElementById("news-google-url").value;
+fetch(location.pathname.replace(/\\/$/,"")+"/news",
+{{method:"POST",headers:{{"Content-Type":
+"application/x-www-form-urlencoded"}},
+body:"google_rss_url="+encodeURIComponent(url)}})
+.then(function(){{newsLoaded=false;loadNews();}});}}
+var meteoLoaded=false;
+function tileXY(lat,lon,z){{
+var n=Math.pow(2,z),x=(lon+180)/360*n,
+y=(1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))
+/Math.PI)/2*n;
+return [Math.floor(x),Math.floor(y)];
+}}
+function mapHtml(lat,lon){{
+var z=13,c=tileXY(lat,lon,z),html='<div class="mapgrid">';
+for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){{
+var x=c[0]+dx,y=c[1]+dy,
+left=(dx+1)*33.34,top=(dy+1)*33.34;
+html+='<img alt="" style="left:'+left+'%;top:'+top+'%" src="'
++'https://tile.openstreetmap.org/'+z+'/'+x+'/'+y+'.png">';
+html+='<img alt="" style="left:'+left+'%;top:'+top+'%" src="'
++'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile'
++'&VERSION=1.0.0&LAYER=TRANSPORTS.DRONES.RESTRICTIONS&STYLE=normal'
++'&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX='+z
++'&TILEROW='+y+'&TILECOL='+x+'">';
+}}
+return html+'<div class="pin"></div></div>'
++'<p>Restrictions UAS catégorie ouverte (DGAC / IGN), centrées sur '
++'votre position. Rouge : vol interdit ; couleurs : hauteur '
++'maximale limitée. Aide à préparer le vol, ne remplace pas la '
++'vérification officielle : '
++'<a href="https://cartes.gouv.fr/catalogue/dataset/DGAC_RESTRICTIONS-UAS" '
++'target="_blank" rel="noopener">cartes.gouv.fr</a>.</p>';
+}}
+function kpHtml(kp){{
+if(!kp||!kp.length)return "<p>Indice K indisponible.</p>";
+var last=kp[kp.length-1],pct=Math.min(100,last.kp/9*100),
+label=last.kp<4?"calme":last.kp<5?"agité":last.kp<6
+?"orage géomagnétique mineur (G1)":"orage géomagnétique (G2+)";
+return "<p><b>Indice K planétaire : "+last.kp.toFixed(1)
++" / 9 — "+label+"</b> ("+last.time+" UTC)</p>"
++'<div class="kpbar"><div class="kpmark" style="left:'+pct+'%"></div></div>'
++"<p>Activité géomagnétique (orage solaire) : à partir de 5, la "
++"précision des récepteurs GPS du drone peut se dégrader. "
++'Source : <a href="https://www.spaceweather.gov/products/planetary-k-index" '
++'target="_blank" rel="noopener">NOAA Space Weather</a>.</p>';
+}}
+function loadMeteo(){{
+if(meteoLoaded)return;meteoLoaded=true;
+var body=document.getElementById("meteo-body");
+body.innerHTML="<p>Lecture de la position, puis météo, carte des "
++"restrictions et indice K…</p>";
+function fetchMeteo(query){{
+fetch(location.pathname.replace(/\\/$/,"")+"/meteo.json"+query)
+.then(function(r){{return r.json();}}).then(function(d){{
+var w=d.weather&&d.weather.current,h=d.weather&&d.weather.hourly,
+lat=d.lat,lon=d.lon,
+html="<p>Position : "+lat.toFixed(5)+", "+lon.toFixed(5)
++(d.source==="ip"?" (approximative, déduite de la connexion internet)"
+:" (GPS)")+"</p>";
+if(w)html+="<p><b>"+Math.round(w.temperature_2m)+" °C</b> · vent "
++Math.round(w.wind_speed_10m)+" km/h, rafales "
++Math.round(w.wind_gusts_10m)+" km/h · pluie "
++w.precipitation+" mm</p>";
+else html+="<p>Météo indisponible : droneviewer a-t-il internet ? "
++'<a href="#ssid" onclick="showTab(&quot;admin&quot;)">Voir Internet Gateway</a></p>';
+if(h&&h.time){{html+="<table><tr><th>Heure</th><th>Vent</th>"
++"<th>Rafales</th><th>Pluie %</th><th>Visibilité</th></tr>";
+for(var i=0;i<h.time.length;i++)html+="<tr><td>"
++h.time[i].slice(11,16)+"</td><td>"+Math.round(h.wind_speed_10m[i])
++" km/h</td><td>"+Math.round(h.wind_gusts_10m[i])+" km/h</td><td>"
++(h.precipitation_probability[i]===null?"—"
+:h.precipitation_probability[i])+"</td><td>"
++(h.visibility[i]?Math.round(h.visibility[i]/1000)+" km":"—")
++"</td></tr>";
+html+="</table>";}}
+html+=mapHtml(lat,lon)+kpHtml(d.kp);
+body.innerHTML=html;
+document.getElementById("meteo-lat").value=lat.toFixed(5);
+document.getElementById("meteo-lon").value=lon.toFixed(5);
+}}).catch(function(){{body.innerHTML=
+"<p>Conditions de vol indisponibles : droneviewer a-t-il internet ?</p>";
+meteoLoaded=false;}});
+}}
+var saved=null;
+try{{saved=JSON.parse(localStorage.getItem("dv-position")||"null");}}
+catch(e){{}}
+if(saved&&saved.lat){{fetchMeteo("?lat="+saved.lat+"&lon="+saved.lon);}}
+else if(navigator.geolocation&&window.isSecureContext){{
+navigator.geolocation.getCurrentPosition(
+function(pos){{fetchMeteo("?lat="+pos.coords.latitude
++"&lon="+pos.coords.longitude);}},
+function(){{fetchMeteo("");}},{{timeout:6000}});
+}}else fetchMeteo("");
+}}
+</script>
+<script>
+// Controle de saisie selon les dependances : un controle qui exige
+// internet est desactive, avec infobulle et renvoi vers l'ancre du
+// prerequis, tant qu'internet n'est pas joignable (IG en AP, box
+// en client). Re-verifie toutes les 5 s, comme le globe.
+function applyDeps(internet){{
+document.querySelectorAll("[data-needs=internet]").forEach(function(el){{
+el.disabled=!internet;
+el.title=internet?"":"Nécessite internet : activez l'Internet Gateway (hotspot du téléphone) ou passez en mode client. Voir la section Wi-Fi connus.";
+el.style.opacity=internet?"":"0.45";
+}});
+}}
+function pollDeps(){{fetch(location.pathname.replace(/\\/$/,"")+"/internet.json")
+.then(function(r){{return r.json();}})
+.then(function(d){{applyDeps(!!d.internet);}})
+.catch(function(){{applyDeps(false);}});}}
+pollDeps();setInterval(pollDeps,5000);
+// Un lien vers une ancre de section ouvre la section visee.
+function openAnchor(){{var id=location.hash.slice(1);if(!id)return;
+var s=document.getElementById(id);
+if(s&&s.parentElement&&s.parentElement.tagName==="DETAILS")
+s.parentElement.open=true;}}
+window.addEventListener("hashchange",openAnchor);openAnchor();
+</script>
+</body></html>"""
+
+
+def analytics_records(hours):
+    """Read JSONL analytics (rotated .1 first), filter by period.
+    Bounded: files are capped at 4 MiB total by the collector."""
+    cutoff = time.time() - hours * 3600 if hours else 0
+    out = []
+    for path in (ANALYTICS + ".1", ANALYTICS):
+        try:
+            with open(path) as f:
+                for line in f:
+                    try:
+                        rec = json.loads(line)
+                    except Exception:
+                        continue
+                    if rec.get("t", 0) >= cutoff:
+                        out.append(rec)
+        except OSError:
+            pass
+    return out
+
+
+def analytics_payload(hours):
+    recs = analytics_records(hours)
+    sys_recs = [r for r in recs if r.get("kind") == "sys"]
+    cli = [r for r in recs if r.get("kind") == "client"]
+    sessions = {}
+    for r in cli:
+        sid = r.get("sid")
+        if not sid:
+            continue
+        s = sessions.setdefault(sid, {"sid": sid, "start": r["t"],
+                                      "end": r["t"], "kbps": []})
+        s["end"] = max(s["end"], r["t"])
+        for k in ("ip", "mac", "hostname", "os", "browser", "screen",
+                  "sbs"):
+            if r.get(k) is not None:
+                s[k] = r[k]
+        rtc = r.get("rtc") or {}
+        if rtc.get("kbps") is not None:
+            s["kbps"].append(rtc["kbps"])
+        if rtc.get("lost") is not None:
+            s["lost"] = rtc["lost"]
+    sess = []
+    for s in sorted(sessions.values(), key=lambda x: x["start"]):
+        kbps = s.pop("kbps")
+        s["dur"] = s["end"] - s["start"]
+        s["kbps_avg"] = round(sum(kbps) / len(kbps)) if kbps else None
+        sess.append(s)
+    return {"sys": sys_recs[-5000:], "clients": cli[-5000:],
+            "sessions": sess,
+            "wifi": [r for r in recs if r.get("kind") in
+                     ("wifi", "stations")][-1000:]}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _auth(self):
+        if not os.path.exists(HASH_FILE):
+            self._send(503, "Admin verrouillée : mot de passe de secours "
+                            "non défini. Connectez-vous en SSH par clé puis "
+                            "lancez : sudo droneviewer-set-password")
+            return False
+        hdr = self.headers.get("Authorization", "")
+        if hdr.startswith("Basic "):
+            try:
+                user, _, pw = base64.b64decode(hdr[6:]).decode().partition(":")
+            except Exception:
+                user, pw = "", ""
+            if check_password(user, pw):
+                return True
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="droneviewer"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
+
+    def _send(self, code, body, ctype="text/html; charset=utf-8"):
+        data = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Expires", "0")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _redirect(self):
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _send_file(self, fp, download=False):
+        size = os.path.getsize(fp)
+        start, end = 0, size - 1
+        rng = self.headers.get("Range", "")
+        code = 200
+        if rng.startswith("bytes="):
+            try:
+                a, _, b = rng[6:].partition("-")
+                start = int(a) if a else 0
+                end = int(b) if b else size - 1
+                end = min(end, size - 1)
+                code = 206
+            except ValueError:
+                pass
+        self.send_response(code)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if code == 206:
+            self.send_header("Content-Range",
+                             "bytes %d-%d/%d" % (start, end, size))
+        if download:
+            self.send_header("Content-Disposition",
+                             "attachment; filename=%s"
+                             % os.path.basename(fp))
+        self.end_headers()
+        with open(fp, "rb") as f:
+            f.seek(start)
+            remaining = end - start + 1
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def do_GET(self):
+        if not self._auth():
+            return
+        path = self.path.split("?")[0]
+        query = urllib.parse.parse_qs(
+            urllib.parse.urlparse(self.path).query)
+        try:
+            hours = float(query.get("hours", ["0"])[0])
+        except ValueError:
+            hours = 0
+        if path == "/media":
+            rows = ""
+            try:
+                names = sorted(os.listdir(MEDIA), reverse=True)
+            except OSError:
+                names = []
+            for n in names:
+                if not n.endswith(".mp4") or n.endswith(".part.mp4"):
+                    continue
+                fp = os.path.join(MEDIA, n)
+                try:
+                    st = os.stat(fp)
+                except OSError:
+                    continue
+                date = time.strftime("%d/%m/%Y %H:%M:%S",
+                                     time.localtime(st.st_mtime))
+                rows += ("<li class='card'>"
+                         "<video controls preload='none' "
+                         "src='/media/file/%s'></video>"
+                         "<div><b>%s</b><br>%s · %.1f Mio · "
+                         "<a href='/media/download/%s'>Télécharger</a>"
+                         "<form method='post' action='/media/delete'>"
+                         "<input type='hidden' name='name' value='%s'>"
+                         "<button>Supprimer</button></form></div></li>"
+                         % (n, html.escape(n), date, st.st_size / 1048576,
+                            n, html.escape(n, quote=True)))
+            if not rows:
+                rows = "<li>Aucune vidéo enregistrée pour le moment.</li>"
+            self._send(200, "<!doctype html><html lang='fr'><head>"
+                       "<meta charset='utf-8'><meta name='viewport' "
+                       "content='width=device-width,initial-scale=1'>"
+                       "<title>droneviewer galerie</title><style>"
+                       "body{font-family:system-ui,sans-serif;margin:1rem}"
+                       "ul{display:grid;grid-template-columns:"
+                       "repeat(auto-fill,minmax(220px,1fr));gap:1rem;"
+                       "list-style:none;padding:0}"
+                       ".card video{width:100%;aspect-ratio:16/9;"
+                       "object-fit:cover;background:#000;border-radius:"
+                       ".5rem}.card div{margin-top:.35rem;font-size:"
+                       ".9rem;word-break:break-all}</style></head><body>"
+                       "<h1>Galerie vidéos</h1><p><a href='/'>← Admin</a></p>"
+                       "<ul>" + rows + "</ul></body></html>")
+            return
+        if path.startswith("/media/view/") or \
+                path.startswith("/media/download/") or \
+                path.startswith("/media/file/"):
+            name = os.path.basename(urllib.parse.unquote(path))
+            fp = os.path.join(MEDIA, name)
+            if not name.endswith(".mp4") or not os.path.isfile(fp):
+                self._send(404, "absent")
+                return
+            if path.startswith("/media/view/"):
+                self._send(200, "<!doctype html><html lang='fr'><head>"
+                           "<meta charset='utf-8'><meta name='viewport' "
+                           "content='width=device-width,initial-scale=1'>"
+                           "<title>" + html.escape(name) + "</title></head>"
+                           "<body style='margin:0;background:#000'>"
+                           "<video controls autoplay playsinline "
+                           "style='width:100vw;height:100vh' "
+                           "src='/media/file/" + name + "'></video>"
+                           "</body></html>")
+                return
+            self._send_file(fp, download=path.startswith("/media/download/"))
+            return
+        if path == "/internet.json":
+            temp = weather_status()
+            # A fresh weather fetch is itself proof of internet;
+            # never show a cached temperature with a red globe.
+            online = internet_status() or temp is not None
+            if online and temp is None:
+                # never n/a next to a green globe: fall back to the
+                # last known temperature while weather retries
+                temp = _weather_cache.get("temp")
+                _weather_cache["ts"] = 0
+            self._send(200, json.dumps({"internet": online,
+                        "temp": temp if online else None}),
+                       "application/json")
+            return
+        if path == "/wiki.json":
+            self._send(200, json.dumps({"pages": wiki_pages()}),
+                       "application/json")
+            return
+        if path.startswith("/wiki/"):
+            page = wiki_html(path[len("/wiki/"):])
+            if page is None:
+                self._send(404, "page inconnue")
+            else:
+                self._send(200, page)
+            return
+        if path == "/news.json":
+            self._send(200, json.dumps(news_payload()),
+                       "application/json")
+            return
+        if path == "/meteo.json":
+            qs = urllib.parse.parse_qs(
+                urllib.parse.urlparse(self.path).query)
+            source = "gps"
+            try:
+                lat = float(qs["lat"][0]); lon = float(qs["lon"][0])
+                assert -90 <= lat <= 90 and -180 <= lon <= 180
+            except Exception:
+                loc = ip_location()
+                if not loc:
+                    self._send(400, '{"error":"lat/lon"}',
+                               "application/json")
+                    return
+                lat, lon, _city = loc
+                source = "ip"
+            data = meteo_payload(lat, lon)
+            data["source"] = source
+            self._send(200, json.dumps(data), "application/json")
+            return
+        if path == "/update.json":
+            self._send(200, json.dumps(update_status()),
+                       "application/json")
+            return
+        if path == "/now.json":
+            self._send(200, json.dumps(now_playing()),
+                       "application/json")
+            return
+        if path == "/analytics":
+            try:
+                with open(DASHBOARD) as f:
+                    self._send(200, f.read())
+            except OSError:
+                self._send(404, "dashboard absent")
+            return
+        if path == "/analytics/data.json":
+            self._send(200, json.dumps(analytics_payload(hours)),
+                       "application/json")
+            return
+        if path == "/analytics/export.json":
+            self._send(200, json.dumps(analytics_records(hours)),
+                       "application/json")
+            return
+        if path == "/analytics/export.csv":
+            rows = ["t,kind,mode,stream,clients,cpu,temp_c,rx_bps,"
+                    "tx_bps,sid,ip,os,browser"]
+            for r in analytics_records(hours):
+                rows.append(",".join(str(r.get(k, "")) for k in
+                            ("t", "kind", "mode", "stream", "clients",
+                             "cpu", "temp_c", "rx_bps", "tx_bps", "sid",
+                             "ip", "os", "browser")))
+            self._send(200, "\n".join(rows) + "\n", "text/csv")
+            return
+        state = load("/run/droneviewer/state.json", {})
+        cfg = load(CONFIG, {})
+        rows = ""
+        ig_ssid = None
+        for n in load(KNOWN, []):
+            if n.get("ig"):
+                ig_ssid = n.get("ssid")
+            rows += ("<tr><td>%s</td>"
+                     "<td><input type='radio' name='ig' value='%s'%s></td>"
+                     "<td><button formaction='/networks/delete' "
+                     "name='ssid' value='%s'>Supprimer</button></td></tr>"
+                     % (html.escape(n.get("ssid", "")),
+                        html.escape(n.get("ssid", ""), quote=True),
+                        " checked" if n.get("ig") else "",
+                        html.escape(n.get("ssid", ""), quote=True)))
+        ig = state.get("ig") or {}
+        if ig.get("attached"):
+            ig_state = "connectée à %s, IP %s, canal AP %s" % (
+                ig.get("ssid"), ig.get("ip"), state.get("ap_channel"))
+        elif ig_ssid:
+            ig_state = "%s sélectionnée, en attente (mode AP)" % ig_ssid
+        else:
+            ig_state = "aucune"
+        svc_rows = ""
+        for key, label, unit in (
+                ("dlna", "DLNA (galerie médias, calme)",
+                 "droneviewer-dlna.service"),
+                ("bluetooth", "Bluetooth (annonce IP)",
+                 "bluetooth.service"),
+                ("analytics", "Analytics (collecteur)",
+                 "droneviewer-analytics.service"),
+                ("recorder", "Enregistreur SD",
+                 "droneviewer-recorder.service"),
+                ("relay", "Relais RTMP sortant",
+                 "droneviewer-relay.service")):
+            r = subprocess.run(["systemctl", "is-active", unit],
+                               capture_output=True, text=True)
+            state_svc = r.stdout.strip() or "?"
+            action = "stop" if state_svc == "active" else "start"
+            btn = "Arrêter" if action == "stop" else "Démarrer"
+            svc_rows += ("<tr><td>%s</td><td>%s</td><td>"
+                         "<form method='post' action='/service'>"
+                         "<input type='hidden' name='service' value='%s'>"
+                         "<button name='action' value='%s'>%s</button>"
+                         "</form></td></tr>"
+                         % (label, html.escape(state_svc), key, action, btn))
+        demo_st = load("/run/droneviewer/demo-state.json", {})
+        demo_active = subprocess.run(
+            ["systemctl", "is-active", "droneviewer-demo.service"],
+            capture_output=True, text=True).stdout.strip() == "active"
+        demo_state = ("en cours : " + str(demo_st.get("file", ""))
+                      if demo_active else "arrêtée")
+        demo_options = ""
+        try:
+            demo_names = sorted(
+                (n for n in os.listdir(MEDIA)
+                 if n.endswith(".mp4") and not n.endswith(".part.mp4")),
+                reverse=True)
+        except OSError:
+            demo_names = []
+        for n in demo_names:
+            demo_options += ("<option value='%s'>%s</option>"
+                             % (html.escape(n, quote=True),
+                                html.escape(n)))
+        if not demo_options:
+            demo_options = "<option value=''>aucune vidéo</option>"
+        rec = load(RECORDING, {})
+        relay_cfg = load(RELAY, {})
+        relay_st = load("/run/droneviewer/relay-state.json", {})
+        relay_state = relay_st.get("state") or (
+            "destination configurée" if relay_cfg.get("url")
+            else "désactivé (aucune destination)")
+        relay_host = (" — destination : <b>%s</b> (clé masquée)"
+                      % html.escape(str(relay_st.get("host")))
+                      if relay_st.get("host") else "")
+        try:
+            stv = os.statvfs(MEDIA)
+            sd_total = stv.f_bsize * stv.f_blocks
+        except OSError:
+            sd_total = 0
+        media_used = 0
+        try:
+            for n in os.listdir(MEDIA):
+                if n.endswith(".mp4"):
+                    media_used += os.path.getsize(os.path.join(MEDIA, n))
+        except OSError:
+            pass
+        self._send(200, PAGE.format(svc_rows=svc_rows,
+            rec_checked=" checked" if rec.get("enabled", True) else "",
+            rec_quota=rec.get("quota_gb", 0),
+            rec_max=rec.get("max_videos", 50),
+            rec_seg=rec.get("segment_sec", 120),
+            sd_gb="%.1f" % (sd_total / 1e9),
+            cap_gb="%.1f" % (sd_total * 0.70 / 1e9),
+            media_used="%.2f" % (media_used / 1e9),
+            mode=html.escape(str(state.get("mode", "?"))),
+            url_line=('<a href="%s">%s</a> · admin <a href="%s">%s</a>'
+                      % (state["url"], state["url"],
+                         state["admin_url"], state["admin_url"]))
+            if state.get("url") else
+            "mode AP : <code>http://192.168.4.1/</code> · "
+            "<code>http://droneviewer.local/</code>",
+            ip=html.escape(str(state.get("ip", "?"))),
+            engine=html.escape(str(cfg.get("video_engine", "go2rtc"))),
+            sel_go2rtc=(" selected" if cfg.get("video_engine", "go2rtc") != "mediamtx" else ""),
+            sel_mediamtx=(" selected" if cfg.get("video_engine") == "mediamtx" else ""),
+            stream=state.get("stream_active", "?"),
+            clients=state.get("ap_clients", "?"), rows=rows,
+            ig_none="" if ig_ssid else " checked",
+            relay_state=html.escape(str(relay_state)),
+            relay_host=relay_host,
+            relay_silent_checked=(" checked" if relay_cfg.get("silent_audio") else ""),
+            ig_state=html.escape(ig_state),
+            demo_state=html.escape(demo_state),
+            demo_options=demo_options,
+            version=html.escape(update_status()["current"]),
+            update_source=html.escape(update_status().get("source", ""), quote=True),
+            open_engine="",
+            open_rec=" open" if state.get("mode") != "ap" else "",
+            open_relay=" open" if state.get("mode") == "ap" else "",
+            open_update=" open" if state.get("mode") != "ap" else "",
+            open_social="",
+            # Ordre des rubriques : du plus utile au moins necessaire,
+            # selon le mode. AP : relayer, moteur d'abord. Social :
+            # cerise optionnelle, priorite basse, vers le bas.
+            # Client : mise a jour, enregistrement, reseaux d'abord.
+            # Mode Wi-Fi et Systeme toujours en bas.
+            **({"ord_relais": 1, "ord_moteur": 2, "ord_rec": 3,
+                "ord_ssid": 4, "ord_maj": 5, "ord_services": 6,
+                "ord_demo": 7, "ord_social": 8, "ord_mode": 9,
+                "ord_systeme": 10, "cert_info": cert_info_html()}
+               if state.get("mode") == "ap" else
+               {"ord_maj": 1, "ord_rec": 2, "ord_ssid": 3,
+                "ord_relais": 4, "ord_moteur": 5, "ord_services": 6,
+                "ord_demo": 7, "ord_social": 8, "ord_mode": 9,
+                "ord_systeme": 10, "cert_info": cert_info_html()}),
+            social_state=html.escape(social_state_text()),
+            social_server=html.escape(
+                load(SOCIAL, {}).get("server", ""), quote=True)))
+
+    def do_POST(self):
+        if not self._auth():
+            return
+        length = int(self.headers.get("Content-Length", 0))
+        form = urllib.parse.parse_qs(self.rfile.read(length).decode())
+        get = lambda k: form.get(k, [""])[0]  # noqa: E731
+        path = self.path.split("?")[0]
+        if path == "/networks/add" and get("ssid"):
+            old = load(KNOWN, [])
+            was_ig = any(n.get("ssid") == get("ssid") and n.get("ig")
+                         for n in old)
+            nets = [n for n in old if n.get("ssid") != get("ssid")]
+            entry = {"ssid": get("ssid"), "psk": get("psk")}
+            if was_ig:
+                entry["ig"] = True
+            nets.append(entry)
+            save(KNOWN, nets)
+        elif path == "/networks/ig":
+            nets = load(KNOWN, [])
+            for n in nets:
+                if get("ig") and n.get("ssid") == get("ig"):
+                    n["ig"] = True
+                else:
+                    n.pop("ig", None)
+            save(KNOWN, nets)
+        elif path == "/networks/delete":
+            save(KNOWN, [n for n in load(KNOWN, [])
+                         if n.get("ssid") != get("ssid")])
+        elif path == "/toggle":
+            os.makedirs("/run/droneviewer", exist_ok=True)
+            save(TOGGLE, {"cause": "admin", "at": int(time.time())}, 0o644)
+        elif path == "/engine" and get("engine") in ("mediamtx", "go2rtc"):
+            cfg = load(CONFIG, {})
+            cfg["video_engine"] = get("engine")
+            save(CONFIG, cfg, 0o644)
+            subprocess.run(["systemctl", "restart",
+                            "droneviewer-video.service"])
+        elif path == "/service" and get("service") in (
+                "dlna", "bluetooth", "analytics", "recorder", "relay") and get("action") in (
+                "start", "stop"):
+            units = {"dlna": "droneviewer-dlna.service",
+                     "bluetooth": "bluetooth.service",
+                     "analytics": "droneviewer-analytics.service",
+                     "recorder": "droneviewer-recorder.service",
+                     "relay": "droneviewer-relay.service"}
+            os.makedirs("/run/droneviewer", exist_ok=True)
+            manual = load("/run/droneviewer/manual-services.json", {})
+            if get("action") == "start":
+                manual[get("service")] = True
+            else:
+                manual.pop(get("service"), None)
+            save("/run/droneviewer/manual-services.json", manual, 0o644)
+            subprocess.run(["systemctl", get("action"),
+                            units[get("service")]], timeout=20)
+        elif path == "/recording":
+            try:
+                quota = max(0.0, float(get("quota_gb") or 0))
+            except ValueError:
+                quota = 0
+            save(RECORDING, {
+                "enabled": get("enabled") == "1",
+                "quota_gb": quota,
+                "max_videos": max(1, int(get("max_videos") or 50)),
+                "segment_sec": max(15, min(300,
+                                           int(get("segment_sec") or 120))),
+            }, 0o644)
+        elif path == "/relay":
+            silent = get("silent_audio") == "1"
+            if get("action") == "clear":
+                save(RELAY, {"url": "", "silent_audio": silent}, 0o600)
+            elif get("url").strip().startswith(("rtmp://", "rtmps://")):
+                save(RELAY, {"url": get("url").strip(),
+                             "silent_audio": silent}, 0o600)
+            else:
+                # Empty URL field: keep the stored destination (never
+                # shown), only update the silent-audio checkbox.
+                cfg = load(RELAY, {})
+                save(RELAY, {"url": cfg.get("url", ""),
+                             "silent_audio": silent}, 0o600)
+        elif path == "/news":
+            url = get("google_rss_url").strip()
+            if not url or url.startswith("https://"):
+                save(NEWS_CONFIG, {"google_rss_url": url}, 0o644)
+                _news_cache.update(ts=0, data=None)
+        elif path == "/social":
+            # Publication sociale : la position vient du navigateur
+            # de l'operateur (GPS du telephone), l'admin relaie au
+            # serveur d'invitations choisi et garde le jeton secret.
+            server = get("server").strip().rstrip("/")
+            try:
+                starts_at = None
+                if get("starts_at"):
+                    # datetime-local du telephone, converti en epoch
+                    # par le navigateur via le champ cache ci-dessous.
+                    starts_at = int(float(get("starts_epoch") or 0)) or None
+                payload = json.dumps({
+                    "pseudo": get("pseudo").strip(),
+                    "lat": float(get("lat")), "lon": float(get("lon")),
+                    "precision": get("precision")
+                    if get("precision") in ("exact", "approx")
+                    else "exact",
+                    "duration_min": max(15, min(480, int(
+                        get("duration_min") or 120))),
+                    "starts_at": starts_at,
+                    "organizer_email":
+                        get("organizer_email").strip() or None,
+                    "place_name": get("place_name").strip() or None,
+                    "message": get("message").strip() or None,
+                }).encode()
+                req = urllib.request.Request(
+                    server + "/api/sessions", data=payload,
+                    headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    created = json.load(r)
+                save(SOCIAL, {
+                    "server": server, "id": created.get("id"),
+                    "token": created.get("token"),
+                    "pseudo": get("pseudo").strip(),
+                    "expires": int(time.time()) + 60 * max(15, min(
+                        240, int(get("duration_min") or 120))),
+                }, 0o600)
+            except Exception:
+                pass  # l'etat affiche dira qu'aucune session n'est publiee
+        elif path == "/social/stop":
+            cfg = load(SOCIAL, {})
+            if cfg.get("server") and cfg.get("id"):
+                try:
+                    req = urllib.request.Request(
+                        cfg["server"] + "/api/sessions/"
+                        + str(cfg["id"]), method="DELETE",
+                        headers={"Authorization":
+                                 "Bearer " + str(cfg.get("token", ""))})
+                    urllib.request.urlopen(req, timeout=15).read()
+                except Exception:
+                    pass
+            save(SOCIAL, {"server": cfg.get("server", "")}, 0o600)
+        elif path == "/media/delete":
+            name = os.path.basename(get("name"))
+            if name.endswith(".mp4"):
+                try:
+                    os.unlink(os.path.join(MEDIA, name))
+                except OSError:
+                    pass
+            self.send_response(303)
+            self.send_header("Location", "/media")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        elif path == "/demo" and get("action") in ("start", "stop"):
+            if get("action") == "start":
+                name = os.path.basename(get("file"))
+                if name.endswith(".mp4") and os.path.isfile(
+                        os.path.join(MEDIA, name)):
+                    save("/etc/droneviewer/demo.json",
+                         {"file": name}, 0o644)
+                    subprocess.run(["systemctl", "restart",
+                                    "droneviewer-demo.service"],
+                                   timeout=20)
+            else:
+                subprocess.run(["systemctl", "stop",
+                                "droneviewer-demo.service"], timeout=20)
+        elif path == "/update" and get("action") in ("check", "apply", "save-source"):
+            if get("action") == "save-source":
+                src = get("source").strip()
+                if src and not (src.startswith(("https://", "http://"))
+                                or "/" in src):
+                    src = ""
+                save(UPDATE_CONFIG, {"source": src}, 0o644)
+                os.makedirs("/run/droneviewer", exist_ok=True)
+                save(UPDATE_STATE, {
+                    "status": "unknown",
+                    "message": "Source enregistrée : " + (src or "(vide)")},
+                    0o644)
+            elif get("action") == "check":
+                subprocess.run(["python3", UPDATER, "check"],
+                               capture_output=True, timeout=40)
+            elif load("/run/droneviewer/state.json", {}).get(
+                    "stream_active"):
+                os.makedirs("/run/droneviewer", exist_ok=True)
+                save(UPDATE_STATE, {
+                    "status": "error",
+                    "message": "Mise à jour refusée : flux en cours."},
+                    0o644)
+            else:
+                # Transient unit: the updater must survive the restart
+                # of this very admin service during the update.
+                r = subprocess.run(
+                    ["systemd-run", "--unit=droneviewer-update",
+                     "--collect", "python3", UPDATER, "apply"],
+                    capture_output=True, timeout=20)
+                if r.returncode != 0:
+                    subprocess.Popen(["python3", UPDATER, "apply"],
+                                     start_new_session=True)
+        elif path == "/password":
+            ok, message = change_password(
+                get("current"), get("new"), get("confirm"))
+            self._send(200 if ok else 400, message)
+            return
+        elif path == "/power" and get("action") in ("reboot", "poweroff"):
+            self._send(200, "OK")
+            subprocess.Popen(["systemctl", get("action")])
+            return
+        self._redirect()
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

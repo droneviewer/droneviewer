@@ -1,0 +1,54 @@
+/* droneviewer - style commun portail + admin. Aucune police/ressource externe. */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #000; color: #f2f2f2;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button { font: inherit; cursor: pointer; }
+
+/* --- Portail video --- */
+#stage { position: fixed; inset: 0; background: #000; overflow: hidden; }
+#video, #sbsCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#video { object-fit: contain; background: #000; }
+#sbsCanvas { display: none; }
+body.sbs #video { visibility: hidden; }
+body.sbs #sbsCanvas { display: block; }
+#hud { position: absolute; left: 0; right: 0; bottom: 0; display: flex;
+  gap: .6rem; align-items: center; justify-content: center; flex-wrap: wrap;
+  padding: .8rem; background: linear-gradient(transparent, rgba(0,0,0,.75));
+  transition: opacity .4s; }
+body.idle #hud { opacity: 0; pointer-events: none; }
+#hud button { background: rgba(20,20,20,.85); color: #fff; border: 1px solid #555;
+  border-radius: 999px; padding: .65rem 1.2rem; font-size: 1rem; }
+#hud button[aria-pressed="true"] { background: #1c6dd9; border-color: #1c6dd9; }
+#hud button.icon-btn { width: 3.5rem; height: 3.5rem; padding: 0; display: inline-flex;
+  align-items: center; justify-content: center; border-radius: 50%; }
+#hud button.icon-btn svg { display: block; }
+#status { position: absolute; top: 0; left: 0; right: 0; text-align: center;
+  padding: .7rem; font-size: 1.05rem; text-shadow: 0 1px 4px #000; }
+#status .dot { display: inline-block; width: .65em; height: .65em; border-radius: 50%;
+  background: #e0a800; margin-right: .45em; vertical-align: baseline; }
+#status.ok .dot { background: #2ecc71; }
+#status.err .dot { background: #e74c3c; }
+
+/* --- Admin --- */
+body.admin { background: #14181d; }
+main.admin { max-width: 44rem; margin: 0 auto; padding: 1rem; }
+main.admin h1 { font-size: 1.4rem; }
+main.admin section { background: #1e242c; border: 1px solid #333c46; border-radius: .6rem;
+  padding: 1rem; margin: 1rem 0; }
+main.admin h2 { font-size: 1.05rem; margin-top: 0; }
+main.admin table { width: 100%; border-collapse: collapse; }
+main.admin td, main.admin th { padding: .45rem .3rem; border-bottom: 1px solid #333c46;
+  text-align: left; }
+main.admin input[type="text"], main.admin input[type="password"] {
+  width: 100%; padding: .55rem; border-radius: .4rem; border: 1px solid #444;
+  background: #11151a; color: #fff; margin: .25rem 0 .7rem; }
+main.admin button { background: #1c6dd9; color: #fff; border: 0; border-radius: .4rem;
+  padding: .55rem 1rem; }
+main.admin button.secondary { background: #39424e; }
+main.admin button.danger { background: #8c2f26; }
+.badge { display: inline-block; font-size: .72rem; font-weight: 700; letter-spacing: .04em;
+  background: #e0a800; color: #000; border-radius: .3rem; padding: .1rem .4rem;
+  vertical-align: middle; }
+.warn { background: #3a2f10; border: 1px solid #e0a800; border-radius: .6rem; padding: .8rem 1rem; }
+.muted { color: #9aa7b4; font-size: .92rem; }
+.state-grid { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; }

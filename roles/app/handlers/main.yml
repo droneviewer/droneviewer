@@ -1,0 +1,7 @@
+---
+- name: daemon-reload
+  ansible.builtin.systemd: {daemon_reload: true}
+- name: restart droneviewer
+  ansible.builtin.systemd: {name: "droneviewer-{{ item }}", state: restarted}
+  when: droneviewer_start_services | default(true)
+  loop: [net, portal, admin, video]

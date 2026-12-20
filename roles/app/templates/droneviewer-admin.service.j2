@@ -1,0 +1,16 @@
+[Unit]
+Description={{ droneviewer_user }} administration web interface (port 8080, stopped while streaming)
+After=droneviewer-firstboot.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/admin.py
+Restart=always
+RestartSec=2
+Nice=5
+CPUWeight=50
+CPUAffinity=2 3
+OOMScoreAdjust=500
+MemoryMax=96M
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

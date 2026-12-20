@@ -1,0 +1,80 @@
+# Sécurité — modèle de menace assumé
+
+## Le portail captif est ouvert, c'est voulu
+
+Le point d'accès spectateurs est sans mot de passe et le
+portail en HTTP : c'est la condition pour que des
+accompagnants non techniciens voient la vidéo en quelques
+secondes, sans compte ni application. Cette fragilité
+apparente est assumée et nécessaire. Elle est bornée :
+
+- le portail ne sert que la vidéo, la page d'accueil et les
+  médias en lecture seule ;
+- aucun transfert de trafic spectateur vers internet, pas de
+  NAT, `ip_forward=0` : la passerelle internet sert la carte
+  seule ;
+- l'administration est protégée par mot de passe, toujours
+  disponible pour l'opérateur, et le mot de passe Wi-Fi des
+  réseaux connus n'est jamais réaffiché ;
+- les secrets vivent dans des fichiers 600 root : réseaux
+  connus, URL de relais, jeton social, configuration de mise
+  à jour ;
+- l'accès système est par clé SSH, le mot de passe de secours
+  est haché, jamais en clair.
+
+## Risques connus et acceptés
+
+- **Écoute locale en mode point d'accès** : un spectateur
+  malveillant connecté au point d'accès ouvert peut observer
+  le trafic HTTP, y compris l'authentification de
+  l'administration si l'opérateur l'ouvre depuis ce réseau.
+  Parade terrain : administrer depuis le mode client ou
+  changer le mot de passe après une session publique ;
+  parade durable : certificat HTTPS du domaine du projet.
+- **Mot de passe d'administration simple** : choix de
+  l'opérateur, à renforcer dès que le HTTPS sera en place.
+- **Médias publics en lecture seule** : galerie et DLNA sont
+  visibles des connectés au point d'accès. Ne pas y laisser
+  d'enregistrement sensible.
+- **Mise à jour** : l'archive est vérifiée par somme de
+  contrôle quand elle est publiée, l'extraction refuse les
+  chemins dangereux, retour arrière automatique si la santé
+  échoue. La confiance repose sur la source configurée par
+  l'opérateur : ne renseigner que le dépôt officiel.
+- **Serveur d'invitations** : jetons stockés hachés,
+  coordonnées exactes uniquement dans l'invitation envoyée
+  par email, lieu nommé seul en public, limitation de débit
+  des créations, échappement HTML, en-têtes de sécurité,
+  purge des emails et arrondi des coordonnées après 30 jours,
+  message exceptionnel en push uniquement sans liste
+  d'adresses, page `/confidentialite` décrivant les données
+  traitées et le droit à l'image, modération admin des sessions
+  (confirmation explicite, journal `admin_actions`, ni email ni
+  coordonnées exactes affichés), sauvegarde cohérente de la base
+  par l'API backup SQLite réservée à l'admin — elle contient
+  données personnelles et secrets des réglages, donc à chiffrer
+  avant tout export.
+- **Délégation** : accès de l'assistant par sas chez le
+  propriétaire, secrets jamais observés, journal daté,
+  révocation à tout moment, rien d'irréversible sans accord.
+
+## À renforcer, par priorité
+
+1. HTTPS de l'administration avec le domaine du projet.
+2. Mot de passe d'administration plus fort une fois le HTTPS
+   en place.
+3. Somme de contrôle épinglée du moteur vidéo téléchargé.
+4. Relecture des en-têtes et du CSRF de l'administration du
+   serveur avant déploiement public.
+
+## CDN et WAF devant le serveur
+
+Le serveur d'invitations public sera placé derrière un CDN
+avec pare-feu applicatif, type Cloudflare en offre gratuite :
+absorption des abus et des dénis de service, filtrage des
+robots, cache de la page publique, TLS en façade. Le domaine
+du projet pointera vers le CDN, qui relaiera vers
+l'hébergeur ; l'origine ne doit pas être joignable
+directement sans passer par le CDN quand l'hébergeur le
+permet. Le captcha du formulaire d'invitation reste en place
+en seconde ligne.

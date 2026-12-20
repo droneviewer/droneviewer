@@ -1,0 +1,20 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Contrôles syntaxe et secrets
+        run: sh scripts/check.sh
+      - name: Syntaxe Ansible
+        run: |
+          pip install ansible-core
+          cp inventory.example.ini inventory.ini
+          cp group_vars/all.example.yml group_vars/all.yml
+          ansible-playbook -i inventory.ini site.yml --syntax-check

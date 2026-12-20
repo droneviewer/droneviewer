@@ -1,0 +1,29 @@
+---
+- name: Paquets systeme (Debian/Armbian et derives)
+  ansible.builtin.apt:
+    name: [python3, hostapd, dnsmasq, wpasupplicant, dhcpcd5, iw, iproute2, avahi-daemon, bluez, openssl, ca-certificates, tzdata, openssh-server]
+    state: present
+    update_cache: true
+    install_recommends: false  # carte legere, comme scripts/install.sh
+    cache_valid_time: 3600
+- name: Utilisateur droneviewer
+  ansible.builtin.user: {name: "{{ droneviewer_user }}", system: false, shell: /bin/bash, create_home: true}
+- name: Repertoire SSH
+  ansible.builtin.file: {path: "/home/{{ droneviewer_user }}/.ssh", state: directory, owner: "{{ droneviewer_user }}", mode: "0700"}
+- name: Cles SSH publiques fournies par l'utilisateur
+  ansible.builtin.lineinfile: {path: "/home/{{ droneviewer_user }}/.ssh/authorized_keys", line: "{{ item }}", create: true, owner: "{{ droneviewer_user }}", mode: "0600"}
+  loop: "{{ droneviewer_ssh_authorized_keys }}"
+  when: droneviewer_ssh_authorized_keys | length > 0
+- name: Repertoires
+  ansible.builtin.file: {path: "{{ item }}", state: directory, owner: "{{ droneviewer_user }}", mode: "0755"}
+  loop: [/etc/droneviewer, /usr/local/lib/droneviewer, /usr/local/share/droneviewer/portal, /usr/local/share/droneviewer/admin, /var/lib/droneviewer/media]
+# Hors-ligne (build d'image / chroot) comme sur la carte : timedatectl exige
+# systemd en PID 1, le lien symbolique + /etc/timezone donnent le meme resultat.
+- name: Fuseau horaire (lien localtime)
+  ansible.builtin.file:
+    src: "/usr/share/zoneinfo/{{ droneviewer_timezone }}"
+    dest: /etc/localtime
+    state: link
+    force: true
+- name: Fuseau horaire (fichier timezone)
+  ansible.builtin.copy: {content: "{{ droneviewer_timezone }}\n", dest: /etc/timezone, mode: "0644"}

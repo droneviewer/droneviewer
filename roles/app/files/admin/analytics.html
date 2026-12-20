@@ -1,0 +1,140 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>droneviewer — analytics</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:1rem;background:#0f1419;color:#e6edf3}
+h1{font-size:1.3rem} a{color:#58a6ff}
+.cards{display:flex;flex-wrap:wrap;gap:.6rem;margin:.8rem 0}
+.card{background:#1a222c;border:1px solid #2d3a47;border-radius:.6rem;
+padding:.6rem .9rem;min-width:8rem}
+.card b{display:block;font-size:1.3rem}.card span{color:#9aa7b4;font-size:.8rem}
+canvas{background:#1a222c;border:1px solid #2d3a47;border-radius:.6rem;
+width:100%;height:180px;margin:.4rem 0}
+table{border-collapse:collapse;width:100%;font-size:.85rem}
+td,th{border:1px solid #2d3a47;padding:.3rem .5rem;text-align:left}
+select,button{font-size:1rem;padding:.3rem .6rem}
+.legend{color:#9aa7b4;font-size:.8rem}
+</style></head><body>
+<h1>droneviewer — analytics <small>(troubleshoot, collecte locale)</small></h1>
+<p><a href="/">← Admin</a> · Période :
+<select id="range"><option value="1">1 h</option>
+<option value="6" selected>6 h</option><option value="24">24 h</option>
+<option value="0">Tout</option></select>
+<button id="refresh">Rafraîchir</button>
+<a id="expJson" href="/analytics/export.json">Export JSON</a> ·
+<a id="expCsv" href="/analytics/export.csv">Export CSV</a></p>
+<div class="cards" id="cards"></div>
+<h2>Système — CPU % / température °C</h2>
+<canvas id="cCpu" width="1100" height="180"></canvas>
+<div class="legend"><span style="color:#58a6ff">— CPU total</span>
+<span style="color:#f0883e">— température</span>
+<span style="color:#3fb950">▮ flux actif</span></div>
+<h2>Réseau wlan0 — débit kbit/s</h2>
+<canvas id="cNet" width="1100" height="180"></canvas>
+<div class="legend"><span style="color:#58a6ff">— RX</span>
+<span style="color:#f0883e">— TX</span>
+<span style="color:#d2a8ff">— clients AP ×100</span></div>
+<h2>Clients — débit WebRTC reçu kbit/s / fps</h2>
+<canvas id="cRtc" width="1100" height="180"></canvas>
+<div class="legend"><span style="color:#58a6ff">— kbit/s reçu</span>
+<span style="color:#3fb950">— fps ×10</span></div>
+<h2>Sessions portail</h2>
+<table id="sessions"><tr><th>Début</th><th>Durée</th><th>IP</th>
+<th>MAC / hostname</th><th>OS / navigateur</th><th>Écran</th>
+<th>SBS</th><th>Débit moy.</th><th>Perdus</th></tr></table>
+<p class="legend" id="note"></p>
+<script>
+"use strict";
+function fmtT(t){return new Date(t*1000).toLocaleTimeString("fr-FR");}
+function draw(id, series, marks){
+  var c=document.getElementById(id), x=c.getContext("2d");
+  x.clearRect(0,0,c.width,c.height);
+  var all=[]; series.forEach(function(s){s.pts.forEach(function(p){
+    if(p[1]!=null) all.push(p);});});
+  if(!all.length){x.fillStyle="#9aa7b4";x.fillText("pas de données",20,30);return;}
+  var t0=Math.min.apply(null,all.map(function(p){return p[0];})),
+      t1=Math.max.apply(null,all.map(function(p){return p[0];})),
+      vmax=Math.max.apply(null,all.map(function(p){return p[1];}).concat([1]));
+  if(t1===t0)t1=t0+1;
+  function X(t){return 40+(t-t0)/(t1-t0)*(c.width-50);}
+  function Y(v){return c.height-20-(v/vmax)*(c.height-40);}
+  x.strokeStyle="#2d3a47";x.beginPath();x.moveTo(40,10);
+  x.lineTo(40,c.height-20);x.lineTo(c.width-10,c.height-20);x.stroke();
+  x.fillStyle="#9aa7b4";x.fillText(fmtT(t0),40,c.height-5);
+  x.fillText(fmtT(t1),c.width-90,c.height-5);
+  x.fillText(Math.round(vmax),5,20);
+  if(marks){x.fillStyle="rgba(63,185,80,.18)";
+    marks.forEach(function(m){x.fillRect(X(m[0]),10,
+      Math.max(2,X(m[1])-X(m[0])),c.height-30);});}
+  series.forEach(function(s){
+    x.strokeStyle=s.color;x.lineWidth=1.6;x.beginPath();
+    var started=false;
+    s.pts.forEach(function(p){
+      if(p[1]==null){started=false;return;}
+      if(!started){x.moveTo(X(p[0]),Y(p[1]));started=true;}
+      else x.lineTo(X(p[0]),Y(p[1]));});
+    x.stroke();});
+}
+function load(){
+  var h=document.getElementById("range").value;
+  fetch("/analytics/data.json?hours="+h).then(function(r){return r.json();})
+  .then(function(d){
+    var sys=d.sys, cli=d.clients;
+    var last=sys[sys.length-1]||{};
+    var cards=[["Mode",last.mode||"?"],["Flux",last.stream?"actif":"—"],
+      ["Clients AP",last.clients!=null?last.clients:"?"],
+      ["CPU",last.cpu!=null?last.cpu+" %":"?"],
+      ["Température",last.temp_c!=null?last.temp_c+" °C":"?"],
+      ["RAM",last.ram_used_pct!=null?last.ram_used_pct+" %":"?"],
+      ["Sessions",d.sessions.length],
+      ["Échantillons",sys.length]];
+    document.getElementById("cards").innerHTML=cards.map(function(c){
+      return '<div class="card"><b>'+c[1]+'</b><span>'+c[0]+
+             "</span></div>";}).join("");
+    var marks=[],cur=null;
+    sys.forEach(function(r){
+      if(r.stream&&cur===null)cur=r.t;
+      if(!r.stream&&cur!==null){marks.push([cur,r.t]);cur=null;}});
+    if(cur!==null)marks.push([cur,sys[sys.length-1].t]);
+    draw("cCpu",[
+      {color:"#58a6ff",pts:sys.map(function(r){return[r.t,r.cpu];})},
+      {color:"#f0883e",pts:sys.map(function(r){return[r.t,r.temp_c];})}
+    ],marks);
+    draw("cNet",[
+      {color:"#58a6ff",pts:sys.map(function(r){
+        return[r.t,r.rx_bps!=null?r.rx_bps/1000:null];})},
+      {color:"#f0883e",pts:sys.map(function(r){
+        return[r.t,r.tx_bps!=null?r.tx_bps/1000:null];})},
+      {color:"#d2a8ff",pts:sys.map(function(r){
+        return[r.t,(r.clients||0)*100];})}
+    ],marks);
+    draw("cRtc",[
+      {color:"#58a6ff",pts:cli.map(function(r){
+        return[r.t,r.rtc?r.rtc.kbps:null];})},
+      {color:"#3fb950",pts:cli.map(function(r){
+        return[r.t,r.rtc&&r.rtc.fps?r.rtc.fps*10:null];})}
+    ],marks);
+    var tb=document.getElementById("sessions");
+    tb.querySelectorAll("tr:not(:first-child)").forEach(function(tr){
+      tr.remove();});
+    d.sessions.forEach(function(s){
+      var tr=document.createElement("tr");
+      [fmtT(s.start),s.dur+" s",s.ip||"",
+       (s.mac||"")+(s.hostname?" / "+s.hostname:""),
+       (s.os||"")+" / "+(s.browser||""),
+       s.screen?s.screen.join("×"):"",s.sbs?"oui":"non",
+       s.kbps_avg!=null?s.kbps_avg+" kbit/s":"",
+       s.lost!=null?s.lost:""].forEach(function(v){
+        var td=document.createElement("td");td.textContent=v;
+        tr.appendChild(td);});
+      tb.appendChild(tr);});
+    document.getElementById("note").textContent=
+      "Collecte locale, rétention 4 Mio FIFO. Le dashboard ne coûte " +
+      "rien quand l'admin est fermée ; la collecte continue pendant " +
+      "le direct (priorité basse).";
+  });
+}
+document.getElementById("refresh").onclick=load;
+document.getElementById("range").onchange=load;
+load();
+</script></body></html>

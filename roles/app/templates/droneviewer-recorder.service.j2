@@ -1,0 +1,24 @@
+[Unit]
+Description={{ droneviewer_user }} recorder (background SD capture, idle priority)
+After=droneviewer-video.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/recorder.py
+Restart=on-failure
+RestartSec=5
+User={{ droneviewer_user }}
+Nice=19
+CPUWeight=10
+IOSchedulingClass=idle
+OOMScoreAdjust=800
+MemoryMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/{{ droneviewer_user }}/media
+ReadOnlyPaths=/etc/{{ droneviewer_user }}
+
+[Install]
+WantedBy=multi-user.target

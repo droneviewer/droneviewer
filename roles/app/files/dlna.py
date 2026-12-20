@@ -1,0 +1,571 @@
+#!/usr/bin/env python3
+"""droneviewer lightweight DLNA/UPnP media server (calm mode only).
+
+Why not Debian minidlna: measured 2026-12-17, its dependency closure on
+this rootfs is 133 packages / 61.7 MiB download (full ffmpeg stack,
+fonts, X11 libs...) for a gallery that only has to serve already-encoded
+files. This stdlib-only server does SSDP discovery + ContentDirectory
+Browse + HTTP file serving with Range, no transcoding, no database,
+no writes to the SD card. The manager stops it while a stream is
+active, exactly like the admin interface.
+
+Media directory: /var/lib/droneviewer/media (future recording gallery).
+Listing is rebuilt on each Browse (calm mode, tiny directory), which
+replaces inotify and any on-disk cache.
+"""
+import json
+import mimetypes
+import os
+import re
+import signal
+import socket
+import struct
+import sys
+import threading
+import time
+import urllib.parse
+import uuid
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from xml.sax.saxutils import escape
+
+CONFIG = "/etc/droneviewer/dlna.json"
+MEDIA_EXT = {".mp4", ".m4v", ".mov", ".mkv", ".avi", ".webm", ".mp3",
+             ".m4a", ".aac", ".ogg", ".flac", ".jpg", ".jpeg", ".png"}
+SSDP_ADDR = "239.255.255.250"
+SSDP_PORT = 1900
+
+cfg = {"friendly_name": "droneviewer",
+       "media_dir": "/var/lib/droneviewer/media",
+       "port": 8200, "iface": "wlan0"}
+try:
+    with open(CONFIG) as f:
+        cfg.update(json.load(f))
+except Exception:
+    pass
+
+MEDIA_DIR = cfg["media_dir"]
+PORT = int(cfg["port"])
+FRIENDLY = cfg["friendly_name"]
+
+
+def log(*a):
+    print("droneviewer-dlna:", *a, flush=True)
+
+
+def device_uuid():
+    seed = "droneviewer"
+    try:
+        with open("/sys/class/net/%s/address" % cfg["iface"]) as f:
+            seed += f.read().strip()
+    except OSError:
+        pass
+    return str(uuid.uuid5(uuid.NAMESPACE_DNS, seed))
+
+
+UUID = device_uuid()
+USN_ROOT = "uuid:" + UUID
+SERVICES = [
+    ("urn:schemas-upnp-org:device:MediaServer:1", USN_ROOT),
+    ("upnp:rootdevice", USN_ROOT + "::upnp:rootdevice"),
+    ("urn:schemas-upnp-org:service:ContentDirectory:1",
+     USN_ROOT + "::urn:schemas-upnp-org:service:ContentDirectory:1"),
+    ("urn:schemas-upnp-org:service:ConnectionManager:1",
+     USN_ROOT + "::urn:schemas-upnp-org:service:ConnectionManager:1"),
+]
+
+
+def local_ip():
+    try:
+        with open("/run/droneviewer/state.json") as f:
+            ip = json.load(f).get("ip")
+            if ip:
+                return ip
+    except Exception:
+        pass
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.168.4.1", 80))
+        return s.getsockname()[0]
+    except OSError:
+        return "192.168.4.1"
+    finally:
+        s.close()
+
+
+def location():
+    return "http://%s:%d/description.xml" % (local_ip(), PORT)
+
+
+# ---------------------------------------------------------------- media
+def scan_media():
+    """[(relpath, size, mtime)] sorted by name, recursive, capped."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(MEDIA_DIR):
+        dirnames.sort()
+        for name in sorted(filenames):
+            if os.path.splitext(name)[1].lower() not in MEDIA_EXT:
+                continue
+            full = os.path.join(dirpath, name)
+            try:
+                st = os.stat(full)
+            except OSError:
+                continue
+            out.append((os.path.relpath(full, MEDIA_DIR),
+                        st.st_size, int(st.st_mtime)))
+            if len(out) >= 2000:
+                return out
+    return out
+
+
+def upnp_class(rel):
+    ext = os.path.splitext(rel)[1].lower()
+    if ext in (".mp3", ".m4a", ".aac", ".ogg", ".flac"):
+        return "object.item.audioItem.musicTrack"
+    if ext in (".jpg", ".jpeg", ".png"):
+        return "object.item.imageItem.photo"
+    return "object.item.videoItem"
+
+
+def didl_item(rel, size, host):
+    title = os.path.splitext(os.path.basename(rel))[0]
+    mime = mimetypes.guess_type(rel)[0] or "video/mp4"
+    url = "http://%s:%d/media/%s" % (
+        host, PORT, urllib.parse.quote(rel))
+    return (
+        '<item id="%s" parentID="0" restricted="1">'
+        "<dc:title>%s</dc:title>"
+        "<upnp:class>%s</upnp:class>"
+        '<res protocolInfo="http-get:*:%s:*" size="%d">%s</res>'
+        "</item>" % (escape(rel, {'"': "&quot;"}), escape(title),
+                     upnp_class(rel), mime, size, escape(url)))
+
+
+def didl_container(host):
+    return (
+        '<container id="0" parentID="-1" restricted="1" '
+        'childCount="%d"><dc:title>%s</dc:title>'
+        "<upnp:class>object.container.storageFolder</upnp:class>"
+        "</container>" % (len(scan_media()), escape(FRIENDLY)))
+
+
+def browse(object_id, flag, start, count, host):
+    media = scan_media()
+    if flag == "BrowseMetadata":
+        if object_id in ("0", ""):
+            result = didl_container(host)
+            return result, 1, 1
+        for rel, size, _ in media:
+            if rel == object_id:
+                return didl_item(rel, size, host), 1, 1
+        return "", 0, 0
+    # BrowseDirectChildren on root: flat gallery, newest first would
+    # surprise nobody but name order is deterministic for tests.
+    total = len(media)
+    if count <= 0:
+        count = total
+    page = media[start:start + count]
+    result = "".join(didl_item(rel, size, host)
+                     for rel, size, _ in page)
+    return result, len(page), total
+
+
+# ---------------------------------------------------------------- SSDP
+class SSDP(threading.Thread):
+    daemon = True
+
+    def __init__(self):
+        super().__init__(name="ssdp")
+        self.stop_flag = threading.Event()
+        self.sock = None
+
+    def _send(self, msg, addr):
+        try:
+            self.sock.sendto(msg.encode(), addr)
+        except OSError:
+            pass
+
+    def notify(self, alive=True):
+        nts = "ssdp:alive" if alive else "ssdp:byebye"
+        for nt, usn in SERVICES:
+            lines = ["NOTIFY * HTTP/1.1",
+                     "HOST: %s:%d" % (SSDP_ADDR, SSDP_PORT),
+                     "NT: " + nt, "NTS: " + nts, "USN: " + usn]
+            if alive:
+                lines += ["LOCATION: " + location(),
+                          "CACHE-CONTROL: max-age=1800",
+                          "SERVER: Linux/6 UPnP/1.0 droneviewer-dlna/1.0"]
+            self._send("\r\n".join(lines) + "\r\n\r\n",
+                       (SSDP_ADDR, SSDP_PORT))
+
+    def respond(self, addr, st):
+        for nt, usn in SERVICES:
+            if st not in ("ssdp:all", nt, USN_ROOT):
+                continue
+            msg = "\r\n".join([
+                "HTTP/1.1 200 OK",
+                "CACHE-CONTROL: max-age=1800",
+                "DATE: " + time.strftime("%a, %d %b %Y %H:%M:%S GMT",
+                                         time.gmtime()),
+                "EXT:", "LOCATION: " + location(),
+                "SERVER: Linux/6 UPnP/1.0 droneviewer-dlna/1.0",
+                "ST: " + nt, "USN: " + usn]) + "\r\n\r\n"
+            self._send(msg, addr)
+
+    def run(self):
+        while not self.stop_flag.is_set():
+            try:
+                self.sock = socket.socket(socket.AF_INET,
+                                          socket.SOCK_DGRAM,
+                                          socket.IPPROTO_UDP)
+                self.sock.setsockopt(socket.SOL_SOCKET,
+                                     socket.SO_REUSEADDR, 1)
+                self.sock.bind(("", SSDP_PORT))
+                mreq = struct.pack("4s4s",
+                                   socket.inet_aton(SSDP_ADDR),
+                                   socket.inet_aton(local_ip()))
+                self.sock.setsockopt(socket.IPPROTO_IP,
+                                     socket.IP_ADD_MEMBERSHIP, mreq)
+                self.sock.settimeout(2)
+                break
+            except OSError as e:
+                log("ssdp bind retry:", e)
+                time.sleep(5)
+        log("ssdp up, location", location())
+        for _ in range(2):
+            self.notify(True)
+            time.sleep(0.2)
+        last_notify = time.time()
+        while not self.stop_flag.is_set():
+            try:
+                data, addr = self.sock.recvfrom(4096)
+            except socket.timeout:
+                if time.time() - last_notify > 600:
+                    self.notify(True)
+                    last_notify = time.time()
+                continue
+            except OSError:
+                break
+            text = data.decode("utf-8", "replace")
+            if text.startswith("M-SEARCH"):
+                m = re.search(r"(?im)^ST:\s*(.+?)\s*$", text)
+                self.respond(addr, m.group(1) if m else "ssdp:all")
+
+    def stop(self):
+        self.stop_flag.set()
+        if self.sock:
+            try:
+                self.notify(False)
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------- HTTP
+DESCRIPTION = """<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+<specVersion><major>1</major><minor>0</minor></specVersion>
+<device>
+<deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>
+<friendlyName>{name}</friendlyName>
+<manufacturer>droneviewer</manufacturer>
+<modelName>droneviewer gallery (calm mode)</modelName>
+<modelNumber>1</modelNumber>
+<serialNumber>{uuid}</serialNumber>
+<UDN>uuid:{uuid}</UDN>
+<serviceList>
+<service>
+<serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType>
+<serviceId>urn:upnp-org:serviceId:ContentDirectory</serviceId>
+<SCPDURL>/cds.xml</SCPDURL>
+<controlURL>/control/cds</controlURL>
+<eventSubURL>/event/cds</eventSubURL>
+</service>
+<service>
+<serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType>
+<serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
+<SCPDURL>/cm.xml</SCPDURL>
+<controlURL>/control/cm</controlURL>
+<eventSubURL>/event/cm</eventSubURL>
+</service>
+</serviceList>
+</device>
+</root>
+"""
+
+SCPD_CDS = """<?xml version="1.0"?>
+<scpd xmlns="urn:schemas-upnp-org:service-1-0">
+<specVersion><major>1</major><minor>0</minor></specVersion>
+<actionList>
+<action><name>Browse</name><argumentList>
+<argument><name>ObjectID</name><direction>in</direction>
+<relatedStateVariable>A_ARG_TYPE_ObjectID</relatedStateVariable></argument>
+<argument><name>BrowseFlag</name><direction>in</direction>
+<relatedStateVariable>A_ARG_TYPE_BrowseFlag</relatedStateVariable></argument>
+<argument><name>Filter</name><direction>in</direction>
+<relatedStateVariable>A_ARG_TYPE_Filter</relatedStateVariable></argument>
+<argument><name>StartingIndex</name><direction>in</direction>
+<relatedStateVariable>A_ARG_TYPE_Index</relatedStateVariable></argument>
+<argument><name>RequestedCount</name><direction>in</direction>
+<relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>
+<argument><name>SortCriteria</name><direction>in</direction>
+<relatedStateVariable>A_ARG_TYPE_SortCriteria</relatedStateVariable></argument>
+<argument><name>Result</name><direction>out</direction>
+<relatedStateVariable>A_ARG_TYPE_Result</relatedStateVariable></argument>
+<argument><name>NumberReturned</name><direction>out</direction>
+<relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>
+<argument><name>TotalMatches</name><direction>out</direction>
+<relatedStateVariable>A_ARG_TYPE_Count</relatedStateVariable></argument>
+<argument><name>UpdateID</name><direction>out</direction>
+<relatedStateVariable>A_ARG_TYPE_UpdateID</relatedStateVariable></argument>
+</argumentList></action>
+<action><name>GetSystemUpdateID</name><argumentList>
+<argument><name>Id</name><direction>out</direction>
+<relatedStateVariable>SystemUpdateID</relatedStateVariable></argument>
+</argumentList></action>
+<action><name>GetSearchCapabilities</name><argumentList>
+<argument><name>SearchCaps</name><direction>out</direction>
+<relatedStateVariable>SearchCapabilities</relatedStateVariable></argument>
+</argumentList></action>
+<action><name>GetSortCapabilities</name><argumentList>
+<argument><name>SortCaps</name><direction>out</direction>
+<relatedStateVariable>SortCapabilities</relatedStateVariable></argument>
+</argumentList></action>
+</actionList>
+<serviceStateTable>
+<stateVariable sendEvents="no"><name>A_ARG_TYPE_ObjectID</name>
+<dataType>string</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>A_ARG_TYPE_BrowseFlag</name>
+<dataType>string</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>A_ARG_TYPE_Filter</name>
+<dataType>string</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>A_ARG_TYPE_Index</name>
+<dataType>ui4</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>A_ARG_TYPE_Count</name>
+<dataType>ui4</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>A_ARG_TYPE_SortCriteria</name>
+<dataType>string</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>A_ARG_TYPE_Result</name>
+<dataType>string</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>A_ARG_TYPE_UpdateID</name>
+<dataType>ui4</dataType></stateVariable>
+<stateVariable sendEvents="yes"><name>SystemUpdateID</name>
+<dataType>ui4</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>SearchCapabilities</name>
+<dataType>string</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>SortCapabilities</name>
+<dataType>string</dataType></stateVariable>
+</serviceStateTable>
+</scpd>
+"""
+
+SCPD_CM = """<?xml version="1.0"?>
+<scpd xmlns="urn:schemas-upnp-org:service-1-0">
+<specVersion><major>1</major><minor>0</minor></specVersion>
+<actionList>
+<action><name>GetProtocolInfo</name><argumentList>
+<argument><name>Source</name><direction>out</direction>
+<relatedStateVariable>SourceProtocolInfo</relatedStateVariable></argument>
+<argument><name>Sink</name><direction>out</direction>
+<relatedStateVariable>SinkProtocolInfo</relatedStateVariable></argument>
+</argumentList></action>
+<action><name>GetCurrentConnectionIDs</name><argumentList>
+<argument><name>ConnectionIDs</name><direction>out</direction>
+<relatedStateVariable>CurrentConnectionIDs</relatedStateVariable></argument>
+</argumentList></action>
+</actionList>
+<serviceStateTable>
+<stateVariable sendEvents="no"><name>SourceProtocolInfo</name>
+<dataType>string</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>SinkProtocolInfo</name>
+<dataType>string</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>CurrentConnectionIDs</name>
+<dataType>string</dataType></stateVariable>
+</serviceStateTable>
+</scpd>
+"""
+
+
+def soap_response(service, action, inner):
+    return ('<?xml version="1.0"?>'
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"'
+            ' s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+            "<s:Body>"
+            '<u:%sResponse xmlns:u="urn:schemas-upnp-org:service:%s:1">'
+            "%s</u:%sResponse></s:Body></s:Envelope>"
+            % (action, service, inner, action))
+
+
+def soap_text(root, tag):
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] == tag:
+            return (el.text or "").strip()
+    return ""
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "droneviewer-dlna/1.0"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, body, ctype="text/xml; charset=utf-8",
+              extra=None):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path in ("/", "/description.xml"):
+            self._send(200, DESCRIPTION.format(
+                name=escape(FRIENDLY), uuid=UUID))
+        elif path == "/cds.xml":
+            self._send(200, SCPD_CDS)
+        elif path == "/cm.xml":
+            self._send(200, SCPD_CM)
+        elif path.startswith("/media/"):
+            self.serve_media(urllib.parse.unquote(path[7:]))
+        else:
+            self._send(404, "not found", "text/plain")
+
+    do_HEAD = do_GET
+
+    def serve_media(self, rel):
+        full = os.path.normpath(os.path.join(MEDIA_DIR, rel))
+        if not full.startswith(os.path.abspath(MEDIA_DIR) + os.sep) \
+                or os.path.splitext(full)[1].lower() not in MEDIA_EXT \
+                or not os.path.isfile(full):
+            self._send(404, "not found", "text/plain")
+            return
+        size = os.path.getsize(full)
+        mime = mimetypes.guess_type(full)[0] or "video/mp4"
+        start, end, code = 0, size - 1, 200
+        rng = self.headers.get("Range", "")
+        m = re.match(r"bytes=(\d*)-(\d*)", rng)
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            end = min(end, size - 1)
+            if start > end:
+                self._send(416, "", "text/plain",
+                           {"Content-Range": "bytes */%d" % size})
+                return
+            code = 206
+        length = end - start + 1
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if code == 206:
+            self.send_header("Content-Range",
+                             "bytes %d-%d/%d" % (start, end, size))
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(full, "rb") as f:
+            f.seek(start)
+            left = length
+            while left > 0:
+                chunk = f.read(min(65536, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        try:
+            root = ET.fromstring(body)
+        except ET.ParseError:
+            self._send(400, "bad xml", "text/plain")
+            return
+        action = ""
+        for el in root.iter():
+            name = el.tag.rsplit("}", 1)[-1]
+            if name in ("Browse", "GetSystemUpdateID",
+                        "GetSearchCapabilities", "GetSortCapabilities",
+                        "GetProtocolInfo", "GetCurrentConnectionIDs"):
+                action = name
+                break
+        host = local_ip()
+        if path == "/control/cds" and action == "Browse":
+            result, returned, total = browse(
+                soap_text(root, "ObjectID") or "0",
+                soap_text(root, "BrowseFlag") or "BrowseDirectChildren",
+                int(soap_text(root, "StartingIndex") or 0),
+                int(soap_text(root, "RequestedCount") or 0), host)
+            didl = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/'
+                    'DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/"'
+                    ' xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+                    + result + "</DIDL-Lite>")
+            inner = ("<Result>%s</Result><NumberReturned>%d</NumberReturned>"
+                     "<TotalMatches>%d</TotalMatches><UpdateID>1</UpdateID>"
+                     % (escape(didl), returned, total))
+            self._send(200, soap_response("ContentDirectory",
+                                          "Browse", inner))
+        elif path == "/control/cds" and action == "GetSystemUpdateID":
+            self._send(200, soap_response(
+                "ContentDirectory", action, "<Id>1</Id>"))
+        elif path == "/control/cds" and action == "GetSearchCapabilities":
+            self._send(200, soap_response(
+                "ContentDirectory", action, "<SearchCaps></SearchCaps>"))
+        elif path == "/control/cds" and action == "GetSortCapabilities":
+            self._send(200, soap_response(
+                "ContentDirectory", action, "<SortCaps></SortCaps>"))
+        elif path == "/control/cm" and action == "GetProtocolInfo":
+            self._send(200, soap_response(
+                "ConnectionManager", action,
+                "<Source>http-get:*:video/mp4:*,http-get:*:video/*:*"
+                "</Source><Sink></Sink>"))
+        elif path == "/control/cm" and action == "GetCurrentConnectionIDs":
+            self._send(200, soap_response(
+                "ConnectionManager", action,
+                "<ConnectionIDs>0</ConnectionIDs>"))
+        else:
+            self._send(404, "unknown action", "text/plain")
+
+    def do_SUBSCRIBE(self):
+        self._send(200, "", "text/plain",
+                   {"SID": "uuid:" + str(uuid.uuid4()), "TIMEOUT": "Second-1800"})
+
+    do_UNSUBSCRIBE = do_SUBSCRIBE
+
+
+def main():
+    delay = 0
+    if "--startup-delay" in sys.argv:
+        delay = int(sys.argv[sys.argv.index("--startup-delay") + 1])
+    if delay:
+        # Let the AP/session come up first; gallery scan is calm-only.
+        time.sleep(delay)
+    os.makedirs(MEDIA_DIR, exist_ok=True)
+    ssdp = SSDP()
+    ssdp.start()
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    log("serving", MEDIA_DIR, "on port", PORT, "as", FRIENDLY)
+
+    def stop(signum, frame):
+        ssdp.stop()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    server.serve_forever()
+    log("stopped")
+
+
+if __name__ == "__main__":
+    main()

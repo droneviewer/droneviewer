@@ -1,0 +1,169 @@
+# droneviewer
+
+**droneviewer** transforme une petite carte Linux — à l’origine une
+Banana Pi M2 Zero — en portail vidéo éphémère pour les personnes qui
+accompagnent un pilote de drone. Le drone envoie son retour caméra en RTMP
+vers la carte ; celle-ci émet un point d’accès Wi-Fi ouvert et sert
+immédiatement la vidéo, en WebRTC, dans le navigateur du téléphone ou de
+l’ordinateur de chaque spectateur. Aucune application à installer — Il n'y a pas d'application téléphone pour les spectateurs : c'est un choix assumé, une volonté de ne pas les obliger à installer quoi que ce soit. Le navigateur de leur téléphone suffit. Aucun mot
+de passe Wi-Fi à saisir, aucun compte à créer.
+
+Le même flux peut être affiché en plein écran ou en vue **SBS**
+(side-by-side) pour un masque de type Cardboard. Les deux yeux montrent la
+même image, centrée et parfaitement synchrone par construction : il s’agit
+d’une immersion monoculaire, pas d’une vraie stéréoscopie.
+
+## Intention
+
+Un vol de drone est souvent contemplatif pour le pilote et passif pour les
+accompagnants, qui ne voient qu’un point dans le ciel. L’intention de
+droneviewer est simple : **rendre le vol convivial et moins égoïste**, en
+partageant le retour caméra avec les personnes présentes, sur leurs propres
+appareils, sans friction.
+
+Les contraintes qui ont guidé le projet :
+
+- solution la plus légère possible sur une carte peu puissante ;
+- latence minimale, donc pas de transcodage sur la carte ;
+- zéro mot de passe Wi-Fi pour les spectateurs ;
+- arrivée directe sur la vidéo unique, en plein écran ;
+- bascule simple entre point d’accès de terrain et client Wi-Fi à domicile ;
+- administration possible au calme comme pendant une diffusion ;
+- usage occasionnel : l’appareil doit rester compréhensible après des mois
+  sans y toucher.
+
+## Contexte
+
+Le projet a été conçu autour d’un **DJI Mini 2 SE** et de l’application
+DJI Fly, capable de pousser un flux RTMP personnalisé. Le téléphone du
+pilote reste relié à la télécommande ; la carte droneviewer reçoit le flux
+sur son propre réseau local et le redistribue aux spectateurs.
+
+Le matériel de référence est une **Banana Pi M2 Zero** (Allwinner H2+,
+512 Mio de RAM, module Wi-Fi/Bluetooth AP6212 en 2,4 GHz, antenne externe)
+sous Armbian/Debian. Ce choix n’est pas une obligation : l’architecture vise
+les petites cartes Linux comparables sous Debian ou un dérivé,
+avec les réserves indiquées plus bas.
+
+## Genèse
+
+droneviewer est né d’un chantier personnel resté longtemps en sommeil, puis
+repris et mené jusqu’à un prototype fonctionnel en quelques jours, en
+décembre 2026, avec l’aide intensive d’un assistant IA. Le travail a combiné
+préparation d’une image système, simulation du flux vidéo, premier boot sur
+la vraie carte, puis itérations en direct : correction de la bascule Wi-Fi,
+administration pendant la diffusion, enregistrement sur carte SD, galeries,
+page d’accueil grand public, Internet Gateway, relais RTMP sortant, mode
+démo et analytics de dépannage.
+
+Cette genèse fait partie du projet. Le retour d’expérience, y compris les
+erreurs et les impasses, est documenté dans
+le wiki du projet pour permettre à d’autres de
+reproduire la démarche, pas seulement le résultat.
+
+## Objectif
+
+L’objectif n’est pas de fournir un produit, ni un service, ni un logiciel
+maintenu. Il est de partager :
+
+1. une idée d’usage et l’objet qui l’incarne ;
+2. une architecture légère et compréhensible ;
+3. des voies concrètes pour la reproduire ou l’adapter ;
+4. les pièges rencontrés, afin d’éviter de les redécouvrir à ses frais.
+
+## Résultat
+
+Le prototype de référence sait notamment :
+
+- émettre un point d’accès Wi-Fi ouvert `droneviewer` et servir un portail
+  captif dont la page d’accueil explique l’usage en langage grand public ;
+- recevoir un flux RTMP H.264, par exemple depuis DJI Fly, et le ressortir
+  en WebRTC sans réencodage, via go2rtc (MediaMTX reste une alternative
+  étudiée) ;
+- afficher la vidéo en plein écran et en SBS centré pour masque Cardboard ;
+- basculer, au démarrage selon les réseaux connus et ensuite par bouton ou
+  administration, entre mode point d’accès et mode client Wi-Fi ;
+- en mode point d’accès, s’attacher en plus à un « Internet Gateway »
+  optionnel, typiquement le partage de connexion du téléphone, pour donner
+  Internet à la carte seule, sans le redistribuer aux spectateurs ;
+- annoncer son mode et son adresse en Bluetooth en début de session, et
+  signaler son mode par la LED : fixe en cliente, clignotante en point d’accès ;
+- enregistrer le flux sur la carte SD sans transcodage, avec quota dynamique
+  et rotation FIFO, puis servir une galerie web et DLNA au calme ;
+- relayer éventuellement le flux vers une plateforme RTMP externe, avec une
+  piste audio silencieuse optionnelle pour les plateformes qui l’exigent ;
+- jouer une vidéo de la galerie en mode démo pour tester sans drone ;
+- fournir une administration web protégée, un « now playing » lisible d’un
+  coup d’œil et des analytics légères de dépannage.
+
+### Aperçu
+
+![Portail vidéo plein écran](wiki/images/portail.png)
+*Portail vidéo : frame réelle du flux de démonstration, adresses pixelisées.*
+
+![Vue SBS Cardboard](wiki/images/sbs.png)
+*Vue SBS pour masque type Cardboard : même image centrée pour les deux yeux.*
+
+## Documentation
+
+Le détail vit dans le **wiki** du projet (onglet Wiki sur GitHub) : modes
+d'emploi spectateur et organisateur, séquence terrain en mode point
+d'accès avec captures, architecture technique, matrice matérielle
+comparant les cartes, trois voies de reproduction
+(vibe coding, Ansible, scripting système), retour d'expérience et
+dépannage. Les pages du wiki sont aussi versionnées dans le dossier
+[`wiki/`](wiki/) de ce dépôt, prêtes à publier.
+
+## Avertissement et responsabilité
+
+droneviewer est un projet personnel, partagé à titre documentaire et
+expérimental, **tel quel**, sans aucune garantie d’aucune sorte, explicite
+ou implicite.
+
+- **Aucun support** n’est fourni : pas d’assistance, pas de dépannage, pas
+  de réponse promise aux questions ou aux rapports de bug.
+- **Aucune maintenance** n’est promise : pas de corrections, pas de mises à
+  jour, pas d’évolution, pas de compatibilité future.
+- **Aucune responsabilité** n’est acceptée pour les dommages directs ou
+  indirects, pertes de données, interruptions, atteintes à la sécurité ou
+  tout autre préjudice résultant de l’utilisation, de l’installation ou de
+  l’adaptation de ce projet.
+- Vous êtes seul responsable de vérifier la conformité de votre usage :
+  réglementation applicable aux drones et au vol, règles d’émission radio et
+  d’usage des fréquences Wi-Fi dans votre pays, vie privée des personnes
+  filmées ou connectées, sécurité de votre réseau et protection de vos
+  identifiants.
+- Un point d’accès ouvert, une administration web et un accès SSH sont des
+  surfaces d’attaque. Ne déployez pas ce projet sur un réseau ou vers
+  Internet sans comprendre exactement ce que vous exposez.
+
+Si ces conditions ne vous conviennent pas, n’utilisez pas ce projet.
+
+## Licence
+
+- **Code** : licence **MIT** (voir `LICENSE`) — réutilisation large,
+  y compris commerciale, avec mention de copyright, sans aucune
+  garantie.
+- **Documentation et visuels** (README, wiki, captures) : licence
+  **Creative Commons Attribution 4.0 International, CC BY 4.0**
+  (voir `LICENSE-docs.md`) — partage et adaptation libres avec
+  attribution, sans aucune garantie.
+
+## Remerciements
+
+Merci à Muse, l’assistant IA utilisé pendant la genèse du projet, cité ici
+à titre d’exemple et de remerciement. droneviewer ne dépend d’aucun outil
+en particulier, et surtout pas d’un seul de façon exclusive : la démarche
+est documentée pour être reproduite avec tout assistant comparable, avec
+Ansible, en scripting système, ou sans assistant du tout.
+
+## Partager votre expérience
+
+Si vous reproduisez ou adaptez droneviewer, la contribution la plus utile
+n’est pas forcément du code : c’est un retour d’expérience honnête. Matériel
+utilisé, OS, ce qui a marché, ce qui a cassé, mesures de latence et de
+thermique, réglages vidéo, pièges nouveaux. C’est ainsi que la boucle
+devient vertueuse.
+
+
+*This project is documented in French. Machine translation works well: [Google Translate](https://translate.google.com/) · [DeepL](https://www.deepl.com/translator).*

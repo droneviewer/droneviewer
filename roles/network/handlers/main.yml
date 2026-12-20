@@ -1,0 +1,4 @@
+---
+- name: restart droneviewer-net
+  ansible.builtin.systemd: {name: droneviewer-net, state: restarted}
+  when: droneviewer_start_services | default(true)

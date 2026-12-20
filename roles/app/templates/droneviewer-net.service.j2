@@ -1,0 +1,15 @@
+[Unit]
+Description={{ droneviewer_user }} Wi-Fi AP/client state machine, LED and BLE announcement
+After=droneviewer-firstboot.service systemd-udevd.service dbus.service
+Wants=droneviewer-firstboot.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/manager.py
+Restart=always
+RestartSec=3
+Nice=-5
+CPUWeight=150
+OOMScoreAdjust=-500
+MemoryMax=128M
+[Install]
+WantedBy=multi-user.target

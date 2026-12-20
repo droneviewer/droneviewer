@@ -1,0 +1,20 @@
+[Unit]
+Description={{ droneviewer_user }} demo mode (gallery MP4 looped locally into dji stream)
+After=droneviewer-video.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/demo.py
+Restart=no
+User={{ droneviewer_user }}
+Nice=10
+CPUWeight=30
+IOSchedulingClass=idle
+OOMScoreAdjust=500
+MemoryMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/{{ droneviewer_user }}
+ReadOnlyPaths=/etc/{{ droneviewer_user }} /var/lib/{{ droneviewer_user }}/media

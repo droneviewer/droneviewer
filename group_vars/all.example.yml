@@ -1,0 +1,40 @@
+---
+# Copiez en group_vars/all.yml et adaptez. Secrets : ansible-vault (voir README).
+droneviewer_user: droneviewer
+droneviewer_hostname: droneviewer
+droneviewer_timezone: Europe/Paris
+droneviewer_wifi_iface: wlan0
+droneviewer_ap_ssid: droneviewer
+droneviewer_ap_ip: 192.168.4.1
+droneviewer_ap_channel: 6
+droneviewer_country: FR
+droneviewer_stream_name: dji
+droneviewer_video_engine: go2rtc   # ou mediamtx
+# Fonctions materielles optionnelles selon board
+droneviewer_enable_button: false    # bouton GPIO/evdev (Banana Pi M2 Zero : true)
+droneviewer_enable_led: false
+droneviewer_led_path: ""            # ex /sys/class/leds/.../brightness
+droneviewer_enable_bluetooth: true
+droneviewer_enable_dlna: true
+droneviewer_enable_analytics: true
+droneviewer_enable_recorder: true
+droneviewer_enable_relay: true
+droneviewer_enable_demo: true
+droneviewer_enable_avahi: true
+# Reseaux connus : mettez les vrais mots de passe dans vault.yml, jamais ici en clair versionne.
+droneviewer_known_networks: []
+# Exemple fictif :
+#  - {ssid: "BoxExemple", psk: "{{ vault_wifi_box }}", ig: false}
+#  - {ssid: "HotspotExemple", psk: "{{ vault_wifi_hotspot }}", ig: true}
+# Depot GitHub des releases pour le bouton Mise a jour de l'admin,
+# format OWNER/droneviewer. Vide = bouton inactif.
+droneviewer_github_repo: ""
+# false uniquement pour construire une image (chroot sans systemd) :
+# unites activees mais non demarrees, handlers de redemarrage ignores.
+droneviewer_start_services: true
+droneviewer_admin_password_hash: ""  # hash sha512crypt via vault, vide = admin verrouillee
+droneviewer_ssh_authorized_keys: []  # vos cles publiques uniquement
+droneviewer_go2rtc_version: "1.11.0"
+droneviewer_mediamtx_version: "1.22.1"
+# Checksums a epingler depuis les releases officielles avant production.
+droneviewer_binary_checksums: {}

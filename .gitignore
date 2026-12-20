@@ -1,0 +1,10 @@
+inventory.ini
+group_vars/all.yml
+group_vars/vault.yml
+*.retry
+.vault_pass
+__pycache__/
+*.pyc
+dist/
+server/*.sqlite3
+android/build/

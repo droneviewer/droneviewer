@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>droneviewer — partager le vol avec ses accompagnants</title>
+<meta name="description" content="droneviewer : projet personnel, non lucratif et open source qui partage le retour caméra d'un drone avec les personnes présentes, sur leurs propres téléphones, sans application ni mot de passe Wi-Fi.">
+<!--
+  Page publique du projet, prête à déployer (GitHub Pages : branche
+  principale, dossier /docs). Avant mise en ligne, compléter :
+  - l'adresse de contact du projet (section Contact, en bas) ;
+  - le lien vers le dépôt de code, une fois celui-ci publié.
+  Aucun script, aucune ressource externe : la page fonctionne telle quelle.
+-->
+<style>
+  :root {
+    --fond: #0b0f14;
+    --carte: #121c26;
+    --bordure: #22344a;
+    --texte: #eef4f9;
+    --texte-doux: #b9c9d8;
+    --accent: #1f8fff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--fond);
+    color: var(--texte);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
+  h1 { font-size: 2.4rem; margin: 0 0 0.25rem; letter-spacing: -0.02em; }
+  h2 { font-size: 1.35rem; margin: 2.2rem 0 0.6rem; }
+  p { margin: 0.6rem 0; }
+  .accroche { font-size: 1.2rem; color: var(--texte-doux); margin-top: 0; }
+  .carte {
+    background: var(--carte);
+    border: 1px solid var(--bordure);
+    border-radius: 14px;
+    padding: 1rem 1.25rem;
+    margin: 1rem 0;
+  }
+  ol, ul { padding-left: 1.4rem; }
+  li { margin: 0.35rem 0; }
+  a { color: var(--accent); }
+  .etat { border-left: 4px solid var(--accent); }
+  footer {
+    margin-top: 3rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--bordure);
+    color: var(--texte-doux);
+    font-size: 0.92rem;
+  }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>droneviewer</h1>
+  <p class="accroche">Partager le vol avec ses accompagnants, sur leurs
+  propres téléphones — sans application à installer : il n'y en a pas pour les spectateurs, c'est un choix assumé, une volonté de ne pas les obliger à installer quoi que ce soit, le navigateur suffit. Sans mot de passe
+  Wi-Fi, sans compte à créer.</p>
+
+  <h2>Pourquoi</h2>
+  <p>Un vol de drone est souvent contemplatif pour le pilote et passif
+  pour les personnes qui l'accompagnent : elles ne voient qu'un point
+  dans le ciel. droneviewer rend le vol <strong>convivial et moins
+  égoïste</strong> : le retour caméra du drone est partagé en direct
+  avec les personnes présentes, chacune sur son propre appareil.</p>
+
+  <h2>Comment ça marche</h2>
+  <ol>
+    <li>Le pilote envoie le retour caméra de son drone (flux RTMP,
+    par exemple depuis DJI Fly) vers une petite carte Linux dédiée,
+    ou vers un téléphone Android recyclé en partageur.</li>
+    <li>L'appareil émet un point d'accès Wi-Fi local et sert une page
+    vidéo, sans transcodage, pour une latence minimale.</li>
+    <li>Les accompagnants se connectent au Wi-Fi et arrivent
+    directement sur la vidéo, en plein écran ou en vue côte à côte
+    (SBS) pour un masque type Cardboard.</li>
+  </ol>
+  <p>Le tout fonctionne en local, sur le terrain, sans internet.
+  Une passerelle internet optionnelle, via le hotspot du téléphone du
+  pilote, ouvre des fonctions supplémentaires : météo et conditions
+  de vol, relais du flux vers une plateforme vidéo, invitations aux
+  prochaines sessions.</p>
+
+  <h2>État d'avancement</h2>
+  <div class="carte etat">
+    <p><strong>Prototype fonctionnel, version 0.9.0, en cours de tests
+    terrain.</strong> Sont déjà validés en réel : point d'accès et
+    portail captif, diffusion vidéo WebRTC vers plusieurs spectateurs,
+    enregistrement sur carte, passerelle internet, administration
+    pendant la diffusion, déclinaison Android sans root.</p>
+    <p>Restent à valider sur le terrain, avant première publication :
+    le flux réel du drone en conditions de vol, la passerelle internet
+    en mode point d'accès, et le bouton de mise à jour intégré.
+    La publication du code suivra cette période de test : chaque
+    version publiée aura d'abord été éprouvée plusieurs jours, dans
+    plusieurs contextes d'usage.</p>
+  </div>
+
+  <h2>Un projet personnel, non lucratif, open source</h2>
+  <p>droneviewer est un projet personnel, sans but lucratif et sans
+  service commercial associé. Le code sera publié sous licence MIT,
+  la documentation et les visuels sous licence CC BY 4.0, avec un
+  wiki expliquant l'architecture, les voies de reproduction
+  (Ansible, scripts d'installation, démarche assistée par IA) et les
+  pièges rencontrés, pour que d'autres puissent reproduire ou adapter
+  le système.</p>
+  <p>Un volet « social » est en préparation : inviter des spectateurs
+  à une session de vol par un lien, leur envoyer le lieu exact par
+  email (le lieu public n'est jamais affiché en coordonnées), et
+  capitaliser les retours d'expérience pour faire grandir une petite
+  communauté de vols partagés. C'est pour ce site, ces invitations
+  et un accès HTTPS propre (géolocalisation météo dans
+  l'administration) qu'un nom de domaine propre est recherché.</p>
+
+  <h2>Sécurité des vols</h2>
+  <p>droneviewer ne change rien aux règles de vol : lieu dégagé et
+  autorisé, jamais en zone urbanisée, jamais au-dessus du public,
+  spectateurs aux côtés de l'opérateur. Partager la vidéo ne doit
+  jamais distraire le pilote, qui reste seul responsable de son vol.</p>
+
+  <h2>Confidentialité et droit à l'image</h2>
+  <p>Les invitations aux sessions ne collectent que le nécessaire :
+  un pseudo, un lieu nommé en public, et un email seulement si on
+  veut recevoir le lieu exact et le rendez-vous dans son agenda.
+  Pas de compte, pas de publicité, pas de revente, pas de liste de
+  diffusion. Le serveur d'invitations servira une page
+  « confidentialité » détaillant données, durées et droits. Sur le
+  terrain, la scène peut être filmée ou enregistrée : qui ne
+  souhaite pas apparaître prévient l'organisateur avant le vol, on
+  s'arrange — le but est de se rencontrer, pas de se méfier.</p>
+
+  <h2>Contact</h2>
+  <!-- À compléter avant mise en ligne : adresse du projet. -->
+  <p>Adresse de contact du projet : à venir.</p>
+
+  <footer>
+    <p>droneviewer — projet personnel non lucratif. Code sous licence
+    MIT, documentation sous CC BY 4.0. Aucune garantie, aucun support
+    promis : c'est un partage d'expérience, à reproduire en
+    connaissance de cause.</p>
+  </footer>
+
+</main>
+<p style="font-size:.85rem">This page is in French. Machine translation: <a href="https://translate.google.com/">Google Translate</a> · <a href="https://www.deepl.com/translator">DeepL</a>.</p><p>Contact : <a href="mailto:droneviewer@ik.me">droneviewer@ik.me</a></p></body>
+</html>

@@ -1,0 +1,12 @@
+---
+- name: Config principale
+  ansible.builtin.template: {src: config.json.j2, dest: /etc/droneviewer/config.json, mode: "0644"}
+  notify: restart droneviewer-net
+- name: Reseaux connus (secrets via vault)
+  ansible.builtin.template: {src: known-networks.json.j2, dest: /etc/droneviewer/known-networks.json, owner: root, mode: "0600"}
+  no_log: true
+  notify: restart droneviewer-net
+- name: Desactiver les gestionnaires reseau concurrents si presents
+  ansible.builtin.systemd: {name: "{{ item }}", enabled: false, state: stopped}
+  loop: [NetworkManager, systemd-networkd]
+  failed_when: false

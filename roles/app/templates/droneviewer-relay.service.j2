@@ -1,0 +1,27 @@
+[Unit]
+Description={{ droneviewer_user }} RTMP relay supervisor (passe-plat, idle priority)
+After=droneviewer-video.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/relay.py
+Restart=on-failure
+RestartSec=5
+# Root only to read the 600 destination config (stream key inside);
+# everything else is locked down and low priority: local viewers
+# and the recorder always win.
+User=root
+Nice=19
+CPUWeight=10
+IOSchedulingClass=idle
+OOMScoreAdjust=800
+MemoryMax=48M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/{{ droneviewer_user }}
+ReadOnlyPaths=/etc/{{ droneviewer_user }}
+
+[Install]
+WantedBy=multi-user.target
