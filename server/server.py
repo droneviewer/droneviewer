@@ -1737,7 +1737,9 @@ class Server:
         if data is None:
             return self.respond(start_response, "404 Not Found",
                            "Image absente.", "text/plain; charset=utf-8")
-        start_response("200 OK", [("Content-Type", "image/jpeg"),
+        ctype = ("image/x-icon" if name.endswith(".ico") else
+                 "image/png" if name.endswith(".png") else "image/jpeg")
+        start_response("200 OK", [("Content-Type", ctype),
                                   ("Content-Length", str(len(data))),
                                   ("Cache-Control",
                                    "public, max-age=86400")])
@@ -1794,7 +1796,7 @@ class Server:
                 return self.privacy_page(start_response)
             if path == "/" and method == "GET":
                 return self.public_page(start_response)
-            if path in ("/header.jpg", "/salon.jpg") and method == "GET":
+            if path in ("/header.jpg", "/salon.jpg", "/favicon.ico", "/avatar.png") and method == "GET":
                 return self.static_image(start_response, path[1:])
             if path == "/sw.js" and method == "GET":
                 return self.service_worker(start_response)
