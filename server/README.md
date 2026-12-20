@@ -14,7 +14,8 @@ iCalendar : un horaire déplacé met à jour le même rendez-vous
 chez les participants (`SEQUENCE` incrémentée), une annulation le
 passe en `STATUS:CANCELLED`.
 
-**Statut : développé et testé localement, non publié, non déployé.**
+**Statut : développé et testé localement, dépôt de code publié
+(github.com/droneviewer/droneviewer), serveur non déployé.**
 Conception complète dans la page wiki « Social et serveur » du
 projet. Ce serveur vit dans le sous-répertoire `server/` du dépôt
 droneviewer : même licence, même processus de release.
@@ -46,7 +47,16 @@ Variables d'environnement :
   (défaut : `sessions.sqlite3` à côté de `server.py`) ;
 - `DRONEVIEWER_SERVER_PORT` : port du lancement local (défaut 8899) ;
 - `DRONEVIEWER_SERVER_URL` : URL publique de base pour les liens
-  dans les `.ics` (sinon déduite de la requête).
+  dans les `.ics` (sinon déduite de la requête) ;
+- `DRONEVIEWER_REPO_URL` : dépôt de code lié depuis la page
+  publique (défaut : github.com/droneviewer/droneviewer) ;
+- `DRONEVIEWER_ADMIN_TOKEN` : jeton d'accès à `/admin`
+  (sans lui, `/admin` répond 503).
+
+La page publique présente le projet, lie le dépôt de code et
+affiche le contact (`project_email` réglé dans `/admin`) : c'est
+la page à donner à un relecteur externe, par exemple pour une
+demande de domaine.
 
 ## Passerelle gratuite sans nom de domaine
 

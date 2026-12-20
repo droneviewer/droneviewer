@@ -84,7 +84,8 @@ SECURITY_HEADERS = [
     ("Referrer-Policy", "no-referrer"),
     ("Content-Security-Policy",
      "default-src 'none'; script-src 'self' 'unsafe-inline'; "
-     "style-src 'unsafe-inline'; connect-src 'self'; "
+     "style-src 'unsafe-inline'; img-src 'self'; " 
+     "connect-src 'self'; "
      "base-uri 'none'"),
 ]
 
@@ -1717,14 +1718,41 @@ class Server:
         return self.respond(start_response, "200 OK", body,
                             "text/html; charset=utf-8")
 
+    def static_image(self, start_response, name):
+        """Images d'illustration de la page publique, a cote du script."""
+        candidates = [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), name),
+            os.path.join(os.getcwd(), name),
+            os.path.expanduser(os.path.join("~/droneviewer-server", name)),
+            os.path.expanduser(os.path.join("~", name)),
+        ]
+        data = None
+        for path in candidates:
+            try:
+                with open(path, "rb") as fh:
+                    data = fh.read()
+                break
+            except OSError:
+                continue
+        if data is None:
+            return self.respond(start_response, "404 Not Found",
+                           "Image absente.", "text/plain; charset=utf-8")
+        start_response("200 OK", [("Content-Type", "image/jpeg"),
+                                  ("Content-Length", str(len(data))),
+                                  ("Cache-Control",
+                                   "public, max-age=86400")])
+        return [data]
+
     def public_page(self, start_response):
         conn = connect(self.db_path)
         try:
+            load_settings(conn)
             sessions, _total = list_sessions(
                 conn, int(self.clock()), LIST_DEFAULT_LIMIT, 0)
         finally:
             conn.close()
-        body = render_page(sessions).encode("utf-8")
+        body = render_page(
+            sessions, setting("project_email")).encode("utf-8")
         return self.respond(start_response, "200 OK", body,
                             "text/html; charset=utf-8")
 
@@ -1766,6 +1794,8 @@ class Server:
                 return self.privacy_page(start_response)
             if path == "/" and method == "GET":
                 return self.public_page(start_response)
+            if path in ("/header.jpg", "/salon.jpg") and method == "GET":
+                return self.static_image(start_response, path[1:])
             if path == "/sw.js" and method == "GET":
                 return self.service_worker(start_response)
             if path == "/api/push/key" and method == "GET":
@@ -2197,9 +2227,8 @@ droneviewer qui le choisit d'inviter des spectateurs à une session
 de vol, comme un rendez-vous. Pas de compte, pas de publicité,
 pas de revente de données, pas de liste de diffusion. Cette page
 explique, simplement, quelles données sont traitées et pourquoi.
-Elle ne vaut pas certification juridique : elle sera relue et
-complétée (responsable du traitement, adresse de contact) avant
-la mise en service publique.</p>
+Le responsable du traitement est l'auteur du projet, joignable à
+l'adresse de contact en bas de cette page.</p>
 
 <h2>Qui collecte quoi, et pourquoi</h2>
 <ul>
@@ -2344,7 +2373,20 @@ def render_session(session):
         guests, ics_link)
 
 
-def render_page(sessions):
+def render_page(sessions, contact_email=""):
+    # Page publique du projet : c'est elle qu'un relecteur externe
+    # (par exemple eu.org) consultera. Elle présente le projet,
+    # renvoie au dépôt de code et donne le contact, en plus des
+    # sessions. L'URL du dépôt est surchargeable par
+    # DRONEVIEWER_REPO_URL pour les déploiements tiers.
+    repo_url = os.environ.get(
+        "DRONEVIEWER_REPO_URL",
+        "https://github.com/droneviewer/droneviewer")
+    contact = ""
+    if contact_email:
+        contact = (' · Contact : <a href="mailto:%s">%s</a>'
+                   % (html.escape(contact_email, quote=True),
+                      html.escape(contact_email)))
     if sessions:
         cards = "\n".join(render_session(s) for s in sessions)
     else:
@@ -2377,7 +2419,20 @@ a { color: #9fc9ff; }
   border-radius: 1rem; padding: .8rem 1.1rem; margin-top: 1rem;
   color: #c9d6e2; font-size: .92rem; }
 </style></head><body>
+<img src="/header.jpg" alt="Un opérateur, son drone, la carte
+droneviewer et deux spectateurs regardant la vidéo sur leurs
+téléphones" style="width:100%%;border-radius:1rem">
 <h1>🛸 Sessions droneviewer</h1>
+<p class="sub">droneviewer est un projet personnel, non lucratif et
+open source : un portail vidéo éphémère sur petite carte Linux qui
+permet aux accompagnants d'un pilote de drone de voir le retour
+caméra sur leur propre téléphone, en plein écran ou en vue
+Cardboard, sans application à installer ni mot de passe Wi-Fi.
+Rendre les vols conviviaux et moins égoïstes. Le prototype est
+fonctionnel (version 0.9.0, en tests terrain avant première
+release) : code sous licence MIT, documentation sous CC BY 4.0,
+aucun service commercial, aucune publicité, développé bénévolement
+sur le temps libre de son auteur.</p>
 <p class="sub">Des opérateurs partagent leur session de vol comme un
 rendez-vous : ajoutez-la à votre agenda, venez assister au vol en
 vrai, connectez-vous à leur point d'accès droneviewer sur place.<br>
@@ -2386,9 +2441,32 @@ vrai, connectez-vous à leur point d'accès droneviewer sur place.<br>
 %s
 <p><button id="push">🔔 Recevoir les notifications des
 nouvelles sessions</button></p>
-<p class="warn">%s</p>
+<details class="warn"><summary><b>Spectateurs : bienvenue, et quelques
+recommandations</b></summary>
+<p>Vous avez été invité par l'organisateur : il est de bon ton
+d'adopter une attitude courtoise et reconnaissante, voire
+d'apporter une p'tite bière ;-)</p>
+<ul>
+<li>Arrivez à l'heure, le vol n'attend pas toujours.</li>
+<li>Téléphone chargé, batterie externe bienvenue : c'est votre
+écran.</li>
+<li>Sur place, connectez-vous au point d'accès droneviewer, sans
+mot de passe ni application à installer, la vidéo s'ouvre dans le
+navigateur.</li>
+<li>Restez aux côtés de l'opérateur, jamais sous le drone, et
+laissez-le se concentrer pendant les phases délicates.</li>
+<li>Tenue adaptée à la météo et au terrain.</li>
+</ul></details>
+<details class="warn"><summary><b>Opérateurs : publier une
+session</b></summary><p>%s</p></details>
+<img src="/salon.jpg" alt="Les mêmes personnages devant un
+téléviseur montrant la vue aérienne du village, la carte
+droneviewer sur la table" style="width:100%%;border-radius:1rem;
+margin-top:1rem">
 <p><a href="/confidentialite">Confidentialité, données
-personnelles et droit à l'image</a></p>
+personnelles et droit à l'image</a><br>
+Code source et documentation :
+<a href="%s">%s</a>%s</p>
 <script>
 function urlBase64ToUint8Array(base64) {
   var padding = '='.repeat((4 - base64.length %% 4) %% 4);
@@ -2427,7 +2505,9 @@ function() {
   });
 });
 </script>
-</body></html>""" % (cards, html.escape(WARNING))
+</body></html>""" % (cards, html.escape(WARNING),
+                      html.escape(repo_url, quote=True),
+                      html.escape(repo_url), contact)
 
 
 # ---------------------------------------------------------------- entrée WSGI

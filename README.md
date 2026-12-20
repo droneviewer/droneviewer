@@ -1,5 +1,7 @@
 # droneviewer
 
+![Un opérateur, son drone, la carte droneviewer et deux spectateurs regardant la vidéo sur leurs téléphones](docs/header.jpg)
+
 **droneviewer** transforme une petite carte Linux — à l’origine une
 Banana Pi M2 Zero — en portail vidéo éphémère pour les personnes qui
 accompagnent un pilote de drone. Le drone envoie son retour caméra en RTMP
@@ -12,6 +14,8 @@ Le même flux peut être affiché en plein écran ou en vue **SBS**
 (side-by-side) pour un masque de type Cardboard. Les deux yeux montrent la
 même image, centrée et parfaitement synchrone par construction : il s’agit
 d’une immersion monoculaire, pas d’une vraie stéréoscopie.
+
+![Les mêmes personnages devant un téléviseur montrant la vue aérienne du village, la carte droneviewer sur la table](docs/salon.jpg)
 
 ## Intention
 

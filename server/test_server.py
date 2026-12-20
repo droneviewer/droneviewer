@@ -452,6 +452,12 @@ class ServerTest(unittest.TestCase):
         # Liens depuis la page publique et la page d'invitation.
         home = self.call("GET", "/")["body"].decode()
         self.assertIn('href="/confidentialite"', home)
+        # Page publique présentable à un relecteur externe :
+        # présentation du projet et lien vers le dépôt de code.
+        self.assertIn("non lucratif", home)
+        self.assertIn(
+            'href="https://github.com/droneviewer/droneviewer"',
+            home)
         invite = self.call(
             "GET", "/invite/" + created["id"])["body"].decode()
         self.assertIn('href="/confidentialite"', invite)
