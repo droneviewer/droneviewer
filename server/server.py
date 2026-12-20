@@ -1880,6 +1880,7 @@ def render_invite(session):
     return """<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico">
 <title>Recevoir l'invitation droneviewer</title>
 <style>
 body { margin: 0 auto; padding: 1.1rem 1rem; max-width: 32rem;
