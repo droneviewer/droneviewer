@@ -161,13 +161,12 @@ en particulier, et surtout pas d’un seul de façon exclusive : la démarche
 est documentée pour être reproduite avec tout assistant comparable, avec
 Ansible, en scripting système, ou sans assistant du tout.
 
-## Partager votre expérience
+## Pas de contributions tierces
 
-Si vous reproduisez ou adaptez droneviewer, la contribution la plus utile
-n’est pas forcément du code : c’est un retour d’expérience honnête. Matériel
-utilisé, OS, ce qui a marché, ce qui a cassé, mesures de latence et de
-thermique, réglages vidéo, pièges nouveaux. C’est ainsi que la boucle
-devient vertueuse.
-
+Ce projet n'est pas ouvert aux contributions tierces : pas de pull
+request, pas de demande de fusion, pas de support. Il est publié
+pour être lu, reproduit et adapté librement selon ses licences.
+Si vous le reprenez, forkez-le et menez votre version comme vous
+l'entendez, sans attendre d'approbation de qui que ce soit.
 
 *This project is documented in French. Machine translation works well: [Google Translate](https://translate.google.com/) · [DeepL](https://www.deepl.com/translator).*

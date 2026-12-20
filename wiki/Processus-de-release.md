@@ -72,7 +72,6 @@ du code non éprouvé.
   Le déploiement reste une décision de l'organisateur, jamais
   automatique pendant un vol.
 - **Modèle de pull request** : la checklist des contextes de test est
-  dans `.github/pull_request_template.md`, à cocher honnêtement.
 - **Retours d'expérience** : gabarit d'issue dédié, matériel et
   mesures d'abord.
 - **Maintenance du pipeline** : Dependabot surveille les actions
