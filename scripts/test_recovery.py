@@ -646,3 +646,40 @@ with tempfile.TemporaryDirectory() as tmp:
                 "score": 100}, 0o600)
     assert not admin.recovery_status()["confirmed"]
 print("Recuperation bouton envoi apres test seulement OK.")
+
+# Composant partage publique/admin, retour POST et bouton grise.
+src = open(os.path.join(os.path.dirname(__file__), "..",
+                        "roles", "app", "files",
+                        "admin.py")).read()
+assert src.count("def recovery_block_html") == 1
+assert "{recovery_block}" in src
+assert "recovery_block_html(status)" in src
+assert 'action=\"recovery/' not in src
+assert "fetch('recovery/status.json')" not in src
+assert "_recovery_redirect(ok, message)" in src
+block = admin.recovery_block_html(
+    {"send_enabled": False, "bt_test": {"message": "m1"},
+     "send": {"message": "m2"}})
+assert 'id="btsendbtn" disabled' in block
+assert "partage de contacts" in block and "bttimer" in block
+block = admin.recovery_block_html(
+    {"send_enabled": True, "bt_test": {"message": ""},
+     "send": {"message": ""}})
+assert 'id="btsendbtn" disabled' not in block
+with tempfile.TemporaryDirectory() as tmp:
+    admin.RECOVERY_WINDOW = os.path.join(tmp, "window.json")
+    admin.RECOVERY_BT_TEST = os.path.join(tmp, "bt-test.json")
+    admin.RECOVERY_SEND = os.path.join(tmp, "send.json")
+    admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
+    until = int(time.time()) + 300
+    admin.save(admin.RECOVERY_WINDOW, {"until": until}, 0o644)
+    admin.save(admin.RECOVERY_BT_TEST,
+               {"state": "running", "window_until": until}, 0o600)
+    assert not admin.recovery_status()["send_enabled"]
+    admin.save(admin.RECOVERY_BT_TEST,
+               {"state": "ok", "confirmed_mac": BT_MAC,
+                "window_until": until}, 0o600)
+    assert admin.recovery_status()["send_enabled"]
+    admin.save(admin.RECOVERY_SEND, {"state": "running"}, 0o600)
+    assert not admin.recovery_status()["send_enabled"]
+print("Recuperation composant partage et retour OK.")

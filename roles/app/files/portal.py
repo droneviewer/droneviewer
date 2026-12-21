@@ -162,9 +162,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         finally:
             conn.close()
+        extra = {}
+        for h in ("Location", "WWW-Authenticate"):
+            v = resp.getheader(h)
+            if v:
+                extra[h] = v
         self._send(resp.status, data,
                    resp.getheader("Content-Type",
-                                  "text/html; charset=utf-8"))
+                                  "text/html; charset=utf-8"),
+                   extra)
 
     def _proxy_whep(self):
         """Same-origin WHEP proxy to go2rtc (127.0.0.1:1984): the portal

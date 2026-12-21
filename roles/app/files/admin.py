@@ -2084,7 +2084,12 @@ def recovery_status():
         and _mac_norm(test.get("confirmed_mac", ""))
         and test.get("window_until") == window_until
         and window_until > time.time())
+    send_enabled = bool(
+        confirmed and not temp_attempt_allowed(opened)
+        and test.get("state") != "running"
+        and send.get("state") != "running")
     return {
+        "send_enabled": send_enabled,
         "now": int(time.time()),
         "window_until": window_until,
         "window_open": _recovery_window_open(),
@@ -3022,56 +3027,7 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <input name="confirm" type="password" placeholder="Confirmer" required>
 <button>Changer le mot de passe</button></form>
 </fieldset>
-<p>Récupération : activez le partage de contacts etc. sur le
-téléphone pour le transfert du fichier de mot de passe.</p>
-<form method="post" action="/recovery/bt-test">
-<button>Test BT MAC</button></form>
-<p id="bttest">{bt_test_result}</p>
-<form method="post" action="/recovery/send-temp">
-<button id="btsendbtn"{bt_send_disabled} title="Actif seulement après un Test BT MAC réussi, fichier reçu sur le téléphone">Envoyer le mot de passe temporaire à cet appareil</button></form>
-<p id="btsend">{bt_send_result}</p>
-<div id="bttimer" hidden style="display:flex;align-items:center;gap:.7rem;margin:.6rem 0">
-<div id="btdisc" style="width:54px;height:54px;border-radius:50%;flex:none;border:2px solid #888;background:#d8d8d8"></div>
-<div><b id="btremain"></b><br><span id="btphase"></span></div></div>
-<form method="post" action="/recovery/cancel">
-<button>Annuler</button></form>
-<script>
-var dvDeadline=0,dvDuration=300,dvServerNow=0,dvClientNow=0;
-function dvTick(){{var box=document.getElementById("bttimer");
-if(!dvDeadline){{box.hidden=true;return;}}
-var now=dvServerNow+(Date.now()-dvClientNow)/1000;
-var left=Math.max(0,dvDeadline-now);
-var frac=dvDuration?left/dvDuration:0;
-document.getElementById("btdisc").style.background=
-"conic-gradient("+(left>0?"#2e7d32":"#b71c1c")+" "
-+frac+"turn,#d8d8d8 0)";
-document.getElementById("btremain").textContent=left>0?
-Math.floor(left/60)+":"+String(Math.floor(left%60)).padStart(2,"0")
-+" restantes":"Expiré";
-document.getElementById("btphase").textContent=left>0?
-"Acceptez l'association puis le fichier sur le téléphone":
-"Rien activé, réessayez Test BT MAC";
-box.hidden=false;}}
-function dvSync(d){{var a=(d.send&&d.send.state==="running")
-?d.send:d.bt_test;
-if(a&&a.state==="ok")dvDeadline=0;
-else if(a&&a.deadline){{dvDeadline=a.deadline;
-dvDuration=a.duration||300;}}
-dvServerNow=d.now||Math.floor(Date.now()/1000);
-dvClientNow=Date.now();dvTick();}}
-function pollBt(){{fetch(location.pathname.replace(/\\/$/,"")
-+"/recovery/status.json").then(function(r){{return r.json();}})
-.then(function(d){{if(d.bt_test&&d.bt_test.message)
-document.getElementById("bttest").textContent=d.bt_test.message;
-if(d.send&&d.send.message)
-document.getElementById("btsend").textContent=d.send.message;
-var sb=document.getElementById("btsendbtn");
-if(sb)sb.disabled=!d.confirmed||d.active
-||(d.send&&d.send.state==="running");
-dvSync(d);}})
-.catch(function(){{}});}}
-pollBt();setInterval(pollBt,3000);setInterval(dvTick,250);
-</script>
+{recovery_block}
 {cert_info}</details>
 <details class="card danger" style="order:5"><summary id="systeme">Système — redémarrage / arrêt</summary>
 <p>Interrompt tout, flux compris.</p>
@@ -3407,6 +3363,105 @@ def analytics_payload(hours):
                      ("wifi", "stations")][-1000:]}
 
 
+
+def recovery_block_html(status=None):
+    """Composant recuperation Bluetooth unique, partage par la
+    page publique et l'admin : memes boutons, memes etats, meme
+    camembert, meme phrase contacts, meme comportement. Ne pas
+    dupliquer ce bloc dans une surface, le modifier ici."""
+    status = status or recovery_status()
+    disabled = "" if status.get("send_enabled") else " disabled"
+    return (
+        "<style>#dvrecovery button{display:block;width:100%;"
+        "min-height:2.75rem;padding:1rem;border:0;border-radius:.9rem;"
+        "background:#1f8fff;color:#fff;font:inherit;font-size:1.05rem;"
+        "font-weight:800;text-align:center;cursor:pointer;margin:.5rem 0}"
+        "#dvrecovery button:disabled{background:#33404e;color:#8fa3b5;"
+        "opacity:1;cursor:default}"
+        "#dvrecovery button.secondary{background:#1c2a38;color:#c7d2dd;"
+        "border:1px solid #33404e;font-size:1rem;font-weight:700}"
+        "#dvrecovery .msg{font-weight:700;min-height:1.5em}"
+        "#bttimer{display:flex;align-items:center;gap:.8rem;margin:.8rem 0}"
+        "#bttimer[hidden]{display:none}"
+        "#btdisc{width:54px;height:54px;border-radius:50%;flex:none;"
+        "border:2px solid #33404e;background:#22344a}"
+        "#btremain{font-size:1.15rem}</style>"
+        "<div id=\"dvrecovery\">"
+        "<p>Récupération : activez le partage de contacts etc. sur le "
+        "téléphone pour le transfert du fichier de mot de passe.</p>"
+        "<form method=\"post\" action=\"/recovery/bt-test\" "
+        "onsubmit=\"var b=this.querySelector('button');"
+        "if(b.disabled)return false;b.disabled=true;"
+        "b.textContent='En cours…';return true;\">"
+        "<input type=\"hidden\" name=\"_anchor\" value=\"motdepasse\">"
+        "<input type=\"hidden\" name=\"_tab\" value=\"systeme\">"
+        "<button>Test BT MAC</button></form>"
+        "<p class=\"msg\" id=\"bttest\">" +
+        html.escape(status["bt_test"]["message"]) + "</p>"
+        "<form method=\"post\" action=\"/recovery/send-temp\" "
+        "onsubmit=\"var b=this.querySelector('button');"
+        "if(b.disabled)return false;b.disabled=true;"
+        "b.textContent='En cours…';return true;\">"
+        "<input type=\"hidden\" name=\"_anchor\" value=\"motdepasse\">"
+        "<input type=\"hidden\" name=\"_tab\" value=\"systeme\">"
+        "<button id=\"btsendbtn\"" + disabled +
+        " title=\"Actif seulement après un Test BT MAC réussi, "
+        "fichier reçu sur le téléphone\">Envoyer le mot de passe "
+        "temporaire à cet appareil</button></form>"
+        "<p class=\"msg\" id=\"btsend\">" +
+        html.escape(status["send"]["message"]) + "</p>"
+        "<div id=\"bttimer\" hidden><div id=\"btdisc\"></div>"
+        "<div><b id=\"btremain\"></b><br>"
+        "<span id=\"btphase\"></span></div></div>"
+        "<form method=\"post\" action=\"/recovery/cancel\">"
+        "<input type=\"hidden\" name=\"_anchor\" value=\"motdepasse\">"
+        "<input type=\"hidden\" name=\"_tab\" value=\"systeme\">"
+        "<button class=\"secondary\">Annuler</button></form>"
+        "</div>"
+        "<script>(function(){"
+        "var base=location.pathname.indexOf('/admin')===0?"
+        "'/admin/recovery/status.json':'/recovery/status.json';"
+        "var deadline=0,duration=300,serverNow=0,clientNow=0;"
+        "function tick(){var box=document.getElementById('bttimer');"
+        "if(!deadline){box.hidden=true;return;}"
+        "var now=serverNow+(Date.now()-clientNow)/1000;"
+        "var left=Math.max(0,deadline-now);"
+        "var frac=duration?left/duration:0;"
+        "document.getElementById('btdisc').style.background="
+        "'conic-gradient('+(left>0?'#2ecc71':'#e74c3c')+' '+frac+"
+        "'turn,#22344a 0)';"
+        "document.getElementById('btremain').textContent=left>0?"
+        "Math.floor(left/60)+':'+String(Math.floor(left%60))"
+        ".padStart(2,'0')+' restantes':'Expiré';"
+        "document.getElementById('btphase').textContent=left>0?"
+        "'Acceptez l\\'association puis le fichier sur le téléphone':"
+        "'Rien activé, réessayez Test BT MAC';box.hidden=false;}"
+        "function sync(d){var a=(d.send&&d.send.state==='running')?"
+        "d.send:d.bt_test;"
+        "if(a&&a.state==='ok')deadline=0;"
+        "else if(a&&a.deadline){deadline=a.deadline;"
+        "duration=a.duration||300;}"
+        "serverNow=d.now||Math.floor(Date.now()/1000);"
+        "clientNow=Date.now();tick();}"
+        "function poll(){fetch(base).then(function(r){return r.json();})"
+        ".then(function(d){"
+        "if(d.bt_test)document.getElementById('bttest').textContent="
+        "d.bt_test.message||'';"
+        "if(d.send)document.getElementById('btsend').textContent="
+        "d.send.message||'';"
+        "var sb=document.getElementById('btsendbtn');"
+        "if(sb)sb.disabled=!d.send_enabled;"
+        "var st=document.getElementById('state');"
+        "if(st)st.textContent=d.active?"
+        "'Mot de passe temporaire actif : connectez-vous avec celui "
+        "du fichier.':d.confirmed?"
+        "'Appareil confirmé : envoyez le temporaire à cet appareil.':"
+        "'Prêt : écran Bluetooth ouvert, Test BT MAC.';"
+        "sync(d);}).catch(function(){});}"
+        "poll();setInterval(poll,3000);setInterval(tick,250);"
+        "})();</script>")
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -3620,10 +3675,18 @@ class Handler(BaseHTTPRequestHandler):
             record_mac(mac, "recovery_page")
         return mac
 
+    def _recovery_redirect(self, ok, message):
+        loc = "/recovery?flash=%s&msg=%s" % (
+            "ok" if ok else "err", urllib.parse.quote(message))
+        self.send_response(303)
+        self.send_header("Location", loc)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
     def _recovery_page(self):
-        """Page publique de recuperation, entree depuis le portail
-        captif : ce n'est pas dans l'admin qu'on en a besoin.
-        Lignes courtes, terrain, a cote de la carte."""
+        """Page publique de recuperation : meme composant
+        Bluetooth partage que l'admin, recovery_block_html."""
         self._record_requester()
         status = recovery_status()
         if status["active"]:
@@ -3636,134 +3699,46 @@ class Handler(BaseHTTPRequestHandler):
         else:
             state = ("Prêt : écran Bluetooth du téléphone ouvert, "
                      "puis Test BT MAC.")
+        query = urllib.parse.parse_qs(
+            urllib.parse.urlparse(self.path).query)
+        flash = query.get("flash", [""])[0]
+        msg = query.get("msg", [""])[0][:200]
+        banner = ""
+        if msg:
+            color = "#2e7d32" if flash == "ok" else "#b71c1c"
+            banner = ("<p style=\"background:%s;border-radius:.8rem;"
+                      "padding:.9rem;font-weight:700\">%s</p>"
+                      % (color, html.escape(msg)))
         self._send(200, "<!doctype html><html lang=\"fr\"><head><meta "
                    "charset=\"utf-8\"><meta name=\"viewport\" "
                    "content=\"width=device-width,initial-scale=1\">"
-                   "<title>droneviewer — récupération</title><link rel='icon' type='image/x-icon' href='/favicon.ico'><style>"
+                   "<title>droneviewer — récupération</title>"
+                   "<link rel='icon' type='image/x-icon' "
+                   "href='/favicon.ico'><style>"
                    "*{box-sizing:border-box}body{margin:0;"
                    "font-family:system-ui,-apple-system,sans-serif;"
                    "background:#0b0f14;color:#eef4f9}"
                    "main{max-width:30rem;margin:0 auto;"
                    "padding:1.1rem 1rem 2rem}"
-                   "<h1>droneviewer</h1>"
-                   "<p class=\"sub\">Mot de passe perdu</p>"
+                   ".sub{color:#b8c4d0}"
                    ".state{background:#12261a;border:1px solid #2e7d32;"
-                   "border-radius:.8rem;padding:.9rem;color:#eef4f9;"
-                   "font-weight:700}"
-                   "button{display:block;width:100%;min-height:2.75rem;"
-                   "padding:1.05rem;border:0;border-radius:.9rem;"
-                   "background:#1f8fff;color:#fff;font:inherit;"
-                   "font-size:1.1rem;font-weight:800;text-align:center;"
-                   "cursor:pointer}"
-                   "button:disabled{opacity:.55;cursor:default}"
-                   "button.secondary{background:#1c2a38;color:#c7d2dd;"
-                   "border:1px solid #33404e;font-size:1rem;"
-                   "font-weight:700;padding:.8rem}"
-                   ".msg{font-weight:700;color:#eef4f9;min-height:1.5em}"
-                   ".note{color:#9fb6c9;font-size:.92rem}"
-                   "#bttimer{display:flex;align-items:center;gap:.8rem;"
-                   "margin:.8rem 0}"
-                   "#bttimer[hidden]{display:none}"
-                   "#btdisc{width:54px;height:54px;border-radius:50%;"
-                   "flex:none;border:2px solid #33404e;background:#22344a}"
-                   "#btremain{font-size:1.15rem}"
+                   "border-radius:.8rem;padding:.9rem;font-weight:700}"
                    ".links{text-align:center;margin-top:1.2rem}"
                    ".links a{color:#9fc9ff;padding:.8rem .4rem;"
                    "display:inline-block}"
                    "</style></head><body><main>"
                    "<h1>droneviewer</h1>"
                    "<p class=\"sub\">Mot de passe perdu</p>"
+                   + banner +
                    "<p class=\"state\" id=\"state\">" +
                    html.escape(state) + "</p>"
-                   "<section>"
-                   "<form method=\"post\" "
-                   "action=\"recovery/bt-test\" "
-                   "onsubmit=\"var b=this.querySelector('button');"
-                   "if(b.disabled)return false;b.disabled=true;"
-                   "b.textContent='En cours…';return true;\">"
-                   "<button>Test BT MAC</button>"
-                   "</form>"
-                   "<p class=\"msg\" id=\"bttest\">" + html.escape(
-                       status["bt_test"]["message"]) + "</p>"
-                   "<p>Si le test est arrivé sur votre "
-                   "téléphone.</p>"
-                   "<form method=\"post\" "
-                   "action=\"recovery/send-temp\" "
-                   "onsubmit=\"var b=this.querySelector('button');"
-                   "if(b.disabled)return false;b.disabled=true;"
-                   "b.textContent='En cours…';return true;\">"
-                   "<button id=\"btsendbtn\"" +
-                   ("" if status["confirmed"]
-                    and not status["active"] else " disabled") +
-                   " title=\"Actif seulement après un Test BT MAC "
-                   "réussi\">Envoyer le mot de passe temporaire à "
-                   "cet appareil</button></form>"
-                   "<p class=\"msg\" id=\"btsend\">" + html.escape(
-                       status["send"]["message"]) + "</p>"
-                   "<div id=\"bttimer\" hidden>"
-                   "<div id=\"btdisc\"></div>"
-                   "<div><b id=\"btremain\"></b><br>"
-                   "<span id=\"btphase\"></span></div></div>"
-                   "<form method=\"post\" "
-                   "action=\"recovery/cancel\">"
-                   "<button class=\"secondary\">Annuler</button>"
-                   "</form></section>"
+                   + recovery_block_html(status) +
                    "<p class=\"links\"><a id=\"adminlink\" "
                    "href=\"/admin\">Ouvrir l'admin</a> · "
                    "<a href=\"/\">Retour à la vidéo</a></p>"
-                   "<script>"
-                   "if(location.port)document.getElementById("
-                   "'adminlink').href='/';"
-                   "function poll(){fetch('recovery/status.json')"
-                   ".then(function(r){return r.json();})"
-                   ".then(function(d){var t=d.active?"
-                   "'Mot de passe temporaire actif : connectez-vous "
-                   "avec celui du fichier.':"
-                   "d.confirmed?'Appareil confirmé : envoyez le "
-                   "temporaire à cet appareil.':"
-                   "'Prêt : écran Bluetooth ouvert, Test BT MAC.';"
-                   "document.getElementById('state').textContent=t;"
-                   "if(d.bt_test&&d.bt_test.message)"
-                   "document.getElementById('bttest').textContent="
-                   "d.bt_test.message;"
-                   "if(d.send&&d.send.message)"
-                   "document.getElementById('btsend').textContent="
-                   "d.send.message;"
-                   "var sb=document.getElementById('btsendbtn');"
-                   "if(sb)sb.disabled=!d.confirmed||d.active||"
-                   "(d.send&&d.send.state==='running');"
-                   "dvSync(d);"
-                   "}).catch(function(){});}"
-                   "var dvDeadline=0,dvDuration=300,dvServerNow=0,"
-                   "dvClientNow=0;"
-                   "function dvTick(){var box=document."
-                   "getElementById('bttimer');"
-                   "if(!dvDeadline){box.hidden=true;return;}"
-                   "var now=dvServerNow+(Date.now()-dvClientNow)/1000;"
-                   "var left=Math.max(0,dvDeadline-now);"
-                   "var frac=dvDuration?left/dvDuration:0;"
-                   "document.getElementById('btdisc').style.background="
-                   "'conic-gradient('+(left>0?'#2ecc71':'#e74c3c')+' '"
-                   "+frac+'turn,#22344a 0)';"
-                   "document.getElementById('btremain').textContent="
-                   "left>0?Math.floor(left/60)+':'"
-                   "+String(Math.floor(left%60)).padStart(2,'0')"
-                   "+' restantes':'Expiré';"
-                   "document.getElementById('btphase').textContent="
-                   "left>0?'Acceptez sur le téléphone':"
-                   "'Rien activé, réessayez Test BT MAC';"
-                   "box.hidden=false;}"
-                   "function dvSync(d){var a=(d.send&&"
-                   "d.send.state==='running')?d.send:d.bt_test;"
-                   "if(a&&a.state==='ok')dvDeadline=0;"
-                   "else if(a&&a.deadline){dvDeadline=a.deadline;"
-                   "dvDuration=a.duration||300;}"
-                   "dvServerNow=d.now||Math.floor(Date.now()/1000);"
-                   "dvClientNow=Date.now();dvTick();}"
-                   "poll();setInterval(poll,3000);"
-                   "setInterval(dvTick,250);"
-                   "</script></main></body></html>")
-
+                   "<script>if(location.port)document.getElementById("
+                   "'adminlink').href='/';</script>"
+                   "</main></body></html>")
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -4156,17 +4131,7 @@ class Handler(BaseHTTPRequestHandler):
             rtmp_local_url=html.escape(CONF["DV_RTMP_LOCAL_URL"]),
             relay_placeholder=html.escape(
                 CONF["DV_YOUTUBE_RTMP_PLACEHOLDER"], quote=True),
-            bt_test_result=html.escape(
-                recovery_status()["bt_test"]["message"]),
-            bt_send_result=html.escape(
-                recovery_status()["send"]["message"]),
-            # Envoi grise tant que le Test BT MAC n a pas reussi,
-            # fichier recu et transfert confirme ; le sondage
-            # ci-dessous le reveille sans recharger la page.
-            bt_send_disabled=(
-                "" if recovery_status()["confirmed"]
-                and not recovery_status()["active"]
-                else " disabled"),
+            recovery_block=recovery_block_html(),
             admin_port=dvconfig.get_int("DV_ADMIN_PORT", 8080),
             admin_port_checked=(" checked" if admin_expose_port() else ""),
             password_disabled=(" disabled"
@@ -4186,7 +4151,7 @@ class Handler(BaseHTTPRequestHandler):
             # Bouton public « je suis a cote de la carte » :
             # l'appareil est determine par la carte, sans saisie.
             self._record_requester()
-            self._recovery_page()
+            self._recovery_redirect(True, "Appareil repéré.")
             return
         if path == "/recovery/bt-test" and \
                 not self.headers.get("Authorization"):
@@ -4196,7 +4161,7 @@ class Handler(BaseHTTPRequestHandler):
             ok, message = recovery_bt_test(mac)
             if not ok:
                 _bt_test_state("err", message)
-            self._recovery_page()
+            self._recovery_redirect(ok, message)
             return
         if path == "/recovery/send-temp" and \
                 not self.headers.get("Authorization"):
@@ -4206,12 +4171,12 @@ class Handler(BaseHTTPRequestHandler):
             ok, message = recovery_send_temp()
             if not ok:
                 _recovery_send_state("err", message)
-            self._recovery_page()
+            self._recovery_redirect(ok, message)
             return
         if path == "/recovery/cancel" and \
                 not self.headers.get("Authorization"):
-            cancel_recovery()
-            self._recovery_page()
+            ok, message = cancel_recovery()
+            self._recovery_redirect(ok, message)
             return
         if not self._auth():
             return
