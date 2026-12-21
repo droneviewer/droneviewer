@@ -108,6 +108,9 @@ Le prototype de référence sait notamment :
 ![Vue SBS Cardboard](wiki/images/sbs.png)
 *Vue SBS pour masque type Cardboard : même image centrée pour les deux yeux.*
 
+![Page d'accueil captive](wiki/images/captive.png)
+*Page d'accueil du portail captif : bienvenue, bouton vidéo, mode d'emploi express.*
+
 ## Documentation
 
 Le détail vit dans le **wiki** du projet (onglet Wiki sur GitHub) : modes
