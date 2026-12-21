@@ -883,6 +883,37 @@ def bt_share_active():
     return False, ""
 
 
+def bt_share_addresses():
+    """Adresses du partage Internet Bluetooth actif, si présent :
+    IP du téléphone passerelle, IP de la carte sur l'interface
+    PAN bnep*, interface. Dict vide si partage inactif ou
+    adresses inconnues : rien n'est inventé pour le fichier de
+    récupération."""
+    try:
+        out = subprocess.run(["ip", "route", "show", "default"],
+                             capture_output=True, text=True,
+                             timeout=5).stdout
+    except Exception:
+        return {}
+    for line in out.splitlines():
+        m = re.search(r"default via ([0-9.]+) dev (bnep\d+)", line)
+        if not m:
+            continue
+        gateway, iface = m.group(1), m.group(2)
+        card = ""
+        try:
+            addr = subprocess.run(
+                ["ip", "-4", "-o", "addr", "show", "dev", iface],
+                capture_output=True, text=True, timeout=5).stdout
+            found = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/", addr)
+            card = found.group(1) if found else ""
+        except Exception:
+            card = ""
+        return {"gateway_ip": gateway, "card_ip": card,
+                "iface": iface}
+    return {}
+
+
 def operator_share_signals():
     """Signaux partage Internet / point d'accès, lus localement :
     état du manager (mode, Internet Gateway attachée, SSID du
@@ -1197,8 +1228,10 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
         max_packet = struct.unpack(">H", resp[5:7])[0] \
             if len(resp) >= 7 else 1024
         max_packet = max(256, min(max_packet, 4096))
+        mime = (b"text/html\x00" if filename.endswith(".html")
+                else b"text/plain\x00")
         headers = (hdr_text(0x01, filename)
-                   + hdr_bytes(0x42, b"text/plain\x00")
+                   + hdr_bytes(0x42, mime)
                    + bytes([0xC3]) + struct.pack(">I", len(body)))
         # PUT en morceaux bornes par le paquet negocie :
         # Body 0x48 puis EndOfBody 0x49 sur le dernier.
@@ -1719,55 +1752,135 @@ def _local_ipv4():
     return m.group(1) if m else ""
 
 
-def recovery_temp_file_text(temp, minutes, mode=None, ip=None):
-    """Contenu poussé par la carte vers le téléphone confirmé.
-    La robustesse vient de la génération par la carte, jamais
-    d'un fichier préparé à l'avance par l'opérateur. Sous le
-    mot de passe, rappels courts : changement immédiat,
-    désappairage ensuite, mode en cours et adresses utiles
-    dans ce mode. Aucun secret supplémentaire. Texte brut
-    .txt : standard Object Push le mieux affiché en un
-    toucher sur Android, et copier-coller le plus simple,
-    mot de passe seul sur sa ligne sans ponctuation collée.
-    vCard imposerait un import de contact, HTML une ouverture
-    navigateur incertaine selon le téléphone."""
+def recovery_temp_file_html(temp, minutes, mode=None, ip=None,
+                            bt_share=None):
+    """Fichier HTML poussé par la carte vers le téléphone
+    confirmé. Choix d'Iztoo après test réel du 2026-12-21 :
+    HTML plus pratique que texte et vCard sur Android, style
+    et couleurs des autres pages, liens cliquables, mot de
+    passe seul en gros bloc. Copie presse-papiers tentée à
+    l'ouverture, bouton toujours présent : un navigateur peut
+    refuser la copie automatique depuis un fichier local sans
+    geste, le bouton et la sélection manuelle restent le
+    secours, rien n'est promis. Robustesse par génération de
+    la carte, aucun secret supplémentaire."""
     mode = current_mode() if mode is None else mode
+    bt_share = bt_share_addresses() if bt_share is None else bt_share
+    esc = html.escape
+    links = []
     if mode == "ap":
-        mode_line = "Mode en cours : AP (point d'acces)."
+        mode_label = "AP (point d'accès)"
         host = CONF["DV_AP_IP"]
-        urls = ("Portail : %s\n"
-                "Admin : http://%s/admin\n"
-                "Flux DrVr : %s\n"
-                % (CONF["DV_PORTAL_AP_URL"], host,
-                   CONF["DV_RTMP_AP_URL"]))
+        links.append(("Portail", CONF["DV_PORTAL_AP_URL"]))
+        links.append(("Admin", "http://%s/admin" % host))
+        links.append(("Admin par IP", "http://%s/admin" % host))
+        card_ip = host
+        flux = CONF["DV_RTMP_AP_URL"]
     else:
-        mode_line = "Mode en cours : Client."
+        mode_label = "Client"
         ip = _local_ipv4() if ip is None else ip
         host = CONF["DV_LOCAL_HOSTNAME"]
-        urls = ("Portail : %s\n"
-                "Admin : http://%s/admin\n"
-                % (CONF["DV_PORTAL_LOCAL_URL"], host))
+        links.append(("Portail", CONF["DV_PORTAL_LOCAL_URL"]))
+        links.append(("Admin", "http://%s/admin" % host))
+        card_ip = ip
         if ip:
-            urls += ("Adresse IP de la carte : %s\n"
-                     "Admin par IP : http://%s/admin\n"
-                     % (ip, ip))
-        urls += "Flux DrVr : %s\n" % CONF["DV_RTMP_LOCAL_URL"]
-    return ("droneviewer - mot de passe temporaire admin\n"
-            "Genere par la carte, a usage unique, valable %d "
-            "minutes\napres reception confirmee.\n\n"
-            "mot de passe temporaire :\n%s\n\n"
-            "Connectez-vous a l'admin (utilisateur droneviewer) "
-            "avec ce\ntemporaire. Cinq essais maximum.\n\n"
-            "A faire tout de suite :\n"
-            "- Changez le mot de passe immediatement dans "
-            "l'admin :\n  le changement est demande a la "
-            "connexion, avant tout\n  autre acces.\n"
-            "- Supprimez ce fichier apres usage.\n"
-            "- Il est preferable de desappairer l'appareil "
-            "ensuite\n  dans les reglages Bluetooth du "
-            "telephone.\n\n"
-            "%s\n%s" % (minutes, temp, mode_line, urls))
+            links.append(("Admin par IP",
+                          "http://%s/admin" % ip))
+        flux = CONF["DV_RTMP_LOCAL_URL"]
+    if bt_share and bt_share.get("card_ip"):
+        links.append(("Admin via partage Bluetooth",
+                      "http://%s/admin" % bt_share["card_ip"]))
+    rows = "".join(
+        '<p><strong>%s :</strong> <a href="%s">%s</a></p>'
+        % (esc(label), esc(url, quote=True), esc(url))
+        for label, url in links)
+    ip_rows = ""
+    if card_ip:
+        ip_rows += ("<p><strong>Adresse IP de la carte :</strong> "
+                    "%s</p>" % esc(card_ip))
+    if bt_share:
+        if bt_share.get("gateway_ip"):
+            ip_rows += ("<p><strong>IP du téléphone, partage "
+                        "Internet Bluetooth :</strong> %s</p>"
+                        % esc(bt_share["gateway_ip"]))
+        if bt_share.get("card_ip"):
+            ip_rows += ("<p><strong>IP de la carte sur ce "
+                        "partage :</strong> %s</p>"
+                        % esc(bt_share["card_ip"]))
+    return """<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>droneviewer — mot de passe temporaire</title>
+<style>
+body{margin:0;background:#101418;color:#f2f5f7;
+font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:560px;margin:0 auto;padding:24px 18px 40px}
+h1{font-size:28px;margin:0 0 6px}
+section{background:#1b222a;border:1px solid #2b3744;
+border-radius:16px;padding:18px;margin-top:16px}
+a{color:#6cb6ff;word-break:break-all}
+#motdepasse{font-size:24px;letter-spacing:1px;text-align:center;
+background:#0b0f13;border:1px solid #2b3744;border-radius:12px;
+padding:16px 10px;user-select:all;-webkit-user-select:all;
+word-break:break-all}
+button{display:block;width:100%%;min-height:48px;border:0;
+border-radius:12px;background:#1f6feb;color:white;
+font-size:17px;font-weight:600;padding:12px}
+#etat{text-align:center;min-height:24px;color:#9fd3a8}
+li{margin:8px 0}
+</style></head><body><main>
+<h1>droneviewer</h1>
+<p>Mot de passe temporaire admin, généré par la carte,
+à usage unique, valable %d minutes après réception confirmée.</p>
+<section>
+<p id="motdepasse">%s</p>
+<button id="copier" type="button">Copier le mot de passe</button>
+<p id="etat" aria-live="polite"></p>
+<p>Connectez-vous à l'admin, utilisateur
+<strong>droneviewer</strong>, avec ce temporaire.
+Cinq essais maximum.</p>
+</section>
+<section><h2>À faire tout de suite</h2><ul>
+<li>Changez le mot de passe immédiatement dans l'admin :
+le changement est demandé à la connexion, avant tout autre
+accès.</li>
+<li>Supprimez ce fichier après usage.</li>
+<li>Il est préférable de désappairer l'appareil ensuite
+dans les réglages Bluetooth du téléphone.</li>
+</ul></section>
+<section><h2>Adresses</h2>
+<p><strong>Mode en cours :</strong> %s</p>
+%s%s
+<p><strong>Flux DrVr :</strong> %s</p>
+</section>
+<script>
+(function(){
+var mot=document.getElementById("motdepasse").textContent.trim();
+var etat=document.getElementById("etat");
+function ok(){etat.textContent="Mot de passe copié dans le presse-papiers.";}
+function manuel(){etat.textContent="Copie automatique refusée par le navigateur : touchez le bouton, ou sélectionnez le mot de passe.";}
+function copie(){
+ if(navigator.clipboard&&navigator.clipboard.writeText){
+  return navigator.clipboard.writeText(mot).then(ok,manuel);
+ }
+ var zone=document.createElement("textarea");
+ zone.value=mot;zone.style.position="fixed";zone.style.opacity="0";
+ document.body.appendChild(zone);zone.focus();zone.select();
+ try{document.execCommand("copy")?ok():manuel();}
+ catch(e){manuel();}
+ document.body.removeChild(zone);
+}
+document.getElementById("copier").addEventListener("click",copie);
+copie();
+})();
+</script>
+</main></body></html>
+""" % (minutes, esc(temp), esc(mode_label), rows, ip_rows,
+       esc(flux))
 
+
+# Ancien nom conservé pour les appels et tests existants.
+recovery_temp_file_text = recovery_temp_file_html
 
 def activate_temp_password(temp_crypt, now=None):
     """Active le temporaire. Appelé seulement après transfert
@@ -1862,7 +1975,7 @@ def recovery_send_temp():
             else:
                 sent, detail, _winner = _push_with_pairing(
                     mac, recovery_temp_file_text(temp, minutes),
-                    "droneviewer-recuperation.txt", "send",
+                    "droneviewer-recuperation.html", "send",
                     lambda msg: _recovery_send_state(
                         "running", msg),
                     on_start=_recovery_send_deadline)

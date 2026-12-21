@@ -197,26 +197,35 @@ print("Recuperation : scoring MAC et mot de passe temporaire OK.")
 # transfert confirmé. Fichier lisible, temporaire robuste, aucune
 # préparation par l'opérateur.
 temp = admin.generate_temp_password()
-text = admin.recovery_temp_file_text(temp, 10, mode="ap")
+text = admin.recovery_temp_file_html(
+    temp, 10, mode="ap",
+    bt_share={"gateway_ip": "192.168.44.1",
+              "card_ip": "192.168.44.10", "iface": "bnep0"})
 assert temp in text and "usage unique" in text
-assert "Genere par la carte" in text
-# Rappels sous le mot de passe : changement immediat,
-# desappairage ensuite, mode et adresses utiles du mode.
+assert "généré par la carte" in text
 assert text.index(temp) < text.index("Changez le mot de passe")
-# Texte brut, mot de passe seul sur sa ligne : copier-coller
-# facile, aucune ponctuation collée.
-assert "\n%s\n" % temp in text, text
-assert "desappairer l'appareil ensuite" in text
-assert "Mode en cours : AP" in text
-assert "http://192.168.4.1/admin" in text
+assert "dans l'admin" in text
+assert "désappairer l'appareil ensuite" in text
+assert "Mode en cours" in text and "AP (point d&#x27;accès)" in text
+assert '<a href="http://192.168.4.1/admin">' in text
+assert "Adresse IP de la carte" in text and "192.168.4.1" in text
+assert "IP du téléphone, partage" in text
+assert "192.168.44.1" in text and "192.168.44.10" in text
+assert '<a href="http://192.168.44.10/admin">' in text
 assert "rtmp://192.168.4.1:1935/DrVr" in text
-text = admin.recovery_temp_file_text(
-    temp, 10, mode="client", ip="192.168.1.50")
-assert "Mode en cours : Client" in text
-assert "http://droneviewer.local/admin" in text
-assert "Adresse IP de la carte : 192.168.1.50" in text
-assert "http://192.168.1.50/admin" in text
+assert "Copier le mot de passe" in text
+assert "navigator.clipboard" in text and "copie();" in text
+# HTML unique all in one : aucune ressource externe a charger.
+assert "<link" not in text and "src=" not in text
+assert "@import" not in text and "url(" not in text
+text = admin.recovery_temp_file_html(
+    temp, 10, mode="client", ip="192.168.1.50", bt_share={})
+assert "Client" in text
+assert '<a href="http://droneviewer.local/admin">' in text
+assert "Adresse IP de la carte" in text and "192.168.1.50" in text
+assert '<a href="http://192.168.1.50/admin">' in text
 assert "rtmp://droneviewer.local:1935/DrVr" in text
+assert "partage" not in text.split("Adresses")[1].split("Flux")[0]
 
 # Expiration et essais : fonction pure.
 assert admin.temp_attempt_allowed(
