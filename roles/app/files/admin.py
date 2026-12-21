@@ -1127,7 +1127,7 @@ def _obex_detail(result):
 def _obex_push(mac, text, filename="droneviewer-test.txt"):
     """Pousse un petit fichier texte en Bluetooth OBEX/OPP vers
     l'appareil candidat, via l'obexd de BlueZ déjà installé
-    (session D-Bus privée, plugin bluetooth,opp). Sert au test
+    (service utilisateur obex, cible opp). Sert au test
     sans secret puis, après confirmation, au fichier portant le
     temporaire. Le fichier local est en 600 dans /run et effacé
     dans tous les cas. Retourne (succès, détail lisible) :
@@ -1137,31 +1137,22 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(text)
-    daemon = obexd = None
-    env = dict(os.environ)
     try:
-        out = subprocess.run(
-            ["dbus-daemon", "--session", "--fork",
-             "--print-address=1", "--print-pid=1"],
-            capture_output=True, text=True, timeout=10).stdout
-        address, _, pid = out.strip().partition("\n")
-        if not address:
-            return False, "Bluetooth indisponible sur la carte."
-        env["DBUS_SESSION_BUS_ADDRESS"] = address
-        daemon = int(pid) if pid.strip().isdigit() else None
-        obexd = subprocess.Popen(
-            ["/usr/libexec/bluetooth/obexd", "--nodetach",
-             "--plugin=bluetooth,opp"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env=env)
-        time.sleep(2)
+        # obexd de session utilisateur, un seul : un obexd prive
+        # supplementaire echoue en « Name already in use » et la
+        # session creee sur l'autre instance n'expose pas encore
+        # son interface d'envoi, cas reel 2026-12-21. On demarre
+        # le service utilisateur s'il dort, puis on parle a lui.
+        subprocess.run(["systemctl", "--user", "start", "obex"],
+                       capture_output=True, text=True, timeout=15)
+        time.sleep(1)
 
         def busctl(*args, timeout=25):
             return subprocess.run(
                 ["busctl", "--user", "--timeout=%d" % timeout,
                  "call", "org.bluez.obex"] + list(args),
-                capture_output=True, text=True, timeout=timeout + 5,
-                env=env)
+                capture_output=True, text=True,
+                timeout=timeout + 5)
 
         session = ""
         last = None
@@ -1183,8 +1174,18 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
             check = subprocess.run(
                 ["busctl", "--user", "introspect",
                  "org.bluez.obex", session],
-                capture_output=True, text=True, timeout=10,
-                env=env)
+                capture_output=True, text=True, timeout=10)
+            # La session existe avant la connexion RFCOMM :
+            # attendre l'interface d'envoi, jusqu'a 20 s, au
+            # lieu de conclure aussitot a un refus.
+            deadline = time.time() + 20
+            while "ObjectPush1" not in check.stdout and \
+                    time.time() < deadline:
+                time.sleep(2)
+                check = subprocess.run(
+                    ["busctl", "--user", "introspect",
+                     "org.bluez.obex", session],
+                    capture_output=True, text=True, timeout=10)
             if "ObjectPush1" in check.stdout:
                 break
             busctl("/org/bluez/obex", "org.bluez.obex.Client1",
@@ -1214,8 +1215,7 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
                     ["busctl", "--user", "get-property",
                      "org.bluez.obex", transfer,
                      "org.bluez.obex.Transfer1", "Status"],
-                    capture_output=True, text=True, timeout=10,
-                    env=env)
+                    capture_output=True, text=True, timeout=10)
                 if '"complete"' in r.stdout:
                     return True, ""
                 if '"error"' in r.stdout or r.returncode != 0:
@@ -1231,13 +1231,6 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
     except Exception:
         return False, "Bluetooth indisponible sur la carte."
     finally:
-        if obexd:
-            obexd.terminate()
-        if daemon:
-            try:
-                os.kill(daemon, 15)
-            except OSError:
-                pass
         try:
             os.unlink(path)
         except OSError:
