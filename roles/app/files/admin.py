@@ -1099,7 +1099,7 @@ def _bt_device_macs(kind):
     return set(_macs_in(out))
 
 
-def _bt_purge_paired(candidates):
+def _bt_purge_paired(candidates, visible=None):
     """Purge des associations côté carte, en début de séquence.
 
     Cas réel 2026-12-21 : Pixel encore appairé côté carte,
@@ -1115,11 +1115,26 @@ def _bt_purge_paired(candidates):
     casse pas. L'historique de scoring, nom et passé associé,
     est synchronisé avant et après et conservé : la purge ne
     touche que l'association actuelle. Retourne les MAC
-    purgées."""
+    purgées.
+
+    Exception candidat non visible : purger son association
+    le rend introuvable, un téléphone Android n'est
+    découvrable qu'écran Bluetooth ouvert, et la demande
+    d'association échoue ensuite en « not available » en
+    boucle, cas réel du 2026-12-21 à 23 h 21 et 23 h 29,
+    aucun fichier reçu. visible = appareils vus au balayage
+    (RSSI présent). Un candidat appairé mais non visible est
+    conservé : l'envoi direct vers l'appareil appairé est la
+    voie qui a marché. visible=None : ancien comportement,
+    tout purger hors connectés."""
     sync_bt_pairing_history()
     connected = _bt_device_macs("Connected")
+    keep = set()
+    if visible is not None:
+        keep = {mac for mac in candidates if mac not in visible}
     purged = []
-    for mac in sorted(_bt_device_macs("Paired") - connected):
+    for mac in sorted(_bt_device_macs("Paired") - connected
+                      - keep):
         try:
             subprocess.run(["bluetoothctl", "remove", mac],
                            capture_output=True, text=True,
@@ -1357,13 +1372,29 @@ def _bt_pair(mac):
     except Exception:
         known = False
     if not known:
-        for cmd in (["bluetoothctl", "--timeout", "8", "scan", "on"],
+        # Balayage à chaque tentative : le téléphone devient
+        # visible dès que l'opérateur ouvre son écran
+        # Bluetooth, la tentative suivante le voit. Toujours
+        # invisible après balayage : échec clair et rapide,
+        # pas d'attente sur un appareil absent.
+        for cmd in (["bluetoothctl", "--timeout", "12", "scan", "on"],
                     ["bluetoothctl", "scan", "off"]):
             try:
                 subprocess.run(cmd, capture_output=True,
-                               text=True, timeout=15)
+                               text=True, timeout=20)
             except Exception:
                 pass
+        try:
+            info = subprocess.run(["bluetoothctl", "info", mac],
+                                  capture_output=True, text=True,
+                                  timeout=10)
+            known = info.returncode == 0 and "not available" \
+                not in (info.stdout + info.stderr).lower()
+        except Exception:
+            known = False
+        if not known:
+            return False, False, ("appareil non visible, ecran "
+                                  "Bluetooth du telephone a ouvrir")
     try:
         result = subprocess.run(
             ["bluetoothctl", "--timeout", "25", "pair", mac],
@@ -1397,7 +1428,8 @@ def _bt_pair(mac):
 
 
 def _push_with_pairing(candidates, text, filename, kind,
-                       on_message, refresh_candidates=None, on_start=None):
+                       on_message, refresh_candidates=None, on_start=None,
+                       visible=None):
     """Association si besoin, puis envoi réessayé pendant la
     durée configurée, 5 minutes par défaut. Candidats sollicités
     à tour de rôle, dans l'ordre du classement : un seul
@@ -1432,7 +1464,7 @@ def _push_with_pairing(candidates, text, filename, kind,
     # envoi, candidat compris s'il n'est pas connecté :
     # association fraîche demandée par la carte, historique
     # de scoring conservé, appareil connecté épargné.
-    purged = _bt_purge_paired(candidates)
+    purged = _bt_purge_paired(candidates, visible=visible)
     if purged:
         _recovery_journal(
             "%s purge associations : %d appareil(s) %s"
@@ -1484,6 +1516,11 @@ def _push_with_pairing(candidates, text, filename, kind,
                     continue
                 if not paired:
                     last_detail = detail
+                    if "non visible" in detail:
+                        on_message(
+                            "Téléphone non visible : ouvrez "
+                            "l'écran Bluetooth du téléphone, "
+                            "à côté de la carte…")
             if _bt_is_paired(mac) and not cancel.is_set():
                 if _bt_has_file_service(mac) is False:
                     refusals.add(mac)
@@ -1557,17 +1594,17 @@ def cancel_recovery():
             running.append(kind)
     if not running:
         # Annuler apres un test reussi desarme l'envoi : le
-        # bouton repasse grise jusqu'a un nouveau Test BT MAC.
+        # bouton repasse grise jusqu'a un nouveau Test Bluetooth.
         test = load(RECOVERY_BT_TEST, {})
         if test.get("confirmed_mac") or _recovery_window_open():
             test.pop("confirmed_mac", None)
             test.update({"state": "idle",
-                         "message": "Annulé. Test BT MAC d'abord.",
+                         "message": "Annulé. Test Bluetooth d'abord.",
                          "at": int(time.time())})
             save(RECOVERY_BT_TEST, test, 0o600)
             save(RECOVERY_WINDOW, {"until": 0}, 0o644)
             _recovery_journal("recuperation annulee, envoi desarme")
-            return True, "Annulé. Test BT MAC d'abord."
+            return True, "Annulé. Test Bluetooth d'abord."
         return False, "Rien en cours."
     return True, "Annulation demandée…"
 
@@ -1582,7 +1619,7 @@ def _bt_test_state(state, message):
 
 def open_recovery_window(now=None):
     """Ouvre la courte fenêtre Bluetooth, sans appui physique :
-    le bouton Test BT MAC suffit. Une fenêtre déjà ouverte n'est
+    le bouton Test Bluetooth suffit. Une fenêtre déjà ouverte n'est
     ni prolongée ni remise à zéro, pour garder les limites
     d'essais. Retourne la fin de fenêtre."""
     now = int(time.time() if now is None else now)
@@ -1597,7 +1634,7 @@ def open_recovery_window(now=None):
 
 
 def recovery_bt_test(requester_mac=""):
-    """Test BT MAC : ouvre la fenêtre Bluetooth, désigne
+    """Test Bluetooth : ouvre la fenêtre Bluetooth, désigne
     l'appareil candidat du scoring et lui pousse un fichier de
     test sans secret, pour que l'opérateur voie la demande
     arriver sur son téléphone avant le vrai envoi. Aucun appui
@@ -1635,7 +1672,7 @@ def recovery_bt_test(requester_mac=""):
             share = operator_share_signals()
             if share:
                 _recovery_journal(
-                    "test BT MAC : partage Internet %s, %d nom(s)"
+                    "test Bluetooth : partage Internet %s, %d nom(s)"
                     % ("attache" if share.get("attached")
                        else "point d'acces",
                        len(share.get("names") or [])))
@@ -1648,7 +1685,7 @@ def recovery_bt_test(requester_mac=""):
                     "Ouvrez l'écran Bluetooth du téléphone, "
                     "à côté de la carte, puis réessayez. "
                     "Un iPhone ne reçoit pas ce fichier.")
-                _recovery_journal("test BT MAC : aucun candidat")
+                _recovery_journal("test Bluetooth : aucun candidat")
             else:
                 # Plusieurs candidats à égalité : pas de blocage.
                 # La carte les sollicite, le premier qui répond
@@ -1660,12 +1697,12 @@ def recovery_bt_test(requester_mac=""):
                 by_mac = {mac: (score, reasons)
                           for score, mac, reasons in scored}
                 _recovery_journal(
-                    "test BT MAC : candidat ..%s, score %d, %s"
+                    "test Bluetooth : candidat ..%s, score %d, %s"
                     % (race[0][-5:], top,
                        reason_labels(by_mac[race[0]][1])))
                 if tie:
                     _recovery_journal(
-                        "test BT MAC : %d candidats a egalite, "
+                        "test Bluetooth : %d candidats a egalite, "
                         "premier qui repond" % len(race))
                 text = (
                     "<!doctype html><html lang=\"fr\"><head>"
@@ -1715,7 +1752,8 @@ def recovery_bt_test(requester_mac=""):
                     race, text, TEST_FILE, "test",
                     lambda msg: _bt_test_state("running", msg),
                     refresh_candidates=refresh,
-                    on_start=_bt_test_deadline)
+                    on_start=_bt_test_deadline,
+                    visible=set(rssi))
                 if sent:
                     score, reasons = by_mac.get(mac, (0, []))
                     ok, message = True, (
@@ -1723,7 +1761,7 @@ def recovery_bt_test(requester_mac=""):
                         "Test de transfert seulement, aucun mot "
                         "de passe dedans." % TEST_FILE)
                     _recovery_journal(
-                        "test BT MAC : ok, appareil ..%s, "
+                        "test Bluetooth : ok, appareil ..%s, "
                         "score %d, %s"
                         % (mac[-5:], score,
                            reason_labels(reasons)))
@@ -1942,7 +1980,7 @@ def _recovery_send_state(state, message):
 
 def recovery_send_temp():
     """Vrai envoi : la carte génère le temporaire et pousse le
-    fichier vers l'appareil confirmé par Test BT MAC dans la
+    fichier vers l'appareil confirmé par Test Bluetooth dans la
     fenêtre ouverte par le test. Aucun appui sur la carte.
     Activation seulement après transfert confirmé complet ;
     échec ou refus = temporaire jeté, non activé."""
@@ -1952,7 +1990,7 @@ def recovery_send_temp():
     if (test.get("state") != "ok" or not mac
             or test.get("window_until") != window_until):
         return False, ("Appareil non confirmé ou test trop "
-                       "ancien : faites Test BT MAC et vérifiez "
+                       "ancien : faites Test Bluetooth et vérifiez "
                        "l'arrivée sur votre téléphone.")
     # Historique admin assez riche : le score doit aussi passer.
     # Sinon le test reçu sur l'appareil porte la décision.
@@ -1968,7 +2006,7 @@ def recovery_send_temp():
         return False, ("Envoi refusé. Rapprochez votre "
                        "téléphone de la carte, associez "
                        "la carte si proposé, puis refaites "
-                       "Test BT MAC.")
+                       "Test Bluetooth.")
     current = load(RECOVERY_SEND, {})
     if current.get("state") == "running" and \
             time.time() - current.get("at", 0) < 420:
@@ -1978,7 +2016,7 @@ def recovery_send_temp():
     max_sends = dvconfig.get_int("DV_RECOVERY_SEND_MAX", 2)
     if count >= max_sends:
         return False, ("%d envois déjà faits. Réessayez dans "
-                       "quelques minutes, Test BT MAC d'abord."
+                       "quelques minutes, Test Bluetooth d'abord."
                        % max_sends)
     _recovery_cancel["send"].clear()
     save(RECOVERY_SEND,
@@ -2003,7 +2041,8 @@ def recovery_send_temp():
                     TEMP_FILE, "send",
                     lambda msg: _recovery_send_state(
                         "running", msg),
-                    on_start=_recovery_send_deadline)
+                    on_start=_recovery_send_deadline,
+                    visible=set())
                 if sent:
                     activate_temp_password(temp_crypt)
                     # Fenêtre refermée : plus d'envoi possible,
@@ -2089,6 +2128,8 @@ def recovery_status():
         and test.get("state") != "running"
         and send.get("state") != "running")
     return {
+        "running": bool(test.get("state") == "running"
+                        or send.get("state") == "running"),
         "send_enabled": send_enabled,
         "now": int(time.time()),
         "window_until": window_until,
@@ -2123,7 +2164,7 @@ def recovery_consume():
 
 
 def _recovery_watcher():
-    """Surveille la fenêtre ouverte par le bouton Test BT MAC.
+    """Surveille la fenêtre ouverte par le bouton Test Bluetooth.
     L'association Bluetooth est acceptée en permanence par le
     service bt-agent ; la fenêtre borne tests et envois. La
     carte pousse les fichiers, elle n'en reçoit plus aucun."""
@@ -3371,6 +3412,7 @@ def recovery_block_html(status=None):
     dupliquer ce bloc dans une surface, le modifier ici."""
     status = status or recovery_status()
     disabled = "" if status.get("send_enabled") else " disabled"
+    test_disabled = " disabled" if status.get("running") else ""
     return (
         "<style>#dvrecovery button{display:block;width:100%;"
         "min-height:2.75rem;padding:1rem;border:0;border-radius:.9rem;"
@@ -3392,20 +3434,27 @@ def recovery_block_html(status=None):
         "<form method=\"post\" action=\"/recovery/bt-test\" "
         "onsubmit=\"var b=this.querySelector('button');"
         "if(b.disabled)return false;b.disabled=true;"
+        "var o=document.getElementById("
+        "b.id==='bttestbtn'?'btsendbtn':'bttestbtn');"
+        "if(o)o.disabled=true;"
         "b.textContent='En cours…';return true;\">"
         "<input type=\"hidden\" name=\"_anchor\" value=\"motdepasse\">"
         "<input type=\"hidden\" name=\"_tab\" value=\"systeme\">"
-        "<button>Test BT MAC</button></form>"
+        "<button id=\"bttestbtn\"" + test_disabled +
+        ">Test Bluetooth</button></form>"
         "<p class=\"msg\" id=\"bttest\">" +
         html.escape(status["bt_test"]["message"]) + "</p>"
         "<form method=\"post\" action=\"/recovery/send-temp\" "
         "onsubmit=\"var b=this.querySelector('button');"
         "if(b.disabled)return false;b.disabled=true;"
+        "var o=document.getElementById("
+        "b.id==='bttestbtn'?'btsendbtn':'bttestbtn');"
+        "if(o)o.disabled=true;"
         "b.textContent='En cours…';return true;\">"
         "<input type=\"hidden\" name=\"_anchor\" value=\"motdepasse\">"
         "<input type=\"hidden\" name=\"_tab\" value=\"systeme\">"
         "<button id=\"btsendbtn\"" + disabled +
-        " title=\"Actif seulement après un Test BT MAC réussi, "
+        " title=\"Actif seulement après un Test Bluetooth réussi, "
         "fichier reçu sur le téléphone\">Envoyer le mot de passe "
         "temporaire à cet appareil</button></form>"
         "<p class=\"msg\" id=\"btsend\">" +
@@ -3435,7 +3484,7 @@ def recovery_block_html(status=None):
         ".padStart(2,'0')+' restantes':'Expiré';"
         "document.getElementById('btphase').textContent=left>0?"
         "'Acceptez l\\'association puis le fichier sur le téléphone':"
-        "'Rien activé, réessayez Test BT MAC';box.hidden=false;}"
+        "'Rien activé, réessayez Test Bluetooth';box.hidden=false;}"
         "function sync(d){var a=(d.send&&d.send.state==='running')?"
         "d.send:d.bt_test;"
         "if(a&&a.state==='ok')deadline=0;"
@@ -3450,13 +3499,15 @@ def recovery_block_html(status=None):
         "if(d.send)document.getElementById('btsend').textContent="
         "d.send.message||'';"
         "var sb=document.getElementById('btsendbtn');"
-        "if(sb)sb.disabled=!d.send_enabled;"
+        "if(sb)sb.disabled=!d.send_enabled||!!d.running;"
+        "var tb=document.getElementById('bttestbtn');"
+        "if(tb)tb.disabled=!!d.running;"
         "var st=document.getElementById('state');"
         "if(st)st.textContent=d.active?"
         "'Mot de passe temporaire actif : connectez-vous avec celui "
         "du fichier.':d.confirmed?"
         "'Appareil confirmé : envoyez le temporaire à cet appareil.':"
-        "'Prêt : écran Bluetooth ouvert, Test BT MAC.';"
+        "'Prêt : écran Bluetooth ouvert, Test Bluetooth.';"
         "sync(d);}).catch(function(){});}"
         "poll();setInterval(poll,3000);setInterval(tick,250);"
         "})();</script>")
@@ -3698,7 +3749,7 @@ class Handler(BaseHTTPRequestHandler):
                      "passe temporaire à cet appareil.")
         else:
             state = ("Prêt : écran Bluetooth du téléphone ouvert, "
-                     "puis Test BT MAC.")
+                     "puis Test Bluetooth.")
         query = urllib.parse.parse_qs(
             urllib.parse.urlparse(self.path).query)
         flash = query.get("flash", [""])[0]

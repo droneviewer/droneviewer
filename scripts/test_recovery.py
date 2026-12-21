@@ -13,7 +13,7 @@ import admin  # noqa: E402
 # Aucun matériel dans les tests : purge simulée par défaut,
 # la vraie fonction est testée plus bas avec des doubles.
 _orig_purge = admin._bt_purge_paired
-admin._bt_purge_paired = lambda candidates: []
+admin._bt_purge_paired = lambda candidates, visible=None: []
 
 NOW = int(time.time())
 ADMIN_MAC = "AA:BB:CC:DD:EE:10"
@@ -56,7 +56,7 @@ for _ in range(200):
     assert set(temp.replace("-", "")) <= set(admin.TEMP_ALPHABET), temp
 assert admin._temp_normalize(" abcd-efgh ") == "ABCDEFGH"
 
-# Test BT MAC : le candidat Bluetooth proche de l'admin gagne,
+# Test Bluetooth : le candidat Bluetooth proche de l'admin gagne,
 # un inconnu visible ne le dépasse pas.
 best, scored, tie = admin.select_bt_test_candidate(
     {BT_MAC: {"bt_discovered"}, STRANGER: {"bt_discovered"}},
@@ -264,7 +264,7 @@ with tempfile.TemporaryDirectory() as tmp:
         admin.load(admin.RECOVERY_OPEN, {}), NOW)
 print("Recuperation refonte carte vers telephone OK.")
 
-# Sans appui PWR : le bouton Test BT MAC ouvre lui-même la
+# Sans appui PWR : le bouton Test Bluetooth ouvre lui-même la
 # fenêtre Bluetooth. Fenêtre déjà ouverte ni prolongée ni
 # remise à zéro (limites d'essais préservées), fenêtre expirée
 # rouverte. Aucun matériel : envoi et balayage simulés.
@@ -558,6 +558,19 @@ assert sorted(purged) == sorted([BT_MAC, STRANGER]), purged
 assert PHONE not in removed and PHONE in paired_now, removed
 assert syncs["n"] == 2, syncs
 print("Recuperation purge associations OK.")
+
+# Candidat appairé mais non visible au balayage : conservé,
+# sinon introuvable ensuite (cas réel 2026-12-21 23 h 21).
+paired_now = {BT_MAC, STRANGER, PHONE}
+removed = []
+admin.subprocess.run = fake_remove
+try:
+    purged = _orig_purge([BT_MAC], visible=set())
+finally:
+    admin.subprocess.run = _orig_run
+assert purged == [STRANGER], purged
+assert BT_MAC in paired_now and PHONE in paired_now, removed
+print("Recuperation purge candidat non visible conserve OK.")
 
 # Indicateur de transfert : tant que le fichier n'est pas
 # transféré (réponse de succès du téléphone), temporaire non

@@ -29,10 +29,10 @@ apparente est assumée et nécessaire. Elle est bornée :
   utilisable sans mot de passe dans tous les cas ;
 - la récupération du mot de passe admin est accessible depuis
   la partie publique du portail, sans compte, sans appui sur la
-  carte : le bouton « Test BT MAC » ouvre la fenêtre Bluetooth
+  carte : le bouton « Test Bluetooth » ouvre la fenêtre Bluetooth
   de 5 minutes. Rien à
   préparer à l'avance, association préalable non requise :
-  d'abord « Test BT MAC », la carte purge ses anciennes
+  d'abord « Test Bluetooth », la carte purge ses anciennes
   associations Bluetooth non connectées, candidat compris,
   qui peuvent bloquer l'envoi sans demande visible, puis
   demande elle-même l'association, l'opérateur accepte sur
@@ -90,7 +90,7 @@ apparente est assumée et nécessaire. Elle est bornée :
   la carte ne lit ni n'écrit quoi que ce soit, les fichiers de
   récupération sont poussés par la carte après confirmation
   par le test, jamais reçus. Le vrai envoi reste vérifié par
-  Test BT MAC avant, appareil confirmé et acceptation du
+  Test Bluetooth avant, appareil confirmé et acceptation du
   fichier sur ce téléphone.
   iOS ne reçoit pas de fichier Bluetooth : secours SSH
   par clé ou téléphone Android.

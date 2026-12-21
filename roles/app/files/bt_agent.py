@@ -10,7 +10,7 @@ legacy PIN request, and keeps the adapter pairable.
 
 Pairing alone gives no access: the board exposes no Bluetooth
 service that reads or writes anything (recovery files are
-pushed by the board after the Test BT MAC confirmation, never
+pushed by the board after the Test Bluetooth confirmation, never
 received). Journal lines never carry a full MAC address.
 """
 import os
