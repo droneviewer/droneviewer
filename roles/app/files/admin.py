@@ -1194,10 +1194,17 @@ border-radius:.8rem;background:#0b0f14}}
 margin:-.45rem;border-radius:50%;background:#1f8fff;
 border:2px solid #fff;z-index:2}}
 p,li{{color:#c9d6e2}}b{{color:#fff}}
-input,select,button{{font:inherit;font-size:1rem}}
-input[type="text"],input[type="password"],input:not([type]),select{{
-background:#0b0f14;color:#eef4f9;border:1px solid #2c4258;
-border-radius:.6rem;padding:.55rem .7rem;margin:.2rem .15rem}}
+input,select,textarea,button{{font:inherit;font-size:1rem}}
+input,select,textarea{{box-sizing:border-box;max-width:100%}}
+input[type="text"],input[type="password"],input[type="email"],
+input[type="number"],input[type="datetime-local"],input:not([type]),
+select,textarea{{background:#0b0f14;color:#eef4f9;
+border:1px solid #2c4258;border-radius:.6rem;padding:.55rem .7rem;
+margin:.2rem .15rem;min-height:2.75rem}}
+input.wide,textarea.wide{{display:block;width:100%;margin-left:0;
+margin-right:0}}
+textarea{{resize:vertical;line-height:1.4}}
+select{{width:100%;margin-left:0;margin-right:0}}
 input[type="number"]{{width:6rem}}
 button{{background:#1f8fff;color:#fff;border:0;border-radius:999px;
 padding:.6rem 1.2rem;font-weight:700;cursor:pointer;margin:.2rem .15rem}}
@@ -1275,11 +1282,11 @@ invitez en conséquence.</p>
 <label>Pseudo public<br><input type="text" name="pseudo" maxlength="32" required
 placeholder="votre pseudo de pilote"></label><br>
 <label>Votre email (obligatoire)<br>
-<input type="email" name="organizer_email" size="40" required
+<input class="wide" type="email" name="organizer_email" required
 placeholder="vous@exemple.fr"></label>
 <small>Pour votre .ics et les notifications. Jamais partagé.</small><br>
 <label>URL du serveur d'invitations<br>
-<input type="text" name="server" size="52" value="{social_server}"
+<input class="wide" type="text" name="server" value="{social_server}"
 placeholder="https://… (serveur droneviewer-server)"></label>
 <button type="submit" formaction="/social/server" formnovalidate>
 Enregistrer le serveur</button><br>
@@ -1288,10 +1295,10 @@ Position exacte</label>
 <label><input type="radio" name="precision" value="approx">
 Position approchée (~500 m)</label><br>
 <label>Lieu nommé<br>
-<input type="text" name="place_name" maxlength="80" size="40"
+<input class="wide" type="text" name="place_name" maxlength="80"
 placeholder="ex. plaine de jeux de Marolles"></label><br>
 <label>Message ([pseudo], [lieu], [heure], [lien carte] remplacés)<br>
-<textarea name="message" rows="4" cols="52">Objet : session drone à [lieu]
+<textarea class="wide" name="message" rows="4">Objet : session drone à [lieu]
 Vous êtes invité à voler avec [pseudo] à [lieu] à [heure].
 [lieu] : [lien carte]</textarea></label><br>
 <label>Quand ? <input type="datetime-local" name="starts_at">
@@ -1453,7 +1460,7 @@ pollNow();setInterval(pollNow,3000);
 </script>
 <p><a href="/media">🎞️ Galerie vidéos enregistrées</a> · <a href="/analytics">📊 Analytics / dashboard troubleshoot</a></p>
 <p>État : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo : <b>{engine}</b>
-— flux actif : {stream} — clients AP : {clients}</p>
+— flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
 <script>window.addEventListener("pageshow",function(e){{
 if(e.persisted)location.reload();}});</script>
@@ -1500,7 +1507,7 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…)</summary>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
 <form method="post" action="/relay">
-<input name="url" type="password" size="52" autocomplete="off"
+<input class="wide" name="url" type="password" autocomplete="off"
 placeholder="{relay_placeholder}">
 <br><label title="Ne sert que si une destination de relais est enregistrée ci-dessus"><input type="checkbox" name="silent_audio" value="1"{relay_silent_checked}>
 Piste audio silencieuse (YouTube)</label><br>
@@ -1527,7 +1534,7 @@ onclick="event.preventDefault();event.stopPropagation();showTab('news')">News</b
 rel="noopener">{update_repo_url}</a></p>
 <form method="post" action="/update">
 <label>URL du dépôt source<br>
-<input type="text" name="source" size="52" value="{update_source}"
+<input class="wide" type="text" name="source" value="{update_source}"
 placeholder="{update_repo_url}"></label>
 <button name="action" value="save-source">Enregistrer l'URL source</button>
 </form>
@@ -1575,7 +1582,7 @@ pollUpd();setInterval(pollUpd,3000);
 </form>
 <p>Vidéo de la galerie en boucle. Un vrai flux DJI l'arrête.</p>
 </details>
-<details class="card" style="order:{ord_systeme}"><summary id="motdepasse">Accès à l'administration</summary>
+<details class="card" style="order:{ord_acces}"><summary id="motdepasse">Accès à l'administration</summary>
 <form method="post" action="/admin-port">
 <label><input type="checkbox" name="expose" value="1"{admin_port_checked}>
 Exposer aussi l'admin sur le port {admin_port}</label>
@@ -2471,8 +2478,12 @@ class Handler(BaseHTTPRequestHandler):
             engine=html.escape(str(cfg.get("video_engine", "go2rtc"))),
             sel_go2rtc=(" selected" if cfg.get("video_engine", "go2rtc") != "mediamtx" else ""),
             sel_mediamtx=(" selected" if cfg.get("video_engine") == "mediamtx" else ""),
-            stream=state.get("stream_active", "?"),
-            clients=state.get("ap_clients", "?"), rows=rows,
+            stream=("oui" if state.get("stream_active") is True else
+                    "non" if state.get("stream_active") is False else
+                    "inconnu"),
+            clients_note=(" — clients AP : %s" % html.escape(
+                str(state.get("ap_clients", "?")))
+                if state.get("mode") == "ap" else ""), rows=rows,
             ig_none="" if ig_ssid else " checked",
             relay_state=html.escape(str(relay_state)),
             relay_host=relay_host,
@@ -2502,13 +2513,13 @@ class Handler(BaseHTTPRequestHandler):
             # Systeme toujours en bas. Social est un onglet.
             **({"ord_relais": 1, "ord_rec": 2, "ord_mode": 3,
                 "ord_ssid": 4, "ord_services": 5, "ord_moteur": 6,
-                "ord_demo": 7, "ord_maj": 8,
-                "ord_systeme": 9, "cert_info": cert_info_html()}
+                "ord_demo": 7, "ord_maj": 8, "ord_acces": 9,
+                "ord_systeme": 10, "cert_info": cert_info_html()}
                if state.get("mode") == "ap" else
                {"ord_rec": 1, "ord_demo": 2, "ord_relais": 3,
                 "ord_services": 4, "ord_mode": 5, "ord_ssid": 6,
-                "ord_moteur": 7, "ord_maj": 8,
-                "ord_systeme": 9, "cert_info": cert_info_html()}),
+                "ord_moteur": 7, "ord_maj": 8, "ord_acces": 9,
+                "ord_systeme": 10, "cert_info": cert_info_html()}),
             social_state=html.escape(social_state_text()),
             drone_spot_url=html.escape(CONF["DV_DRONE_SPOT_URL"], quote=True),
             osm_tile_base=CONF["DV_OSM_TILE_BASE"],
