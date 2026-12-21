@@ -99,11 +99,11 @@ _demo_cache = {"ts": 0.0, "active": False}
 
 
 def demo_active():
-    """True while the admin demo loop is the producer on dji.
+    """True while the admin demo loop is the producer on the DrVr stream.
 
     The demo must never be recorded: left looping it would fill the
     gallery with 2-minute segments and FIFO-evict real recordings.
-    Cached 5 s; a real DJI stream makes the demo yield within ~5 s,
+    Cached 5 s; a real stream makes the demo yield within ~5 s,
     so recording only starts a few seconds late in that case.
     """
     now = time.time()
@@ -126,7 +126,7 @@ def producer_active():
         conn.request("GET", "/api/streams")
         data = json.loads(conn.getresponse().read() or b"{}")
         conn.close()
-        return bool((data.get("dji") or {}).get("producers")) \
+        return bool((data.get(CONF["DV_STREAM_NAME"]) or {}).get("producers")) \
             and not demo_active()
     except Exception:
         return False
@@ -140,7 +140,7 @@ def record_segment(cfg):
     conn = http.client.HTTPConnection(*GO2RTC, timeout=seg + 30)
     written = 0
     try:
-        conn.request("GET", "/api/stream.mp4?src=dji&duration=%d" % seg)
+        conn.request("GET", "/api/stream.mp4?src=%s&duration=%d" % (CONF["DV_STREAM_NAME"], seg))
         resp = conn.getresponse()
         if resp.status != 200:
             log("go2rtc mp4 HTTP", resp.status)

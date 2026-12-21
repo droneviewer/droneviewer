@@ -110,7 +110,7 @@ def cfg():
     c = {"ap_ssid": "droneviewer", "ap_ip": "192.168.4.1", "ap_channel": 6,
          "country": "FR",
          "min_signal_dbm": -70, "video_engine": "go2rtc",
-         "stream_name": "dji"}
+         "stream_name": CONF["DV_STREAM_NAME"]}
     c.update(load_json(CONFIG, {}))
     return c
 

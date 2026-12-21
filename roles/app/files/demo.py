@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""droneviewer demo mode: loop a gallery MP4 into the dji stream,
+"""droneviewer demo mode: loop a gallery MP4 into the DrVr stream,
 locally on the board, regular pacing, no transcoding, no ffmpeg.
 
 Pure-stdlib MP4 demux (avc1 samples) -> FLV tags pushed over HTTP to
-go2rtc (/api/stream.flv?dst=dji). Yields to a real DJI stream: if a
-second producer appears on dji, the demo stops itself.
+go2rtc (/api/stream.flv?dst=DrVr). Yields to a real stream: if a
+second producer appears on DrVr, the demo stops itself.
 """
 import json
 import os
@@ -165,7 +165,7 @@ def real_producer_present():
         with urllib.request.urlopen(
                 CONF["DV_GO2RTC_API_STREAMS_URL"], timeout=3) as r:
             d = json.load(r)
-        prods = (d.get("dji") or {}).get("producers") or []
+        prods = (d.get(CONF["DV_STREAM_NAME"]) or {}).get("producers") or []
         return len(prods) > 1
     except Exception:
         return False
@@ -183,12 +183,12 @@ def main():
         log("no demo file configured")
         write_state("arrêtée (aucun fichier)", name)
         return
-    # Do not fight a real DJI stream already present.
+    # Do not fight a real stream already present.
     try:
         with urllib.request.urlopen(
                 CONF["DV_GO2RTC_API_STREAMS_URL"], timeout=3) as r:
             d = json.load(r)
-        if (d.get("dji") or {}).get("producers"):
+        if (d.get(CONF["DV_STREAM_NAME"]) or {}).get("producers"):
             log("real stream present, demo not started")
             write_state("arrêtée (flux réel présent)", name)
             return
@@ -202,15 +202,16 @@ def main():
     def watchdog():
         while not stop.wait(5):
             if real_producer_present():
-                log("real DJI producer appeared, demo yields")
-                write_state("arrêtée (flux réel DJI)", name)
+                log("real producer appeared, demo yields")
+                write_state("arrêtée (flux réel)", name)
                 os._exit(0)
     threading.Thread(target=watchdog, daemon=True).start()
 
     sock = socket.create_connection(("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984)), timeout=5)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    sock.sendall(b"POST /api/stream.flv?dst=dji HTTP/1.1\r\n"
-                 b"Host: 127.0.0.1\r\nContent-Type: video/x-flv\r\n"
+    sock.sendall(("POST /api/stream.flv?dst=" + CONF["DV_STREAM_NAME"]
+                  + " HTTP/1.1\r\n").encode()
+                 + b"Host: 127.0.0.1\r\nContent-Type: video/x-flv\r\n"
                  b"Transfer-Encoding: chunked\r\n\r\n")
 
     # Byte pacing: x264 keyframes reach ~300 KB (0.8 s of bitrate).

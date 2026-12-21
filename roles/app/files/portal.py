@@ -174,7 +174,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         conn = http.client.HTTPConnection("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984), timeout=10)
         try:
-            conn.request("POST", "/api/webrtc?src=dji", body=body,
+            conn.request("POST", "/api/webrtc?src=" + CONF["DV_STREAM_NAME"],
+                         body=body,
                          headers={"Content-Type": "application/sdp"})
             resp = conn.getresponse()
             data = resp.read()

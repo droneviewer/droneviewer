@@ -20,7 +20,7 @@
 | Portail vidéo | `http://192.168.4.1/` en AP, sinon IP de la carte ou `droneviewer.local` |
 | Administration | `/admin` sur la même adresse (ou port 8080, voir ci-dessous) |
 | Galerie publique | `/media` |
-| Push DJI Fly (RTMP) | `rtmp://192.168.4.1:1935/dji`, 720P recommandé |
+| Flux DrVr (RTMP) | `rtmp://192.168.4.1:1935/DrVr` en AP, `rtmp://droneviewer.local:1935/DrVr` en client, à saisir en RTMP personnalisé dans l'application de vol, 720P recommandé |
 | SSH | `ssh droneviewer@192.168.4.1` en AP |
 
 ## Les deux moments
@@ -53,7 +53,12 @@ enregistrement, démo, mode Wi-Fi, Wi-Fi connus / Internet Gateway,
 DLNA hors vol. Tout le très système vit dans l'onglet Système, à
 droite : mise à jour et retour en arrière, moteur vidéo, services
 techniques, analytics, accès à l'administration (port 8080, mot de
-passe, récupération), redémarrage / arrêt. Une pastille sur le bouton
+passe, récupération), redémarrage / arrêt. La rubrique Moteur vidéo
+y donne l'adresse du flux **DrVr** — droneviewer, côté masque VR —
+à saisir en RTMP personnalisé dans l'application de vol :
+`rtmp://192.168.4.1:1935/DrVr` en point d'accès,
+`rtmp://droneviewer.local:1935/DrVr` en client. C'est la seule
+adresse à utiliser, l'ancien chemin n'est plus accepté. Une pastille sur le bouton
 Système signale des commits en attente, sans polluer l'onglet Vol ;
 le compteur détaillé reste dans le titre de la rubrique Mise à jour.
 

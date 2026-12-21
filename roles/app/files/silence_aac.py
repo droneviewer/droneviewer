@@ -4,7 +4,7 @@
 Emits one pre-encoded silent AAC-LC frame (48 kHz stereo, ADTS) every
 1024 samples to stdout, paced in real time. go2rtc reads it as an
 exec pipe source (ADTS format) and mixes it with the H.264 copy in
-the separate dji_relay stream, so local viewers never get audio.
+the separate DrVr_relay stream, so local viewers never get audio.
 No ffmpeg, no transcoding: a few bytes every 21 ms.
 """
 import sys

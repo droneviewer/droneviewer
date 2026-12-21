@@ -148,9 +148,9 @@ def now_playing():
             streams = json.load(r)
     except Exception:
         streams = {}
-    dji = streams.get("dji") or {}
-    producers = dji.get("producers") or []
-    consumers = dji.get("consumers") or []
+    stream = streams.get(CONF["DV_STREAM_NAME"]) or {}
+    producers = stream.get("producers") or []
+    consumers = stream.get("consumers") or []
     out["viewers"] = sum(1 for c in consumers
                          if "webrtc" in str(c.get("format_name", "")))
     if producers:
@@ -1736,7 +1736,7 @@ def recovery_temp_file_text(temp, minutes, mode=None, ip=None):
         host = CONF["DV_AP_IP"]
         urls = ("Portail : %s\n"
                 "Admin : http://%s/admin\n"
-                "Flux DJI Fly : %s\n"
+                "Flux DrVr : %s\n"
                 % (CONF["DV_PORTAL_AP_URL"], host,
                    CONF["DV_RTMP_AP_URL"]))
     else:
@@ -1750,7 +1750,7 @@ def recovery_temp_file_text(temp, minutes, mode=None, ip=None):
             urls += ("Adresse IP de la carte : %s\n"
                      "Admin par IP : http://%s/admin\n"
                      % (ip, ip))
-        urls += "Flux DJI Fly : %s\n" % CONF["DV_RTMP_LOCAL_URL"]
+        urls += "Flux DrVr : %s\n" % CONF["DV_RTMP_LOCAL_URL"]
     return ("droneviewer - mot de passe temporaire admin\n"
             "Genere par la carte, a usage unique, valable %d "
             "minutes\napres reception confirmee.\n\n"
@@ -2790,7 +2790,7 @@ destination conservée.</p></details>
 <button name="action" value="start">Lancer</button>
 <button name="action" value="stop">Arrêter</button>
 </form>
-<p>Vidéo de la galerie en boucle. Un vrai flux DJI l'arrête.</p>
+<p>Vidéo de la galerie en boucle. Un flux réel l'arrête.</p>
 </details>
 </div>
 <div id="tab-systeme" class="tabpanel" hidden>
@@ -2853,8 +2853,10 @@ pollUpd();setInterval(pollUpd,3000);
 <select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
 <option value="mediamtx"{sel_mediamtx}>MediaMTX (test comparatif)</option></select>
 <button title="Redémarre le serveur vidéo : à éviter pendant un flux, les spectateurs perdront l'image quelques secondes">Basculer (redémarre le serveur vidéo)</button></form>
-<p>Flux DJI Fly (RTMP personnalisé) : <code>{rtmp_ap_url}</code>
-(en mode AP) ou <code>{rtmp_local_url}</code>.</p></details>
+<p>Flux <b>DrVr</b> — droneviewer, côté masque VR. Adresse RTMP
+personnalisée à saisir dans l'application de vol :
+<code>{rtmp_ap_url}</code> (en mode AP) ou
+<code>{rtmp_local_url}</code> (en mode client).</p></details>
 <details class="card" style="order:3"><summary id="services">Services techniques</summary>
 <p>Bluetooth arrêté pendant un flux ; démarrage forcé ici si
 besoin. Le DLNA (galerie sur TV) est dans l'onglet Vol.</p>

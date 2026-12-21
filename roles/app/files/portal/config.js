@@ -1,4 +1,4 @@
-// droneviewer - configuration du portail (overlay image, flux "dji")
+// droneviewer - configuration du portail (overlay image, flux "DrVr")
 // Aucune ressource externe : le portail doit fonctionner sur l'AP sans Internet.
 window.DV_CONFIG = {
   // URLs WHEP essayees dans l'ordre jusqu'a la premiere qui repond.

@@ -37,7 +37,7 @@
   var host = location.hostname;
   function setSrc(engine, cfg){
     cfg = cfg || {};
-    var stream = cfg.DV_STREAM_NAME || "dji";
+    var stream = cfg.DV_STREAM_NAME || "DrVr";
     host = host || cfg.DV_AP_IP || "";
     document.getElementById("rtmp").textContent =
       "rtmp://" + host + ":" + (cfg.DV_RTMP_PORT || "") + "/" + stream;

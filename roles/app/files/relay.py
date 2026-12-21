@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """droneviewer RTMP relay (passe-plat vers YouTube/Facebook/...).
 
-2026-12-17: DJI Fly streams to droneviewer for local viewers;
+2026-12-17: The flight app streams DrVr to droneviewer for local viewers;
 if a destination URL is configured in the admin, the board also
 relays the same stream, without transcoding, through the internet
 uplink (IG hotspot in AP mode, or the box in client mode). Empty
@@ -12,8 +12,8 @@ secret. Config is 600 root, the URL is never logged, never shown in
 the admin, only its host and the relay state are.
 
 Publishing uses go2rtc's native publish API (POST /api/streams?
-src=dji, dst=<destination>), H.264 copy, no ffmpeg, no transcoding.
-This supervisor only decides when: destination configured AND a DJI
+src=DrVr, dst=<destination>), H.264 copy, no ffmpeg, no transcoding.
+This supervisor only decides when: destination configured AND a DrVr
 producer is present AND internet is reachable. Local viewers and
 the SD recorder are never in this path; if the uplink dies, the
 relay stops and the local live continues untouched.
@@ -85,7 +85,8 @@ def go2rtc(method, path):
         conn.close()
 
 
-def stream_info(name="dji"):
+def stream_info(name=None):
+    name = name or CONF["DV_STREAM_NAME"]
     try:
         status, body = go2rtc("GET", "/api/streams")
         if status != 200:
@@ -99,10 +100,10 @@ _demo_cache = {"ts": 0.0, "active": False}
 
 
 def demo_active():
-    """True while the admin demo loop is the producer on dji.
+    """True while the admin demo loop is the producer on the DrVr stream.
 
     The demo must never be relayed to YouTube/Facebook. Cached 5 s;
-    a real DJI stream makes the demo yield within ~5 s.
+    a real stream makes the demo yield within ~5 s.
     """
     now = time.time()
     if now - _demo_cache["ts"] < 5:
@@ -152,8 +153,9 @@ def internet_ok():
 
 
 def src_name(silent):
-    # dji_relay = H.264 copy + silent AAC (YouTube); dji = as-is.
-    return "dji_relay" if silent else "dji"
+    # DrVr_relay = H.264 copy + silent AAC (YouTube); DrVr = as-is.
+    name = CONF["DV_STREAM_NAME"]
+    return name + "_relay" if silent else name
 
 
 def publish_start(url, silent):

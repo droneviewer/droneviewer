@@ -209,14 +209,14 @@ assert "\n%s\n" % temp in text, text
 assert "desappairer l'appareil ensuite" in text
 assert "Mode en cours : AP" in text
 assert "http://192.168.4.1/admin" in text
-assert "rtmp://192.168.4.1:1935/dji" in text
+assert "rtmp://192.168.4.1:1935/DrVr" in text
 text = admin.recovery_temp_file_text(
     temp, 10, mode="client", ip="192.168.1.50")
 assert "Mode en cours : Client" in text
 assert "http://droneviewer.local/admin" in text
 assert "Adresse IP de la carte : 192.168.1.50" in text
 assert "http://192.168.1.50/admin" in text
-assert "rtmp://droneviewer.local:1935/dji" in text
+assert "rtmp://droneviewer.local:1935/DrVr" in text
 
 # Expiration et essais : fonction pure.
 assert admin.temp_attempt_allowed(

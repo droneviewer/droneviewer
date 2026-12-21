@@ -8,7 +8,7 @@ droneviewer_ap_ssid: droneviewer
 droneviewer_ap_ip: 192.168.4.1
 droneviewer_ap_channel: 6
 droneviewer_country: FR
-droneviewer_stream_name: dji
+droneviewer_stream_name: DrVr
 droneviewer_video_engine: go2rtc   # ou mediamtx
 # Fonctions materielles optionnelles selon board
 droneviewer_enable_button: false    # bouton GPIO/evdev (Banana Pi M2 Zero : true)
