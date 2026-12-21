@@ -206,7 +206,7 @@ Exemple générique, à adapter :
   réservation DHCP ni configuration du réseau d’accueil ? »
 - « Que se passe-t-il si le réseau connu disparaît, si le flux s’arrête, si
   la carte SD est pleine, si l’alimentation coupe ? »
-- « Quels services tournent pendant la diffusion, lesquels au calme, et
+- « Quels services tournent pendant la diffusion, lesquels hors vol, et
   pourquoi ? »
 - « Comment vérifier, par une mesure, que ce que tu affirmes marche sur la
   vraie carte ? »

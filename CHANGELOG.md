@@ -6,6 +6,18 @@ Une version n'est publiée (tag + release GitHub) qu'après test sur la
 carte de référence, plusieurs jours et itérations, dans les contextes
 d'usage réels — voir le processus de release dans le wiki.
 
+## [0.9.1] - 2026-12-21
+
+### Modifié
+- News : flux des derniers commits du dépôt GitHub à la place
+  d'Helicomicro, lien « droneviewer server » en tête.
+- Social : lieu de session plaçable à l'avance sur une vignette
+  OpenStreetMap déplaçable (cible H fixe), email organisateur
+  obligatoire, serveur par défaut et bouton « Enregistrer le
+  serveur ».
+- Page captive : image d'en-tête du projet ; DLNA « hors vol ».
+- Mise à jour : l'image d'en-tête du portail est installée aussi.
+
 ## [Non publié]
 
 ### Modifié

@@ -102,7 +102,6 @@ Par ordre d'importance dans le projet :
 - **OpenStreetMap**, **IGN Géoplateforme**, **Open-Meteo** et
   **NOAA Space Weather** — carte des restrictions, météo et
   indice K de l'onglet conditions de vol, données ouvertes.
-- **Helicomicro** — l'actualité drone de l'onglet News.
 - **Muse (muse.ai)** — assistant utilisé pendant le
   développement, cité à titre d'exemple : le projet se
   reproduit sans lui, par les méthodes documentées dans ce

@@ -93,7 +93,7 @@ Le prototype de référence sait notamment :
 - annoncer son mode et son adresse en Bluetooth en début de session, et
   signaler son mode par la LED : fixe en cliente, clignotante en point d’accès ;
 - enregistrer le flux sur la carte SD sans transcodage, avec quota dynamique
-  et rotation FIFO, puis servir une galerie web et DLNA au calme ;
+  et rotation FIFO, puis servir une galerie web et DLNA hors vol ;
 - relayer éventuellement le flux vers une plateforme RTMP externe, avec une
   piste audio silencieuse optionnelle pour les plateformes qui l’exigent ;
 - jouer une vidéo de la galerie en mode démo pour tester sans drone ;

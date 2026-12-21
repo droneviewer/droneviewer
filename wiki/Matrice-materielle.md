@@ -78,7 +78,7 @@ Légende : ✅ possible ou validé · ◐ partiel, dégradé ou à valider ·
 | Internet Gateway AP + client simultanés | ✅ validé, même canal, micro-coupure à l'attache | ◐ combinaison AP+STA selon firmware/pilote | ◐ double bande utile, AP+STA selon firmware/pilote |
 | Partage de connexion 5 GHz en Internet Gateway | ❌ radio 2,4 GHz seulement | ❌ si radio 2,4 GHz seul | ✅ si AP+STA validé |
 | Enregistrement SD sans transcodage | ✅ validé | ◐ débit et écriture SD à valider | ✅ attendu |
-| Galerie web + DLNA au calme | ✅ validé | ◐ service léger, transferts selon carte | ✅ |
+| Galerie web + DLNA hors vol | ✅ validé | ◐ service léger, transferts selon carte | ✅ |
 | Relais RTMP sortant + audio silencieux | ✅ validé localement | ◐ copie de flux, marge CPU à valider | ✅ |
 | Analytics + admin pendant le flux | ✅ validé | ◐ à alléger si CPU/RAM justes | ✅ |
 | Mode démo depuis la galerie | ✅ validé | ◐ pacing logiciel à valider | ✅ |

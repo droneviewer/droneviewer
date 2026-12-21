@@ -33,6 +33,7 @@ RELAY = "/etc/droneviewer/relay.json"
 VERSION_FILE = "/etc/droneviewer/version"
 UPDATE_CONFIG = "/etc/droneviewer/update.json"
 SOCIAL = "/etc/droneviewer/social.json"
+DEFAULT_SOCIAL_SERVER = "https://droneviewer.alwaysdata.net"
 WIKI_DIR = "/usr/local/share/droneviewer/wiki"
 UPDATE_STATE = "/run/droneviewer/update-state.json"
 UPDATER = "/usr/local/lib/droneviewer/updater.py"
@@ -283,8 +284,8 @@ _news_cache = {"ts": 0, "data": None}
 def _rss_items(url, limit=10):
     """Lit un flux RSS 2.0 ou Atom, retourne titre/lien/date.
 
-    Les deux formats sont acceptes : le flux public Helicomicro et
-    Google News sont du RSS 2.0 (<item>), mais un flux Google
+    Les deux formats sont acceptes : Google News est du RSS 2.0
+    (<item>), le flux Atom des commits GitHub et un flux Google
     Alerts est de l'Atom (<entry>, lien en attribut href). Sans
     ce second cas, l'onglet News afficherait zero article en
     silence pour le flux Google configure par l'operateur.
@@ -324,30 +325,24 @@ def _rss_items(url, limit=10):
     return items[:limit]
 
 
-def _helicomicro_items(limit=10):
-    """Derniers articles Helicomicro (WordPress).
-
-    Tentative XML-RPC d'abord (wp.getPosts) : elle exige en
-    pratique un compte et Cloudflare bloque souvent les IP de
-    datacenter. Repli sur le flux RSS public du site, meme
-    contenu, sans compte.
-    """
+def _github_commits(limit=10):
+    """Derniers commits du projet : flux Atom GitHub du depot
+    configure comme source de mise a jour (defaut droneviewer)."""
+    repo = "droneviewer/droneviewer"
     try:
-        import xmlrpc.client
-        proxy = xmlrpc.client.ServerProxy(
-            "https://www.helicomicro.com/xmlrpc.php")
-        posts = proxy.wp.getPosts(1, "", "", {"number": limit})
-        return [{"title": post.get("post_title", ""),
-                 "link": post.get("link", ""),
-                 "date": str(post.get("post_date", ""))}
-                for post in posts]
+        with open(UPDATE_CONFIG) as fh:
+            source = json.load(fh).get("source", "")
+        match = re.search(r"([\w.-]+/[\w.-]+?)(?:\.git)?$", source)
+        if match and ("://" not in source or "github.com" in source):
+            repo = match.group(1)
     except Exception:
-        return _rss_items("https://www.helicomicro.com/feed/",
-                          limit)
+        pass
+    return _rss_items(
+        "https://github.com/%s/commits/main.atom" % repo, limit)
 
 
 def news_payload():
-    """News de l'onglet : Helicomicro + flux RSS Google configure."""
+    """News de l'onglet : commits GitHub + flux RSS Google configure."""
     now = time.time()
     if _news_cache["data"] and now - _news_cache["ts"] < 1800:
         return _news_cache["data"]
@@ -358,10 +353,10 @@ def news_payload():
     except Exception:
         pass
     google_url = config.get("google_rss_url", "")
-    data = {"helicomicro": [], "google": [],
+    data = {"commits": [], "google": [],
             "google_url": google_url}
     try:
-        data["helicomicro"] = _helicomicro_items()
+        data["commits"] = _github_commits()
     except Exception:
         pass
     if google_url:
@@ -580,8 +575,11 @@ sans internet, sur le terrain.</p>
 </div>
 <div id="tab-news" class="tabpanel" hidden>
 <h2>News drone</h2>
-<h3>Helicomicro — derniers articles</h3>
-<div id="news-heli"><p>Chargement…</p></div>
+<p>🌐 <a href="{social_server}" target="_blank"
+rel="noopener">droneviewer server</a> — les sessions à venir,
+les invitations et les retours d'expérience.</p>
+<h3>Projet droneviewer — derniers commits GitHub</h3>
+<div id="news-commits"><p>Chargement…</p></div>
 <h3>Recherche Google (flux RSS)</h3>
 <div id="news-google"><p>Flux pas encore configuré : l'URL RSS
 sera fournie après la création de l'adresse email du projet.</p>
@@ -756,16 +754,17 @@ avant une grande session.</p>
 <form method="post" action="/social" id="socialform">
 <label>Pseudo public<br><input type="text" name="pseudo" maxlength="32" required
 placeholder="votre pseudo de pilote"></label><br>
-<label>Votre email (optionnel)<br>
-<input type="email" name="organizer_email" size="40"
+<label>Votre email (obligatoire)<br>
+<input type="email" name="organizer_email" size="40" required
 placeholder="vous@exemple.fr"></label>
-<small>Cet email ne sera jamais partagé ni publié. Il vous
-permettra de recevoir votre rendez-vous .ics, ainsi qu'une
-notification à chaque téléchargement de l'invitation par un
-spectateur, avec son email.</small><br>
+<small>Nécessaire à la gestion du rendez-vous : recevoir votre
+.ics, savoir si un spectateur vient, être prévenu s'il annule ou
+si la session change. Jamais partagé ni publié.</small><br>
 <label>URL du serveur d'invitations<br>
 <input type="text" name="server" size="52" value="{social_server}"
-placeholder="https://… (serveur droneviewer-server)"></label><br>
+placeholder="https://… (serveur droneviewer-server)"></label>
+<button type="submit" formaction="/social/server" formnovalidate>
+Enregistrer le serveur</button><br>
 <label><input type="radio" name="precision" value="exact" checked>
 Position exacte</label>
 <label><input type="radio" name="precision" value="approx">
@@ -784,8 +783,22 @@ mettre un rappel dans leur agenda)</small></label><br>
 <label>Durée (minutes) <input name="duration_min" type="number"
 min="15" max="480" value="120"></label><br>
 <input type="hidden" name="starts_epoch" id="socialstarts">
-<input type="hidden" name="lat" id="sociallat">
-<input type="hidden" name="lon" id="sociallon">
+<label>Lieu de la session — coordonnées GPS<br>
+<input type="text" id="sociallat" name="lat" size="14"
+placeholder="latitude" inputmode="decimal">
+<input type="text" id="sociallon" name="lon" size="14"
+placeholder="longitude" inputmode="decimal"></label>
+<button type="button" id="socialgps">📍 Ma position actuelle</button>
+<small>Préparez l'invitation à l'avance : déplacez la carte sous la
+cible H pour placer le lieu exact de la session, ou saisissez les
+coordonnées. Sans saisie, la position de ce téléphone sera lue au
+moment de publier.</small>
+<div id="socialmap" style="position:relative;width:100%;height:260px;
+overflow:hidden;border-radius:.8rem;border:1px solid #22344a;
+touch-action:none;cursor:grab;background:#1c2a38"></div>
+<div style="text-align:right"><button type="button" id="socialzoomin">＋</button>
+<button type="button" id="socialzoomout">－</button>
+<small>© contributeurs OpenStreetMap</small></div>
 <label><input type="checkbox" name="drone_spot" value="1">
 Contribuer à <a href="https://www.drone-spot.tech/" target="_blank"
 rel="noopener">drone-spot.tech</a> (ouvrir leur site sur la zone)</label><br>
@@ -801,11 +814,72 @@ en résultent.</p>
 </form>
 <form method="post" action="/social/stop" style="display:inline">
 <button>Terminer ma session</button></form>
-<p>La position GPS est lue sur ce téléphone au moment de publier,
-jamais en continu. La publication exige internet : Internet
+<p>La position n'est jamais lue en continu : soit vous la placez
+sur la carte, soit elle est lue sur ce téléphone au moment de publier. La publication exige internet : Internet
 Gateway en mode AP, box en mode client
 (<a href="#ssid">voir Wi-Fi connus</a>).</p>
 <script>
+
+(function(){{
+var map=document.getElementById("socialmap");if(!map)return;
+var latEl=document.getElementById("sociallat"),
+lonEl=document.getElementById("sociallon");
+var center={{lat:48.58,lon:2.25}},zoom=14,placed=false;
+function project(lat,lon){{var s=256*Math.pow(2,zoom);
+var x=(lon+180)/360*s;
+var r=lat*Math.PI/180;
+var y=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*s;
+return{{x:x,y:y}};}}
+function unproject(x,y){{var s=256*Math.pow(2,zoom);
+var lon=x/s*360-180;
+var n=Math.PI*(1-2*y/s);
+var lat=180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n)));
+return{{lat:lat,lon:lon}};}}
+function draw(){{
+var w=map.clientWidth,h=map.clientHeight,c=project(center.lat,center.lon);
+var html="";
+for(var tx=Math.floor((c.x-w/2)/256);tx<=Math.floor((c.x+w/2)/256);tx++)
+for(var ty=Math.floor((c.y-h/2)/256);ty<=Math.floor((c.y+h/2)/256);ty++){{
+var n=Math.pow(2,zoom),wx=((tx%n)+n)%n;
+if(ty<0||ty>=n)continue;
+html+='<img draggable="false" src="https://tile.openstreetmap.org/'
++zoom+"/"+wx+"/"+ty+'.png" style="position:absolute;left:'
++(tx*256-(c.x-w/2))+'px;top:'+(ty*256-(c.y-h/2))
++'px;width:256px;height:256px">';}}
+html+='<div style="position:absolute;left:50%;top:50%;'
++'transform:translate(-50%,-50%);width:44px;height:44px;'
++'border:3px solid #fff;border-radius:50%;background:rgba(31,143,255,.85);'
++'color:#fff;font-weight:900;font-size:26px;line-height:40px;'
++'text-align:center;pointer-events:none;'
++'box-shadow:0 2px 8px rgba(0,0,0,.5)">H</div>';
+map.innerHTML=html;
+if(placed){{latEl.value=center.lat.toFixed(6);lonEl.value=center.lon.toFixed(6);}}}}
+var drag=null;
+map.addEventListener("pointerdown",function(e){{
+drag={{x:e.clientX,y:e.clientY}};map.setPointerCapture(e.pointerId);}});
+map.addEventListener("pointermove",function(e){{
+if(!drag)return;var c=project(center.lat,center.lon);
+center=unproject(c.x-(e.clientX-drag.x),c.y-(e.clientY-drag.y));
+drag={{x:e.clientX,y:e.clientY}};placed=true;draw();}});
+map.addEventListener("pointerup",function(){{drag=null;}});
+document.getElementById("socialzoomin").onclick=function(){{
+if(zoom<18){{zoom++;draw();}}}};
+document.getElementById("socialzoomout").onclick=function(){{
+if(zoom>5){{zoom--;draw();}}}};
+function fromFields(){{var la=parseFloat(latEl.value),
+lo=parseFloat(lonEl.value);
+if(isFinite(la)&&isFinite(lo)){{center={{lat:la,lon:lo}};placed=true;draw();}}}}
+latEl.addEventListener("change",fromFields);
+lonEl.addEventListener("change",fromFields);
+document.getElementById("socialgps").onclick=function(){{
+if(!navigator.geolocation){{alert("GPS non disponible.");return;}}
+navigator.geolocation.getCurrentPosition(function(pos){{
+center={{lat:pos.coords.latitude,lon:pos.coords.longitude}};
+zoom=16;placed=true;draw();}},function(){{
+alert("Position GPS refusée ou indisponible.");}});}};
+// Position de depart : champs, sinon GPS si autorise, sinon defaut.
+if(latEl.value&&lonEl.value)fromFields();else draw();
+}})();
 document.getElementById("socialform").addEventListener("submit",function(e){{
 var when=document.querySelector("[name=starts_at]").value;
 document.getElementById("socialstarts").value=
@@ -894,14 +968,14 @@ function loadNews(){{
 if(newsLoaded)return;newsLoaded=true;
 fetch(location.pathname.replace(/\\/$/,"")+"/news.json")
 .then(function(r){{return r.json();}}).then(function(d){{
-document.getElementById("news-heli").innerHTML=
-newsItems(d.helicomicro);
+document.getElementById("news-commits").innerHTML=
+newsItems(d.commits);
 if(d.google_url){{
 document.getElementById("news-google-url").value=d.google_url;
 document.getElementById("news-google").innerHTML=
 newsItems(d.google);}}
 }}).catch(function(){{newsLoaded=false;
-document.getElementById("news-heli").innerHTML=
+document.getElementById("news-commits").innerHTML=
 "<p>News indisponibles : pas d'internet, ou flux injoignable.</p>";}});
 }}
 function saveNewsUrl(){{
@@ -1338,7 +1412,7 @@ class Handler(BaseHTTPRequestHandler):
             ig_state = "aucune"
         svc_rows = ""
         for key, label, unit in (
-                ("dlna", "DLNA (galerie médias, calme)",
+                ("dlna", "DLNA (galerie médias, hors vol)",
                  "droneviewer-dlna.service"),
                 ("bluetooth", "Bluetooth (annonce IP)",
                  "bluetooth.service"),
@@ -1451,7 +1525,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ord_systeme": 10, "cert_info": cert_info_html()}),
             social_state=html.escape(social_state_text()),
             social_server=html.escape(
-                load(SOCIAL, {}).get("server", ""), quote=True)))
+                load(SOCIAL, {}).get("server") or DEFAULT_SOCIAL_SERVER, quote=True)))
 
     def do_POST(self):
         if not self._auth():
@@ -1541,13 +1615,16 @@ class Handler(BaseHTTPRequestHandler):
             # Publication sociale : la position vient du navigateur
             # de l'operateur (GPS du telephone), l'admin relaie au
             # serveur d'invitations choisi et garde le jeton secret.
-            server = get("server").strip().rstrip("/")
+            server = (get("server").strip().rstrip("/")
+                      or DEFAULT_SOCIAL_SERVER)
             try:
                 starts_at = None
                 if get("starts_at"):
                     # datetime-local du telephone, converti en epoch
                     # par le navigateur via le champ cache ci-dessous.
                     starts_at = int(float(get("starts_epoch") or 0)) or None
+                if "@" not in get("organizer_email"):
+                    raise ValueError("email organisateur requis")
                 payload = json.dumps({
                     "pseudo": get("pseudo").strip(),
                     "lat": float(get("lat")), "lon": float(get("lon")),
@@ -1558,7 +1635,7 @@ class Handler(BaseHTTPRequestHandler):
                         get("duration_min") or 120))),
                     "starts_at": starts_at,
                     "organizer_email":
-                        get("organizer_email").strip() or None,
+                        get("organizer_email").strip(),
                     "place_name": get("place_name").strip() or None,
                     "message": get("message").strip() or None,
                 }).encode()
@@ -1576,6 +1653,11 @@ class Handler(BaseHTTPRequestHandler):
                 }, 0o600)
             except Exception:
                 pass  # l'etat affiche dira qu'aucune session n'est publiee
+        elif path == "/social/server":
+            cfg = load(SOCIAL, {})
+            cfg["server"] = (get("server").strip().rstrip("/")
+                             or DEFAULT_SOCIAL_SERVER)
+            save(SOCIAL, cfg, 0o600)
         elif path == "/social/stop":
             cfg = load(SOCIAL, {})
             if cfg.get("server") and cfg.get("id"):
