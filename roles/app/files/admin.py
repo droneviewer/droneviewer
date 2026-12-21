@@ -1029,6 +1029,28 @@ def operator_share_signals():
             "bt_mac": bt_gateway if bt_active else ""}
 
 
+# Reference interne du score, journal seulement, jamais a
+# l'ecran terrain : telephone operateur etabli sur cette
+# carte, visible, encore appaire, nom coherent, partage de
+# connexion annonce, signal fort, sans partage actif ni MAC
+# admin. Somme des poids : association passee 70, encore
+# appaire 10, vue souvent 20, vue recente 10, appaire 4,
+# visible 8, connu 2, partage annonce 25, nom coherent 30,
+# signal fort 6, total 185. Cas reel 2026-12-21 23 h 58 :
+# Pixel 179, soit 97 % de cette reference, loin devant les
+# inconnus. Un partage actif ou une MAC admin peut depasser
+# la reference, pourcentage alors plafonne a 100.
+BT_SCORE_REFERENCE_MAX = 185
+
+
+def bt_score_percent(score):
+    """Score rapporte a la reference operateur etabli, en
+    pourcentage interne borne 0 a 100. Classement inchangé,
+    premier qui repond inchangé, affichage terrain inchangé."""
+    return max(0, min(100, round(
+        score * 100 / BT_SCORE_REFERENCE_MAX)))
+
+
 def select_bt_test_candidate(candidates, history, requester_mac="",
                              rssi=None, now=None, names=None,
                              share=None):
@@ -1795,8 +1817,10 @@ def recovery_bt_test(requester_mac=""):
                 by_mac = {mac: (score, reasons)
                           for score, mac, reasons in scored}
                 _recovery_journal(
-                    "test Bluetooth : candidat ..%s, score %d, %s"
+                    "test Bluetooth : candidat ..%s, score %d "
+                    "(%d %%), %s"
                     % (race[0][-5:], top,
+                       bt_score_percent(top),
                        reason_labels(by_mac[race[0]][1])))
                 if tie:
                     _recovery_journal(
@@ -1839,8 +1863,9 @@ def recovery_bt_test(requester_mac=""):
                         "de passe dedans." % TEST_FILE)
                     _recovery_journal(
                         "test Bluetooth : ok, appareil ..%s, "
-                        "score %d, %s"
+                        "score %d (%d %%), %s"
                         % (mac[-5:], score,
+                           bt_score_percent(score),
                            reason_labels(reasons)))
                 else:
                     ok, message = False, detail

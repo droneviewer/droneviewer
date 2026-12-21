@@ -425,6 +425,17 @@ assert not any("score" in m or ".." in m for m in messages), messages
 admin.dvconfig.get_int = orig_get_int
 print("Recuperation association initiee et reessais OK.")
 
+# Score interne rapporte a la reference operateur etabli :
+# cas reel Pixel 179 sur 185, proche de 100 %, journal
+# seulement. Plafond 100, inconnu loin dessous, classement
+# et premier qui repond inchanges.
+assert admin.BT_SCORE_REFERENCE_MAX == 185
+assert admin.bt_score_percent(179) == 97
+assert admin.bt_score_percent(185) == 100
+assert admin.bt_score_percent(300) == 100
+assert admin.bt_score_percent(8) < 10
+print("Recuperation score reference operateur OK.")
+
 # Candidats sollicités à tour de rôle, jamais en parallèle :
 # le premier classé d'abord, le suivant au même tour si le
 # premier ne répond pas, premier qui accepte obtient le fichier.
