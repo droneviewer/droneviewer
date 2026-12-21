@@ -25,10 +25,20 @@ apparente est assumée et nécessaire. Elle est bornée :
   la partie publique du portail, sans compte, sans appui sur la
   carte : le bouton « Test BT MAC » ouvre la fenêtre Bluetooth
   de 5 minutes. Rien à
-  préparer à l'avance : d'abord « Test BT MAC », fichier de test
-  sans secret poussé par la carte vers l'appareil candidat du
-  scoring, MAC tronquée et raisons affichées, rien envoyé en cas
-  d'égalité, 3 tests au plus par fenêtre. Seulement après ce
+  préparer à l'avance, association préalable non requise :
+  d'abord « Test BT MAC », la carte demande elle-même
+  l'association si besoin, l'opérateur accepte sur son
+  téléphone, puis fichier de test sans secret poussé par la
+  carte vers le téléphone retenu, envoi réessayé pendant
+  5 minutes, annulation possible. Si plusieurs téléphones sont
+  possibles, le premier qui répond et accepte obtient le
+  fichier. Un téléphone déjà associé à la carte par le passé,
+  même désappairé depuis, passe nettement devant les inconnus
+  dans le choix du candidat ; l'historique d'association reste
+  local à la carte. L'opérateur, à l'initiative, est très probablement
+  ce premier ; sinon il recommence, nouveau temporaire, ancien
+  invalidé. 3 tests au plus par fenêtre.
+  Seulement après ce
   test reçu sur son téléphone, l'opérateur confirme l'envoi :
   la carte génère un temporaire robuste, alphabet sans
   caractères ambigus, usage unique, et pousse le fichier vers

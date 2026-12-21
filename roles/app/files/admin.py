@@ -453,10 +453,107 @@ def record_admin_mac(ip):
     record_mac(mac, "admin", admin=True)
 
 
+def _bt_paired_macs():
+    """MAC actuellement appairées, ou None si BlueZ ne répond
+    pas : une liste vide fiable signifie désappairé, une erreur
+    ne doit pas effacer l'état connu."""
+    try:
+        result = subprocess.run(
+            ["bluetoothctl", "devices", "Paired"],
+            capture_output=True, text=True, timeout=10)
+    except Exception:
+        return None
+    if result.returncode != 0:
+        return None
+    return _macs_in(result.stdout)
+
+
+def _bt_pairing_rec(history, mac, now):
+    rec = history.get(mac)
+    if not isinstance(rec, dict):
+        rec = {"seen": 0, "admin": 0, "last": now,
+               "last_admin": 0, "sources": {}}
+        history[mac] = rec
+    return rec
+
+
+def update_bt_pairing_history(history, paired_macs, now=None):
+    """Met à jour l'historique d'association depuis la liste
+    complète des appareils appairés maintenant. Fonction pure
+    sur le dictionnaire, testée : première et dernière
+    association, nombre, encore appairé ou désappairé depuis.
+    Un appairage déjà présent à la première observation amorce
+    l'historique à cette date, sans inventer un passé inconnu ;
+    les observations suivantes ne gonflent pas le compteur."""
+    now = int(now or time.time())
+    paired = {_mac_norm(mac) for mac in paired_macs} - {""}
+    for mac in paired:
+        rec = _bt_pairing_rec(history, mac, now)
+        if not rec.get("bt_pair_count"):
+            rec["bt_pair_count"] = 1
+            rec["bt_paired_first"] = now
+            rec["bt_paired_last"] = now
+        elif not rec.get("bt_currently_paired"):
+            rec["bt_pair_count"] += 1
+            rec["bt_paired_last"] = now
+            rec.setdefault("bt_paired_first", now)
+        rec["bt_currently_paired"] = True
+        rec["bt_unpaired_at"] = 0
+        rec["bt_paired_seen"] = now
+        rec["last"] = max(rec.get("last", 0), now)
+    for mac, rec in history.items():
+        if mac not in paired and isinstance(rec, dict) \
+                and rec.get("bt_currently_paired"):
+            rec["bt_currently_paired"] = False
+            rec["bt_unpaired_at"] = now
+            rec["last"] = max(rec.get("last", 0), now)
+    return history
+
+
+def sync_bt_pairing_history(paired_macs=None, now=None):
+    """Persiste l'état d'association constaté. paired_macs None
+    = relire BlueZ ; échec de lecture = ne rien changer."""
+    if paired_macs is None:
+        paired_macs = _bt_paired_macs()
+    if paired_macs is None:
+        return
+    with _mac_lock:
+        history = update_bt_pairing_history(
+            _mac_history_load(), paired_macs, now)
+        _mac_history_save(history)
+
+
+def record_bt_pairing(mac, now=None):
+    """Association réussie initiée par la carte : événement
+    daté, même si l'appareil se désappaire juste après."""
+    mac = _mac_norm(mac)
+    if not mac:
+        return
+    now = int(now or time.time())
+    with _mac_lock:
+        history = _mac_history_load()
+        rec = _bt_pairing_rec(history, mac, now)
+        if rec.get("bt_currently_paired") and \
+                rec.get("bt_pair_count"):
+            rec["bt_paired_seen"] = now
+        else:
+            rec["bt_pair_count"] = rec.get("bt_pair_count", 0) + 1
+            rec.setdefault("bt_paired_first", now)
+            rec["bt_paired_last"] = now
+            rec["bt_currently_paired"] = True
+            rec["bt_unpaired_at"] = 0
+            rec["bt_paired_seen"] = now
+        rec["last"] = max(rec.get("last", 0), now)
+        _mac_history_save(history)
+
+
 def _observe_macs():
     for source, macs in _seen_macs_by_source().items():
         for mac in macs:
             record_mac(mac, source)
+    # Associations passées : amorçage et transitions, toutes
+    # les 30 s par la surveillance récupération.
+    sync_bt_pairing_history()
 
 
 def _mac_proximity_points(candidate, admin_macs):
@@ -487,7 +584,8 @@ def score_mac_candidate(candidate, history, present_sources,
                         requester_mac="", now=None):
     """Score auditable d'une MAC candidate, 0 a environ 120.
 
-    Frequence d'apparition, acces admin passes, recence,
+    Association Bluetooth passee (gros bonus), frequence
+    d'apparition, acces admin passes, recence,
     proximite avec une MAC admin connue, presence actuelle
     (Bluetooth connecte, station Wi-Fi, voisinage, page publique
     de recuperation). Fonction pure : testee sur donnees simulees.
@@ -505,6 +603,20 @@ def score_mac_candidate(candidate, history, present_sources,
     if admin_count:
         score += min(20, 5 * admin_count)
         reasons.append("acces-admin-x%d" % admin_count)
+    # Déjà associé par le passé, même désappairé depuis : gros
+    # bonus, devant les inconnues. L'ancien historique sans
+    # champs dédiés compte aussi via la source bt_paired notée
+    # à l'époque. Signal seulement, jamais affiché à l'écran.
+    pair_count = rec.get("bt_pair_count", 0)
+    if not pair_count and (rec.get("sources") or {}).get(
+            "bt_paired"):
+        pair_count = 1
+    if pair_count:
+        score += 60 + min(10, 2 * (pair_count - 1))
+        reasons.append("bt-deja-associe")
+        if rec.get("bt_currently_paired"):
+            score += 10
+            reasons.append("bt-encore-appaire")
     seen = rec.get("seen", 0)
     if seen:
         # Paliers simples, lisibles : la frequence compte, sans
@@ -546,6 +658,8 @@ REASON_LABELS = {
     "vue-ce-mois": "vue ce mois-ci",
     "bt_connected": "Bluetooth connecté",
     "bt_paired": "Bluetooth appairé",
+    "bt-deja-associe": "déjà associé par le passé",
+    "bt-encore-appaire": "encore appairé",
     "bt_discovered": "Bluetooth visible",
     "wifi_station": "connecté au Wi-Fi de la carte",
     "neighbor": "dans le voisinage IP",
@@ -575,8 +689,10 @@ def select_bt_test_candidate(candidates, history, requester_mac="",
     pure testée sur données simulées. candidates : MAC -> sources
     Bluetooth (bt_connected, bt_paired, bt_discovered). Retourne
     (meilleur ou None, liste triée [(score, MAC, raisons)],
-    égalité en tête ou non). En cas d'égalité, on n'envoie rien :
-    l'opérateur doit pouvoir être sûr de l'appareil visé."""
+    égalité en tête ou non). En cas d'égalité, le parcours
+    sollicite les candidats à égalité et le premier qui répond
+    obtient le fichier ; une MAC déjà associée par le passé
+    gagne beaucoup de points et passe devant les inconnues."""
     rssi = rssi or {}
     scored = []
     for mac, sources in candidates.items():
@@ -631,6 +747,9 @@ def _bt_visible_candidates():
                       run(["bluetoothctl", "info", mac], 5))
         if m:
             rssi[mac] = int(m.group(1))
+    # Amorcer ou mettre à jour l'historique d'association avec
+    # l'état constaté, avant le classement des candidats.
+    sync_bt_pairing_history()
     return candidates, names, rssi
 
 
@@ -747,6 +866,7 @@ def _bt_pair(mac):
     côté sans code. Un refus explicite arrête les réessais, un
     simple délai laisse la boucle réessayer."""
     if _bt_is_paired(mac):
+        record_bt_pairing(mac)
         return True, False, "deja appaire"
     try:
         result = subprocess.run(
@@ -756,6 +876,7 @@ def _bt_pair(mac):
     except Exception as exc:
         return False, False, "association interrompue (%s)" % exc
     if _bt_is_paired(mac) or "Pairing successful" in output:
+        record_bt_pairing(mac)
         try:
             subprocess.run(["bluetoothctl", "trust", mac],
                            capture_output=True, timeout=10)

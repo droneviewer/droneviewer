@@ -75,6 +75,57 @@ assert admin._operator_recovery_message(
         "Réessayez : acceptez l'association puis le "
         "fichier sur votre téléphone.")
 
+# Déjà associé par le passé : gros bonus, devant une inconnue
+# pourtant visible avec un meilleur signal, même désappairé
+# depuis. Aucun score ni MAC à l'écran, journal seulement.
+PAST = "33:44:55:66:77:88"
+past_history = {
+    PAST: {"seen": 3, "admin": 0, "last": NOW - 86400,
+           "last_admin": 0, "sources": {"bt_paired": 3},
+           "bt_pair_count": 2,
+           "bt_paired_first": NOW - 30 * 86400,
+           "bt_paired_last": NOW - 86400,
+           "bt_currently_paired": False,
+           "bt_unpaired_at": NOW - 3600},
+    STRANGER: {"seen": 2, "admin": 0, "last": NOW - 60,
+               "last_admin": 0, "sources": {}},
+}
+best, scored, tie = admin.select_bt_test_candidate(
+    {PAST: {"bt_discovered"}, STRANGER: {"bt_discovered"}},
+    past_history, "", {PAST: -85, STRANGER: -50}, NOW)
+assert best and best[1] == PAST and not tie, (best, scored)
+assert best[0] >= scored[1][0] + 40, scored
+assert "bt-deja-associe" in best[2], best
+# Encore appairé : bonus supplémentaire, toujours devant.
+past_history[PAST]["bt_currently_paired"] = True
+best, scored, tie = admin.select_bt_test_candidate(
+    {PAST: {"bt_discovered", "bt_paired"},
+     STRANGER: {"bt_discovered"}},
+    past_history, "", {}, NOW)
+assert best and best[1] == PAST, (best, scored)
+assert "bt-encore-appaire" in best[2], best
+# Historique d'association : amorçage sur l'état constaté,
+# compteur non gonflé par les observations, désappairage noté,
+# réassociation comptée, dates première et dernière gardées.
+hist = {}
+admin.update_bt_pairing_history(hist, {PAST}, NOW - 1000)
+admin.update_bt_pairing_history(hist, {PAST}, NOW - 900)
+rec = hist[PAST]
+assert rec["bt_pair_count"] == 1, rec
+assert rec["bt_paired_first"] == NOW - 1000, rec
+assert rec["bt_paired_last"] == NOW - 1000, rec
+assert rec["bt_currently_paired"], rec
+admin.update_bt_pairing_history(hist, set(), NOW - 800)
+rec = hist[PAST]
+assert not rec["bt_currently_paired"], rec
+assert rec["bt_unpaired_at"] == NOW - 800, rec
+admin.update_bt_pairing_history(hist, {PAST}, NOW - 100)
+rec = hist[PAST]
+assert rec["bt_pair_count"] == 2, rec
+assert rec["bt_paired_first"] == NOW - 1000, rec
+assert rec["bt_paired_last"] == NOW - 100, rec
+assert rec["bt_currently_paired"] and not rec["bt_unpaired_at"], rec
+
 # Aucun candidat Bluetooth : sélection vide, pas d'envoi.
 best, scored, tie = admin.select_bt_test_candidate({}, {}, "", {}, NOW)
 assert best is None and not scored and not tie
