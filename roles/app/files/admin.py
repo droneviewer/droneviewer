@@ -1133,7 +1133,7 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>droneviewer admin</title>
 <style>*{{box-sizing:border-box}}
-body{{display:flex;flex-direction:column;margin:0 auto;padding:1.1rem 1rem 4.5rem;max-width:44rem;
+body{{display:flex;flex-direction:column;margin:0 auto;padding:4rem 1rem 1.5rem;max-width:44rem;
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 background:#0b0f14;color:#eef4f9;line-height:1.5}}
 h1{{font-size:1.3rem;margin:.2rem 0 .5rem}}p{{margin:.4rem 0}}
@@ -1186,10 +1186,10 @@ bottom:1rem;z-index:50;max-width:min(92vw,34rem);padding:.7rem 1rem;
 border-radius:.8rem;font-weight:700;color:#fff;cursor:pointer;
 box-shadow:0 4px 18px rgba(0,0,0,.55);text-align:center}}
 #dvtoast.ok{{background:#15803d}}#dvtoast.err{{background:#b91c1c}}
-/* Retour partie publique : meme style que le bouton Organisateur du
-   portail, coin bas droit, loin des onglets, toujours visible. */
+/* Retour partie publique : meme style et meme coin haut droit que le
+   bouton Organisateur du portail, toujours visible. */
 #btnPortail{{position:fixed;right:max(.6rem,env(safe-area-inset-right));
-bottom:max(.6rem,env(safe-area-inset-bottom));z-index:40;
+top:max(.6rem,env(safe-area-inset-top));z-index:40;
 display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem;
 padding:.5rem .8rem;border-radius:999px;background:rgba(10,14,18,.72);
 color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;
