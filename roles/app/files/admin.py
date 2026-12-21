@@ -1169,7 +1169,11 @@ def _opp_channel(mac):
     return int(m.group(1)) if m else 7
 
 
-def _obex_push(mac, text, filename="droneviewer-test.txt"):
+TEST_FILE = "droneviewer-test-transfert.html"
+TEMP_FILE = "droneviewer-recuperation.html"
+
+
+def _obex_push(mac, text, filename=TEST_FILE):
     """Pousse un petit fichier texte en Bluetooth OBEX/OPP vers
     l'appareil candidat, en RFCOMM direct depuis ce processus.
 
@@ -1552,6 +1556,18 @@ def cancel_recovery():
             _recovery_cancel[kind].set()
             running.append(kind)
     if not running:
+        # Annuler apres un test reussi desarme l'envoi : le
+        # bouton repasse grise jusqu'a un nouveau Test BT MAC.
+        test = load(RECOVERY_BT_TEST, {})
+        if test.get("confirmed_mac") or _recovery_window_open():
+            test.pop("confirmed_mac", None)
+            test.update({"state": "idle",
+                         "message": "Annulé. Test BT MAC d'abord.",
+                         "at": int(time.time())})
+            save(RECOVERY_BT_TEST, test, 0o600)
+            save(RECOVERY_WINDOW, {"until": 0}, 0o644)
+            _recovery_journal("recuperation annulee, envoi desarme")
+            return True, "Annulé. Test BT MAC d'abord."
         return False, "Rien en cours."
     return True, "Annulation demandée…"
 
@@ -1651,12 +1667,28 @@ def recovery_bt_test(requester_mac=""):
                     _recovery_journal(
                         "test BT MAC : %d candidats a egalite, "
                         "premier qui repond" % len(race))
-                text = ("droneviewer - test Bluetooth\n"
-                        "%s\n\nSi ce fichier arrive sur votre "
-                        "telephone, c'est bien lui l'appareil "
-                        "vise par la recuperation.\nAucun mot de "
-                        "passe dans ce fichier de test.\n"
-                        % time.strftime("%Y-%m-%d %H:%M:%S"))
+                text = (
+                    "<!doctype html><html lang=\"fr\"><head>"
+                    "<meta charset=\"utf-8\"><meta name=\"viewport\" "
+                    "content=\"width=device-width,initial-scale=1\">"
+                    "<title>droneviewer — test de transfert</title>"
+                    "<style>body{margin:0;background:#0b0f14;"
+                    "color:#eef4f9;font-family:system-ui,sans-serif}"
+                    "main{max-width:30rem;margin:0 auto;padding:1.2rem}"
+                    "section{background:#12261a;border:1px solid "
+                    "#2e7d32;border-radius:.9rem;padding:1rem}</style>"
+                    "</head><body><main><h1>droneviewer</h1>"
+                    "<section><h2>Test de transfert de fichier</h2>"
+                    "<p>Si ce fichier arrive sur votre téléphone, "
+                    "c'est bien lui l'appareil visé par la "
+                    "récupération.</p>"
+                    "<p><strong>Aucun mot de passe dans ce "
+                    "fichier.</strong> C'est un test de transfert "
+                    "seulement.</p>"
+                    "<p>Ensuite, le bouton d'envoi du mot de passe "
+                    "temporaire devient actif.</p>"
+                    "<p>%s</p></section></main></body></html>"
+                    % time.strftime("%Y-%m-%d %H:%M:%S"))
                 def refresh():
                     # Réévaluation à chaque tour, sans balayage :
                     # un appareil qui vient de s'associer, par
@@ -1680,15 +1712,16 @@ def recovery_bt_test(requester_mac=""):
                     return race_candidates(scored_now, tie_now)
 
                 sent, detail, mac = _push_with_pairing(
-                    race, text, "droneviewer-test.txt", "test",
+                    race, text, TEST_FILE, "test",
                     lambda msg: _bt_test_state("running", msg),
                     refresh_candidates=refresh,
                     on_start=_bt_test_deadline)
                 if sent:
                     score, reasons = by_mac.get(mac, (0, []))
                     ok, message = True, (
-                        "Fichier de test envoyé. Vérifiez son "
-                        "arrivée sur votre téléphone.")
+                        "Fichier reçu, transfert confirmé : %s. "
+                        "Test de transfert seulement, aucun mot "
+                        "de passe dedans." % TEST_FILE)
                     _recovery_journal(
                         "test BT MAC : ok, appareil ..%s, "
                         "score %d, %s"
@@ -1967,7 +2000,7 @@ def recovery_send_temp():
             else:
                 sent, detail, _winner = _push_with_pairing(
                     mac, recovery_temp_file_text(temp, minutes),
-                    "droneviewer-recuperation.html", "send",
+                    TEMP_FILE, "send",
                     lambda msg: _recovery_send_state(
                         "running", msg),
                     on_start=_recovery_send_deadline)
@@ -1977,7 +2010,8 @@ def recovery_send_temp():
                     # le temporaire vit sa courte durée.
                     save(RECOVERY_WINDOW, {"until": 0}, 0o644)
                     ok, message = True, (
-                        "Fichier reçu, transfert confirmé. "
+                        "Fichier reçu, transfert confirmé : "
+                        + TEMP_FILE + ". "
                         "Mot de passe temporaire actif %d "
                         "minutes : ouvrez l'admin et connectez-"
                         "vous avec le temporaire du fichier. "
@@ -2027,12 +2061,13 @@ def _operator_recovery_message(message, kind="", state=""):
         return ("Réessayez : acceptez l'association puis le "
                 "fichier sur votre téléphone.")
     if kind == "test" and state == "ok":
-        return ("Fichier de test envoyé. Vérifiez son "
-                "arrivée sur votre téléphone.")
+        return ("Fichier reçu, transfert confirmé : %s. "
+                "Test de transfert seulement, aucun mot de "
+                "passe dedans." % TEST_FILE)
     if kind == "send" and state == "ok":
-        return ("Fichier reçu, transfert confirmé. Ouvrez "
-                "l'admin et connectez-vous avec le temporaire "
-                "du fichier.")
+        return ("Fichier reçu, transfert confirmé : %s. "
+                "Ouvrez l'admin et connectez-vous avec le "
+                "temporaire du fichier." % TEMP_FILE)
     if state == "running":
         return "En cours : acceptez le fichier sur votre téléphone…"
     return ("Ça n'a pas abouti, rien d'activé. Rapprochez "
@@ -2993,7 +3028,7 @@ téléphone pour le transfert du fichier de mot de passe.</p>
 <button>Test BT MAC</button></form>
 <p id="bttest">{bt_test_result}</p>
 <form method="post" action="/recovery/send-temp">
-<button>Envoyer le mot de passe temporaire à cet appareil</button></form>
+<button id="btsendbtn"{bt_send_disabled} title="Actif seulement après un Test BT MAC réussi, fichier reçu sur le téléphone">Envoyer le mot de passe temporaire à cet appareil</button></form>
 <p id="btsend">{bt_send_result}</p>
 <div id="bttimer" hidden style="display:flex;align-items:center;gap:.7rem;margin:.6rem 0">
 <div id="btdisc" style="width:54px;height:54px;border-radius:50%;flex:none;border:2px solid #888;background:#d8d8d8"></div>
@@ -3030,6 +3065,9 @@ function pollBt(){{fetch(location.pathname.replace(/\\/$/,"")
 document.getElementById("bttest").textContent=d.bt_test.message;
 if(d.send&&d.send.message)
 document.getElementById("btsend").textContent=d.send.message;
+var sb=document.getElementById("btsendbtn");
+if(sb)sb.disabled=!d.confirmed||d.active
+||(d.send&&d.send.state==="running");
 dvSync(d);}})
 .catch(function(){{}});}}
 pollBt();setInterval(pollBt,3000);setInterval(dvTick,250);
@@ -3654,7 +3692,11 @@ class Handler(BaseHTTPRequestHandler):
                    "onsubmit=\"var b=this.querySelector('button');"
                    "if(b.disabled)return false;b.disabled=true;"
                    "b.textContent='En cours…';return true;\">"
-                   "<button>Envoyer le mot de passe temporaire à "
+                   "<button id=\"btsendbtn\"" +
+                   ("" if status["confirmed"]
+                    and not status["active"] else " disabled") +
+                   " title=\"Actif seulement après un Test BT MAC "
+                   "réussi\">Envoyer le mot de passe temporaire à "
                    "cet appareil</button></form>"
                    "<p class=\"msg\" id=\"btsend\">" + html.escape(
                        status["send"]["message"]) + "</p>"
@@ -3687,6 +3729,9 @@ class Handler(BaseHTTPRequestHandler):
                    "if(d.send&&d.send.message)"
                    "document.getElementById('btsend').textContent="
                    "d.send.message;"
+                   "var sb=document.getElementById('btsendbtn');"
+                   "if(sb)sb.disabled=!d.confirmed||d.active||"
+                   "(d.send&&d.send.state==='running');"
                    "dvSync(d);"
                    "}).catch(function(){});}"
                    "var dvDeadline=0,dvDuration=300,dvServerNow=0,"
@@ -4115,6 +4160,13 @@ class Handler(BaseHTTPRequestHandler):
                 recovery_status()["bt_test"]["message"]),
             bt_send_result=html.escape(
                 recovery_status()["send"]["message"]),
+            # Envoi grise tant que le Test BT MAC n a pas reussi,
+            # fichier recu et transfert confirme ; le sondage
+            # ci-dessous le reveille sans recharger la page.
+            bt_send_disabled=(
+                "" if recovery_status()["confirmed"]
+                and not recovery_status()["active"]
+                else " disabled"),
             admin_port=dvconfig.get_int("DV_ADMIN_PORT", 8080),
             admin_port_checked=(" checked" if admin_expose_port() else ""),
             password_disabled=(" disabled"

@@ -294,8 +294,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert state.get("state") == "ok", state
     assert state.get("confirmed_mac") == BT_MAC, state
     assert state.get("message") == (
-        "Fichier de test envoyé. Vérifiez son arrivée sur "
-        "votre téléphone."), state
+        "Fichier reçu, transfert confirmé : "
+        "droneviewer-test-transfert.html. Test de transfert "
+        "seulement, aucun mot de passe dedans."), state
     assert "label" not in state and "reasons" not in state, state
     assert admin.load(admin.RECOVERY_WINDOW, {}).get("until", 0) \
         > time.time()
@@ -318,8 +319,9 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(0.1)
     assert state.get("state") == "ok", state
     assert state.get("message") == (
-        "Fichier de test envoyé. Vérifiez son arrivée sur "
-        "votre téléphone."), state
+        "Fichier reçu, transfert confirmé : "
+        "droneviewer-test-transfert.html. Test de transfert "
+        "seulement, aucun mot de passe dedans."), state
     assert state.get("confirmed_mac") == STRANGER, state
 print("Recuperation sans appui PWR OK.")
 
@@ -609,3 +611,38 @@ with tempfile.TemporaryDirectory() as tmp:
     assert opened.get("must_change") and opened.get("temp_crypt"), opened
     assert open(admin.HASH_FILE).read() == "hash-actuel-inchange\n"
 print("Recuperation transfert confirme, mot de passe intact OK.")
+
+# Bouton d'envoi grisé tant que le test n'a pas réussi :
+# confirmé seulement après test ok dans la fenêtre ouverte,
+# annulation et expiration désarment l'envoi.
+with tempfile.TemporaryDirectory() as tmp:
+    admin.CONF = dict(admin.CONF, DV_RUN_DIR=tmp)
+    admin.RECOVERY_WINDOW = os.path.join(tmp, "window.json")
+    admin.RECOVERY_BT_TEST = os.path.join(tmp, "bt-test.json")
+    admin.RECOVERY_SEND = os.path.join(tmp, "send.json")
+    admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
+    assert not admin.recovery_status()["confirmed"]
+    window_until = int(time.time()) + 300
+    admin.save(admin.RECOVERY_WINDOW, {"until": window_until}, 0o644)
+    admin.save(admin.RECOVERY_BT_TEST,
+               {"state": "running", "window_until": window_until},
+               0o600)
+    assert not admin.recovery_status()["confirmed"]
+    admin.save(admin.RECOVERY_BT_TEST,
+               {"state": "ok", "confirmed_mac": BT_MAC,
+                "window_until": window_until, "score": 100}, 0o600)
+    assert admin.recovery_status()["confirmed"]
+    ok, _msg = admin.cancel_recovery()
+    assert ok
+    assert not admin.recovery_status()["confirmed"]
+    assert not admin.load(admin.RECOVERY_BT_TEST, {}).get(
+        "confirmed_mac")
+    # Expiration de la fenêtre : plus confirmé, bouton regrisé.
+    admin.save(admin.RECOVERY_WINDOW,
+               {"until": int(time.time()) - 1}, 0o644)
+    admin.save(admin.RECOVERY_BT_TEST,
+               {"state": "ok", "confirmed_mac": BT_MAC,
+                "window_until": int(time.time()) - 1,
+                "score": 100}, 0o600)
+    assert not admin.recovery_status()["confirmed"]
+print("Recuperation bouton envoi apres test seulement OK.")
