@@ -122,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
             text = text.replace('fetch("/analytics', 'fetch("/admin/analytics')
             data = text.encode()
         extra = {}
-        for h in ("WWW-Authenticate", "Content-Disposition", "Location"):
+        for h in ("WWW-Authenticate", "Content-Disposition", "Location", "Set-Cookie"):
             v = resp.getheader(h)
             if v:
                 if h == "Location" and v.startswith("/"):

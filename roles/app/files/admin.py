@@ -3203,7 +3203,11 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <button>Changer le mot de passe</button></form>
 </fieldset>
 {recovery_block}
-{cert_info}</details>
+{cert_info}
+<details><summary>Se déconnecter de l'admin</summary>
+<form method="post" action="/logout">
+<button>Déconnecter de l'admin</button></form></details>
+</details>
 <details class="card danger" style="order:5"><summary id="systeme">Système — redémarrage / arrêt</summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
@@ -3693,6 +3697,57 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return False
 
+    def _logout_page(self):
+        """Deconnexion Basic Auth : le navigateur garde le mot de
+        passe en memoire, aucun etat cote serveur a fermer. Le
+        bouton pose un cookie temoin puis redirige ici ; cette page
+        repond alors 401 malgre le mot de passe memorise, ce qui
+        force le navigateur a le redemander et a oublier l'ancien
+        si la demande est annulee. Ressaisir le mot de passe
+        reconnecte et ramene a l'admin."""
+        cookie = self.headers.get("Cookie", "")
+        if "dv-logout=1" in cookie:
+            body = ("<!doctype html><html lang=\"fr\"><head>"
+                    "<meta charset=\"utf-8\">"
+                    "<meta name=\"viewport\" content=\"width=device-width,"
+                    "initial-scale=1\">"
+                    "<title>droneviewer — déconnecté</title>"
+                    "<link rel='icon' type='image/x-icon' "
+                    "href='/favicon.ico'>"
+                    "<style>*{box-sizing:border-box}body{margin:0;"
+                    "font-family:system-ui,-apple-system,sans-serif;"
+                    "background:#0b0f14;color:#eef4f9}"
+                    "main{max-width:30rem;margin:0 auto;"
+                    "padding:1.1rem 1rem 2rem}"
+                    "a{color:#9fc9ff;padding:.8rem .4rem;"
+                    "display:inline-block}</style></head>"
+                    "<body><main><h1>droneviewer</h1>"
+                    "<p>Déconnecté de l'admin.</p>"
+                    "<p><a href=\"/\">Ouvrir l'admin</a> · "
+                    "<a href=\"/recovery\">Récupération mot de "
+                    "passe</a></p></main></body></html>")
+            data = body.encode()
+            self.send_response(401)
+            self.send_header("WWW-Authenticate",
+                             'Basic realm="droneviewer"')
+            self.send_header("Set-Cookie",
+                             "dv-logout=; Path=/; Max-Age=0; "
+                             "HttpOnly; SameSite=Lax")
+            self.send_header("Content-Type",
+                             "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if not self._auth():
+            return
+        # Mot de passe ressaisi a la demande : reconnecte.
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _forced_change_page(self, message=""):
         self._send(200, "<!doctype html><html lang=\"fr\"><head><meta "
                    "charset=\"utf-8\"><meta name=\"viewport\" "
@@ -4039,6 +4094,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/recovery/change":
             self._recovery_change_page()
+            return
+        if path == "/logout":
+            self._logout_page()
             return
         if path == "/recovery/status.json":
             self._send(200, json.dumps(recovery_status()),
@@ -4462,6 +4520,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self._auth():
             return
         if self._temp_gate(path):
+            return
+        if path == "/logout":
+            self.send_response(303)
+            self.send_header("Location", "/logout")
+            self.send_header("Set-Cookie",
+                             "dv-logout=1; Path=/; Max-Age=120; "
+                             "HttpOnly; SameSite=Lax")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         if path == "/password/forced":
             if self._auth_kind != "temporary":
