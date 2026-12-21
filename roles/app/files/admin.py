@@ -1133,7 +1133,7 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>droneviewer admin</title>
 <style>*{{box-sizing:border-box}}
-body{{display:flex;flex-direction:column;margin:0 auto;padding:1.1rem 1rem 2rem;max-width:44rem;
+body{{display:flex;flex-direction:column;margin:0 auto;padding:1.1rem 1rem 4.5rem;max-width:44rem;
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 background:#0b0f14;color:#eef4f9;line-height:1.5}}
 h1{{font-size:1.3rem;margin:.2rem 0 .5rem}}p{{margin:.4rem 0}}
@@ -1186,7 +1186,29 @@ bottom:1rem;z-index:50;max-width:min(92vw,34rem);padding:.7rem 1rem;
 border-radius:.8rem;font-weight:700;color:#fff;cursor:pointer;
 box-shadow:0 4px 18px rgba(0,0,0,.55);text-align:center}}
 #dvtoast.ok{{background:#15803d}}#dvtoast.err{{background:#b91c1c}}
+/* Retour partie publique : meme style que le bouton Organisateur du
+   portail, coin bas droit, loin des onglets, toujours visible. */
+#btnPortail{{position:fixed;right:max(.6rem,env(safe-area-inset-right));
+bottom:max(.6rem,env(safe-area-inset-bottom));z-index:40;
+display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem;
+padding:.5rem .8rem;border-radius:999px;background:rgba(10,14,18,.72);
+color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;
+font-weight:700;text-decoration:none;opacity:.8;transition:opacity .25s}}
+#btnPortail:hover,#btnPortail:focus-visible{{opacity:1;color:#fff;
+outline:2px solid #7db8ff;outline-offset:2px}}
 </style></head><body>
+<a id="btnPortail" href="/?portail" aria-label="Retour à la partie publique"
+title="Retour à la partie publique"><svg viewBox="0 0 24 24" width="18"
+height="18" fill="none" stroke="currentColor" stroke-width="2"
+stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect
+x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"
+fill="currentColor" stroke="none"/></svg>Portail</a>
+<script>(function(){{var a=document.getElementById("btnPortail");
+/* Via le proxy /admin, la racine est deja le portail. En direct sur le
+   port admin, viser le port du portail sur le meme hote. */
+if(location.port==="{admin_port}")a.href=location.protocol+"//"+
+location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";}})();
+</script>
 <h1>droneviewer — administration
 <span id="inet" title="Accès internet de droneviewer" style="float:right;color:#888"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><span id="temp" style="float:right;margin-right:.5rem;font-size:1.1rem">n/a</span></h1>
 <nav class="tabs" role="tablist">
@@ -2408,6 +2430,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         self._send(200, PAGE.format(svc_rows=svc_rows,
+            portal_port=html.escape(str(CONF["DV_PORTAL_PORT"]), quote=True),
             rec_checked=" checked" if rec.get("enabled", True) else "",
             rec_quota=rec.get("quota_gb", 0),
             rec_max=rec.get("max_videos", 50),
