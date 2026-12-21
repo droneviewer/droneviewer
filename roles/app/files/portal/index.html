@@ -19,9 +19,19 @@
     <button id="btnSbs" class="icon-btn" type="button" aria-pressed="false" aria-label="Mode masque (SBS)" title="Mode masque (SBS)"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v6a2.5 2.5 0 0 1-2.5 2.5h-2.2a2 2 0 0 1-1.6-.8l-1.2-1.5a2.2 2.2 0 0 0-3 0l-1.2 1.5a2 2 0 0 1-1.6.8H5.5A2.5 2.5 0 0 1 3 14.5z"/><circle cx="8" cy="11.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="16" cy="11.5" r="1.6" fill="currentColor" stroke="none"/></svg></button>
     <button id="btnDistort" class="icon-btn" type="button" aria-pressed="true" aria-label="Correction lentille" title="Correction lentille" hidden><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg></button>
     <a href="/media" class="icon-btn" aria-label="Vidéos enregistrées" title="Vidéos enregistrées" style="color:#fff;align-self:center"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 5v14M17 5v14"/></svg></a>
-    <a href="/admin" style="color:#9aa7b4;align-self:center">Admin</a>
-    <a href="/recovery" style="color:#9aa7b4;align-self:center">Récupération</a>
   </nav>
+  <!-- Accès organisateur, discret et à l'écart des commandes spectateur :
+       un seul bouton en coin, les deux liens dans un bloc fermé par défaut. -->
+  <div id="orga">
+    <button id="btnOrga" type="button" aria-expanded="false" aria-controls="orgaPanel">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01A1.7 1.7 0 0 0 10 2.99V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+      Organisateur
+    </button>
+    <nav id="orgaPanel" aria-label="Organisateur" hidden>
+      <a href="/admin">Admin</a>
+      <a href="/recovery">Récupération mot de passe</a>
+    </nav>
+  </div>
 </div>
 
 <script>
@@ -95,10 +105,27 @@ setInterval(() => {
 }, 4000);
 connect();
 
+/* ---------- Bloc organisateur, fermé par défaut ---------- */
+const btnOrga = document.getElementById("btnOrga");
+const orgaPanel = document.getElementById("orgaPanel");
+function setOrga(open) {
+  orgaPanel.hidden = !open;
+  btnOrga.setAttribute("aria-expanded", String(open));
+}
+btnOrga.addEventListener("click", () => setOrga(orgaPanel.hidden));
+document.addEventListener("pointerdown", (e) => {
+  if (!orgaPanel.hidden && !document.getElementById("orga").contains(e.target))
+    setOrga(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !orgaPanel.hidden) { setOrga(false); btnOrga.focus(); }
+});
+
 /* ---------- Commandes ---------- */
 const btnSbs = document.getElementById("btnSbs");
 const btnDistort = document.getElementById("btnDistort");
 btnSbs.addEventListener("click", () => {
+  setOrga(false);
   const on = document.body.classList.toggle("sbs");
   btnSbs.setAttribute("aria-pressed", String(on));
   btnDistort.hidden = !on;

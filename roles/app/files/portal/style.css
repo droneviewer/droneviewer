@@ -23,11 +23,36 @@ body.idle #hud { opacity: 0; pointer-events: none; }
   align-items: center; justify-content: center; border-radius: 50%; }
 #hud button.icon-btn svg { display: block; }
 #status { position: absolute; top: 0; left: 0; right: 0; text-align: center;
-  padding: .7rem; font-size: 1.05rem; text-shadow: 0 1px 4px #000; }
+  /* place réservée au bouton Organisateur en coin haut droit */
+  padding: .7rem 10.5rem .7rem .7rem; font-size: 1.05rem;
+  text-shadow: 0 1px 4px #000; }
 #status .dot { display: inline-block; width: .65em; height: .65em; border-radius: 50%;
   background: #e0a800; margin-right: .45em; vertical-align: baseline; }
 #status.ok .dot { background: #2ecc71; }
 #status.err .dot { background: #e74c3c; }
+
+/* Accès organisateur : un bouton discret en coin, loin des commandes
+   spectateur, bloc fermé par défaut. Masqué en SBS, plein écran masque. */
+#orga { position: absolute; top: max(.6rem, env(safe-area-inset-top));
+  right: max(.6rem, env(safe-area-inset-right)); z-index: 5;
+  display: flex; flex-direction: column; align-items: flex-end; gap: .45rem; }
+body.sbs #orga { display: none; }
+#btnOrga { display: inline-flex; align-items: center; gap: .4rem;
+  min-height: 2.75rem; padding: .5rem .8rem; border-radius: 999px;
+  background: rgba(10,14,18,.55); color: #c7d2dd;
+  border: 1px solid rgba(255,255,255,.28); font-size: .88rem;
+  opacity: .75; transition: opacity .25s; }
+#btnOrga:hover, #btnOrga:focus-visible, #btnOrga[aria-expanded="true"] {
+  opacity: 1; color: #fff; }
+#btnOrga:focus-visible, #orgaPanel a:focus-visible {
+  outline: 2px solid #7db8ff; outline-offset: 2px; }
+#orgaPanel { display: flex; flex-direction: column; min-width: 13rem;
+  background: rgba(13,18,24,.96); border: 1px solid #33404e;
+  border-radius: .8rem; padding: .35rem; box-shadow: 0 8px 28px rgba(0,0,0,.55); }
+#orgaPanel[hidden] { display: none; }
+#orgaPanel a { color: #eef4f9; text-decoration: none; border-radius: .55rem;
+  padding: .8rem .85rem; font-size: .98rem; }
+#orgaPanel a:hover, #orgaPanel a:focus-visible { background: #1e2a38; }
 
 /* --- Admin --- */
 body.admin { background: #14181d; }
