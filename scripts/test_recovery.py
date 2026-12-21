@@ -126,6 +126,53 @@ assert rec["bt_paired_first"] == NOW - 1000, rec
 assert rec["bt_paired_last"] == NOW - 100, rec
 assert rec["bt_currently_paired"] and not rec["bt_unpaired_at"], rec
 
+# Nom associé à la MAC : déjà associé, nom connu et cohérent,
+# gros bonus devant un inconnu au nom humain, et devant un
+# appareil au nom réduit à une adresse. Cas réel 2026-12-21 :
+# le téléphone désassocié, invisible au balayage, absent des
+# candidats, la carte sollicitait deux inconnus à égalité.
+PHONE = "44:55:66:77:88:99"
+name_history = {
+    PHONE: {"seen": 50, "admin": 0, "last": NOW - 3600,
+            "last_admin": 0, "sources": {"bt_paired": 50},
+            "bt_pair_count": 2, "bt_currently_paired": False,
+            "bt_name": "Pixel de test"},
+    STRANGER: {"seen": 2, "admin": 0, "last": NOW - 60,
+               "last_admin": 0, "sources": {}},
+}
+candidates, names = admin.merge_bt_known_candidates(
+    {STRANGER: {"bt_discovered"},
+     "C7:DC:23:CA:71:62": {"bt_discovered"}},
+    {STRANGER: "PC voisin",
+     "C7:DC:23:CA:71:62": "C7-DC-23-CA-71-62"},
+    name_history)
+assert PHONE in candidates, candidates
+assert names[PHONE] == "Pixel de test", names
+best, scored, tie = admin.select_bt_test_candidate(
+    candidates, name_history, "", {}, NOW, names=names)
+assert best and best[1] == PHONE and not tie, (best, scored)
+assert "nom-connu-coherent" in best[2], best
+assert "bt-deja-associe" in best[2], best
+assert best[0] >= scored[1][0] + 40, scored
+# Même nom sous une autre MAC : signal moyen, devant un inconnu
+# au nom humain sans passé.
+best, scored, tie = admin.select_bt_test_candidate(
+    {"55:66:77:88:99:AA": {"bt_discovered"},
+     STRANGER: {"bt_discovered"}},
+    name_history, "", {}, NOW,
+    names={"55:66:77:88:99:AA": "Pixel de test",
+           STRANGER: "PC voisin"})
+assert best and best[1] == "55:66:77:88:99:AA", (best, scored)
+assert "nom-deja-associe" in best[2], best
+# Nom réduit à une adresse : malus, derrière un nom humain.
+best, scored, tie = admin.select_bt_test_candidate(
+    {"C7:DC:23:CA:71:62": {"bt_discovered"},
+     STRANGER: {"bt_discovered"}},
+    {}, "", {}, NOW,
+    names={"C7:DC:23:CA:71:62": "C7-DC-23-CA-71-62",
+           STRANGER: "PC voisin"})
+assert best and best[1] == STRANGER, (best, scored)
+
 # Aucun candidat Bluetooth : sélection vide, pas d'envoi.
 best, scored, tie = admin.select_bt_test_candidate({}, {}, "", {}, NOW)
 assert best is None and not scored and not tie
@@ -191,7 +238,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert admin.open_recovery_window(until + 1) == until + 301
     # Test sans fenêtre préalable : il l'ouvre et aboutit.
     os.unlink(admin.RECOVERY_WINDOW)
-    admin._bt_visible_candidates = lambda: (
+    admin._bt_visible_candidates = lambda scan=True: (
         {BT_MAC: {"bt_discovered"}}, {BT_MAC: "Pixel"}, {BT_MAC: -50})
     admin._bt_is_paired = lambda mac: True
     admin._obex_push = lambda mac, text, filename="x": (True, "")
@@ -214,7 +261,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # le fichier, message terrain seulement.
     os.unlink(admin.RECOVERY_WINDOW)
     os.unlink(admin.RECOVERY_BT_TEST)
-    admin._bt_visible_candidates = lambda: (
+    admin._bt_visible_candidates = lambda scan=True: (
         {STRANGER: {"bt_discovered"},
          "22:33:44:55:66:77": {"bt_discovered"}}, {}, {})
     admin._bt_is_paired = lambda mac: True
@@ -242,6 +289,7 @@ admin.dvconfig.get_int = lambda key, default=0: (
     5 if key == "DV_RECOVERY_RETRY_SEC" else
     1 if key == "DV_RECOVERY_RETRY_INTERVAL_SEC" else
     orig_get_int(key, default))
+admin._bt_has_file_service = lambda mac: True
 paired = {"ok": False}
 pushes = {"n": 0}
 messages = []
@@ -313,6 +361,57 @@ assert any("Association à refaire" in m for m in messages), messages
 assert not any("score" in m or ".." in m for m in messages), messages
 admin.dvconfig.get_int = orig_get_int
 print("Recuperation association initiee et reessais OK.")
+
+# Candidats sollicités à tour de rôle, jamais en parallèle :
+# le premier classé d'abord, le suivant au même tour si le
+# premier ne répond pas, premier qui accepte obtient le fichier.
+admin.dvconfig.get_int = lambda key, default=0: (
+    5 if key == "DV_RECOVERY_RETRY_SEC" else
+    1 if key == "DV_RECOVERY_RETRY_INTERVAL_SEC" else
+    orig_get_int(key, default))
+paired["ok"] = True
+admin._bt_is_paired = lambda mac: True
+order = []
+def ordered_push(mac, text, filename="x"):
+    order.append(mac)
+    return mac == STRANGER, "" if mac == STRANGER else "attente"
+admin._obex_push = ordered_push
+ok, message, winner = admin._push_with_pairing(
+    [BT_MAC, STRANGER], "test", "droneviewer-test.txt", "test",
+    messages.append)
+assert ok and winner == STRANGER, (ok, message, winner)
+assert order == [BT_MAC, STRANGER], order
+admin.dvconfig.get_int = orig_get_int
+print("Recuperation candidats a tour de role OK.")
+
+# Réévaluation à chaque tour : le candidat du départ ne répond
+# pas, un appareil qui vient de s'associer prend la main au
+# tour suivant. Candidat sans service fichier écarté sans
+# obstination.
+admin.dvconfig.get_int = lambda key, default=0: (
+    5 if key == "DV_RECOVERY_RETRY_SEC" else
+    1 if key == "DV_RECOVERY_RETRY_INTERVAL_SEC" else
+    orig_get_int(key, default))
+admin._bt_is_paired = lambda mac: True
+admin._bt_has_file_service = lambda mac: mac != BT_MAC
+order = []
+def refresh_push(mac, text, filename="x"):
+    order.append(mac)
+    return mac == STRANGER, "" if mac == STRANGER else "attente"
+admin._obex_push = refresh_push
+refreshes = {"n": 0}
+def fake_refresh():
+    refreshes["n"] += 1
+    return [STRANGER, BT_MAC]
+ok, message, winner = admin._push_with_pairing(
+    [BT_MAC], "test", "droneviewer-test.txt", "test",
+    messages.append, refresh_candidates=fake_refresh)
+assert ok and winner == STRANGER, (ok, message, winner)
+assert order == [STRANGER], order
+assert refreshes["n"] >= 1, refreshes
+admin._bt_has_file_service = lambda mac: True
+admin.dvconfig.get_int = orig_get_int
+print("Recuperation selection reevaluee OK.")
 
 # Agent d'association : accepte tout, journal sans MAC complète.
 import bt_agent

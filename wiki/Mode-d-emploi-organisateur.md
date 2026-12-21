@@ -85,9 +85,15 @@ elle oublie son ancienne association et redemande : acceptez
 la nouvelle demande, dans un sens comme dans l'autre. Puis elle pousse un fichier de test sans secret,
 `droneviewer-test.txt`, vers le téléphone retenu et réessaie
 pendant 5 minutes : acceptez le fichier, sans réappuyer.
+Un disque façon camembert montre le temps restant, synchronisé
+sur l'échéance de la carte, puis l'état expiré.
 Bouton « Annuler » si besoin. Aucun mot de passe n'est créé par
-le test. Un téléphone déjà associé à la carte par le passé passe
-devant les inconnus. Si plusieurs téléphones restent possibles, le premier qui
+le test. Un téléphone déjà associé à la carte par le passé, au nom
+Bluetooth connu, passe loin devant les inconnus, même
+désassocié et invisible au balayage : la carte le sollicite
+directement à son adresse connue. Pendant les réessais, le
+choix est réévalué : un téléphone qui vient de s'associer
+prend la main aussitôt. Si plusieurs téléphones restent possibles, le premier qui
 répond et accepte obtient le fichier : l'opérateur, à
 l'initiative, est très probablement ce premier. Si ce n'était
 pas votre téléphone, recommencez.

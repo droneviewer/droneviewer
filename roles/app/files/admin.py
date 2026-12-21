@@ -547,6 +547,35 @@ def record_bt_pairing(mac, now=None):
         _mac_history_save(history)
 
 
+def _bt_name_norm(name):
+    return " ".join(str(name or "").split()).casefold()[:40]
+
+
+def record_bt_names(names, now=None):
+    """Note le nom Bluetooth associé à chaque MAC vue. Le nom
+    sert au scoring : un appareil déjà associé dont le nom
+    annoncé est toujours le même est très probablement le
+    téléphone de l'opérateur. Historique local seulement,
+    jamais affiché à l'écran. Un nom seul ne prouve rien."""
+    now = int(now or time.time())
+    clean = {}
+    for mac, name in (names or {}).items():
+        mac = _mac_norm(mac)
+        name = " ".join(str(name or "").split())[:40]
+        if mac and name:
+            clean[mac] = name
+    if not clean:
+        return
+    with _mac_lock:
+        history = _mac_history_load()
+        for mac, name in clean.items():
+            rec = _bt_pairing_rec(history, mac, now)
+            rec["bt_name"] = name
+            rec["bt_name_seen"] = now
+            rec["last"] = max(rec.get("last", 0), now)
+        _mac_history_save(history)
+
+
 def _observe_macs():
     for source, macs in _seen_macs_by_source().items():
         for mac in macs:
@@ -636,7 +665,7 @@ def score_mac_candidate(candidate, history, present_sources,
         reasons.append("vue-ce-mois")
     present_points = {"bt_connected": 20, "wifi_station": 10,
                       "bt_discovered": 8, "neighbor": 5,
-                      "bt_paired": 4}
+                      "bt_paired": 4, "bt_known": 2}
     for source in present_sources:
         if source in present_points:
             score += present_points[source]
@@ -666,6 +695,11 @@ REASON_LABELS = {
     "page-recuperation": "page récupération ouverte depuis lui",
     "rssi-proche": "signal Bluetooth fort",
     "rssi-moyen": "signal Bluetooth moyen",
+    "bt_known": "déjà connu de la carte",
+    "nom-connu-coherent": "nom Bluetooth connu et cohérent",
+    "nom-deja-associe": "nom d'un appareil déjà associé",
+    "nom-annonce": "nom Bluetooth annoncé",
+    "nom-mac": "nom réduit à une adresse",
 }
 
 
@@ -683,21 +717,57 @@ def reason_labels(reasons):
     return ", ".join(labels) or "aucun signal particulier"
 
 
+def _bt_name_points(mac, name, history):
+    """Points du nom Bluetooth associé à la MAC. Nom connu et
+    toujours le même pour un appareil déjà associé : gros
+    signal. Même nom qu'un appareil déjà associé sous une
+    autre MAC : signal moyen, les adresses tournent. Nom
+    humain annoncé : petit signal. Nom réduit à une adresse,
+    typique d'un appareil LE anonyme : malus. Un nom seul ne
+    prouve rien, il départage parmi les autres signaux."""
+    rec = history.get(mac) or {}
+    known = _bt_name_norm(rec.get("bt_name"))
+    current = _bt_name_norm(name)
+    pair_count = rec.get("bt_pair_count", 0)
+    if known and pair_count and (not current or current == known):
+        return 30, "nom-connu-coherent"
+    if current and re.fullmatch(
+            r"[0-9a-f]{2}(?:[-:][0-9a-f]{2}){5}", current):
+        return -10, "nom-mac"
+    if current:
+        for other_mac, other in history.items():
+            if other_mac != mac and isinstance(other, dict) \
+                    and other.get("bt_pair_count") \
+                    and _bt_name_norm(other.get("bt_name")) == current:
+                return 25, "nom-deja-associe"
+        if len(current) >= 3:
+            return 5, "nom-annonce"
+    return 0, ""
+
+
 def select_bt_test_candidate(candidates, history, requester_mac="",
-                             rssi=None, now=None):
+                             rssi=None, now=None, names=None):
     """Choisit l'appareil Bluetooth candidat du test, fonction
     pure testée sur données simulées. candidates : MAC -> sources
-    Bluetooth (bt_connected, bt_paired, bt_discovered). Retourne
-    (meilleur ou None, liste triée [(score, MAC, raisons)],
-    égalité en tête ou non). En cas d'égalité, le parcours
-    sollicite les candidats à égalité et le premier qui répond
-    obtient le fichier ; une MAC déjà associée par le passé
-    gagne beaucoup de points et passe devant les inconnues."""
+    Bluetooth (bt_connected, bt_paired, bt_discovered, bt_known).
+    names : MAC -> nom Bluetooth annoncé. Retourne (meilleur ou
+    None, liste triée [(score, MAC, raisons)], égalité en tête
+    ou non). En cas d'égalité, le parcours sollicite les
+    candidats à égalité et le premier qui répond obtient le
+    fichier ; une MAC déjà associée par le passé, au nom connu
+    et cohérent, gagne beaucoup de points et passe devant les
+    inconnues."""
     rssi = rssi or {}
+    names = names or {}
     scored = []
     for mac, sources in candidates.items():
         score, reasons = score_mac_candidate(
             mac, history, sources, requester_mac, now)
+        points, reason = _bt_name_points(mac, names.get(mac),
+                                         history)
+        if points:
+            score += points
+            reasons = reasons + [reason]
         level = rssi.get(mac)
         if level is not None and level >= -60:
             score += 6
@@ -712,11 +782,37 @@ def select_bt_test_candidate(candidates, history, requester_mac="",
     return best, scored, tie
 
 
-def _bt_visible_candidates():
+def merge_bt_known_candidates(candidates, names, history):
+    """Ajoute les appareils déjà associés par le passé, même
+    désappairés et non découverts à l'instant : un téléphone
+    Android désassocié n'est pas forcément visible au balayage,
+    mais la carte connaît son adresse et peut lui demander
+    l'association directement, Bluetooth allumé. C'est le cas
+    réel du 2026-12-21 : sans cela, le téléphone de l'opérateur
+    était absent des candidats et la carte sollicitait des
+    inconnus. Fonction pure sur les dictionnaires."""
+    candidates = {mac: set(sources)
+                  for mac, sources in candidates.items()}
+    names = dict(names or {})
+    for mac, rec in history.items():
+        if not isinstance(rec, dict) or not rec.get("bt_pair_count"):
+            continue
+        mac = _mac_norm(mac)
+        if mac:
+            candidates.setdefault(mac, set()).add("bt_known")
+            if rec.get("bt_name"):
+                names.setdefault(mac, rec["bt_name"])
+    return candidates, names
+
+
+def _bt_visible_candidates(scan=True):
     """Appareils Bluetooth vus maintenant : connectés, appairés,
     et découverts par un balayage court. Retourne (candidats,
     noms, RSSI). Le téléphone doit être visible : écran Bluetooth
-    des réglages ouvert sur Android."""
+    des réglages ouvert sur Android. scan=False : relecture
+    rapide sans balayage, pour réévaluer la sélection pendant
+    les réessais, un appareil qui vient de s'associer doit
+    prendre la main immédiatement."""
     candidates = {}
     names = {}
 
@@ -728,7 +824,8 @@ def _bt_visible_candidates():
         except Exception:
             return ""
 
-    run(["bluetoothctl", "--timeout", "8", "scan", "on"], 14)
+    if scan:
+        run(["bluetoothctl", "--timeout", "8", "scan", "on"], 14)
     for source, cmd in (
             ("bt_discovered", ["bluetoothctl", "devices"]),
             ("bt_connected", ["bluetoothctl", "devices", "Connected"]),
@@ -748,8 +845,10 @@ def _bt_visible_candidates():
         if m:
             rssi[mac] = int(m.group(1))
     # Amorcer ou mettre à jour l'historique d'association avec
-    # l'état constaté, avant le classement des candidats.
+    # l'état constaté, avant le classement des candidats, et
+    # noter le nom associé à chaque MAC pour le scoring.
     sync_bt_pairing_history()
+    record_bt_names(names)
     return candidates, names, rssi
 
 
@@ -859,6 +958,27 @@ def _bt_is_paired(mac):
     return "Paired: yes" in out
 
 
+def _bt_has_file_service(mac):
+    """Service fichier OBEX Object Push annoncé par l'appareil.
+    Retourne True, False si les services sont résolus et le
+    service absent, None si inconnu. Un candidat sans service
+    fichier, appareil LE anonyme ou autre machine, est écarté
+    au lieu de s'obstiner 5 minutes dessus : cas réel du
+    2026-12-21, OBEX « Unable to find service record » en boucle
+    vers de mauvais candidats pendant que le téléphone attendait."""
+    try:
+        out = subprocess.run(
+            ["bluetoothctl", "info", mac], capture_output=True,
+            text=True, timeout=10).stdout
+    except Exception:
+        return None
+    if "00001105" in out or "OBEX Object Push" in out:
+        return True
+    if "ServicesResolved: yes" in out and "UUID:" in out:
+        return False
+    return None
+
+
 def _bt_forget(mac):
     """Oublie une association résiduelle côté carte. Cas réel :
     l'opérateur a désassocié la carte sur son téléphone, la
@@ -881,28 +1001,46 @@ def _bt_pair(mac):
     Retourne (appairé, refus clair, détail journal). L'opérateur
     accepte sur son écran ; l'agent de la carte accepte de son
     côté sans code. Un refus explicite arrête les réessais, un
-    simple délai laisse la boucle réessayer."""
+    simple délai laisse la boucle réessayer.
+
+    Adresse déjà connue de BlueZ, cas du téléphone déjà associé
+    par le passé : demande directe, sans balayage. Le téléphone
+    n'a pas besoin d'être découvrable, Bluetooth allumé suffit,
+    la carte le page à son adresse. Balayage seulement si
+    l'appareil est inconnu de BlueZ, puis arrêt du balayage :
+    une découverte en cours pendant l'association la perturbe
+    et noie le journal."""
     if _bt_is_paired(mac):
         record_bt_pairing(mac)
         return True, False, "deja appaire"
-    # Adaptateur prêt et téléphone revu : après l'oubli d'une
-    # ancienne association, l'appareil a disparu de BlueZ, un
-    # balayage court le retrouve, écran Bluetooth du téléphone
-    # ouvert. Sans ça, pair répond « device not available » et
-    # aucune demande n'arrive sur le téléphone.
     for cmd in (["bluetoothctl", "power", "on"],
                 ["bluetoothctl", "pairable", "on"],
-                ["bluetoothctl", "discoverable", "on"],
-                ["bluetoothctl", "--timeout", "8", "scan", "on"]):
+                ["bluetoothctl", "discoverable", "on"]):
         try:
             subprocess.run(cmd, capture_output=True, text=True,
                            timeout=15)
         except Exception:
             pass
     try:
+        info = subprocess.run(["bluetoothctl", "info", mac],
+                              capture_output=True, text=True,
+                              timeout=10)
+        known = info.returncode == 0 and "not available" \
+            not in (info.stdout + info.stderr).lower()
+    except Exception:
+        known = False
+    if not known:
+        for cmd in (["bluetoothctl", "--timeout", "8", "scan", "on"],
+                    ["bluetoothctl", "scan", "off"]):
+            try:
+                subprocess.run(cmd, capture_output=True,
+                               text=True, timeout=15)
+            except Exception:
+                pass
+    try:
         result = subprocess.run(
-            ["bluetoothctl", "--timeout", "30", "pair", mac],
-            capture_output=True, text=True, timeout=40)
+            ["bluetoothctl", "--timeout", "25", "pair", mac],
+            capture_output=True, text=True, timeout=35)
         output = (result.stdout or "") + (result.stderr or "")
     except Exception as exc:
         return False, False, "association interrompue (%s)" % exc
@@ -919,20 +1057,37 @@ def _bt_pair(mac):
         "authenticationcanceled", "authentication canceled",
         "authenticationcancelled", "authentication cancelled",
         "pairing canceled", "pairing cancelled"))
-    detail = " ".join(output.split())[-160:] or "sans reponse"
+    # Détail journal propre : sans codes couleur, sans MAC
+    # complète, dernière ligne utile seulement.
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    clean = re.sub(r"\b(?:[0-9A-Fa-f]{2}:){4}([0-9A-Fa-f]{2}:"
+                   r"[0-9A-Fa-f]{2})\b", r"..:\1", clean)
+    lines = [line.strip() for line in clean.splitlines()
+             if line.strip() and "[CHG]" not in line
+             and "[NEW]" not in line and "[DEL]" not in line]
+    detail = " ".join(lines)[-160:] or "sans reponse"
     return False, clear_refusal, detail
 
 
 def _push_with_pairing(candidates, text, filename, kind,
-                       on_message):
+                       on_message, refresh_candidates=None, on_start=None):
     """Association si besoin, puis envoi réessayé pendant la
-    durée configurée, 5 minutes par défaut. Plusieurs candidats
-    possibles : la carte les sollicite en parallèle et le
+    durée configurée, 5 minutes par défaut. Candidats sollicités
+    à tour de rôle, dans l'ordre du classement : un seul
+    bluetoothctl à la fois, l'adaptateur est unique et des
+    demandes parallèles se perturbent, cas réel du 2026-12-21
+    où deux inconnus à égalité étaient sollicités en même temps
+    pendant que le téléphone de l'opérateur attendait. Le
     premier qui répond et accepte obtient le fichier, les
-    autres tentatives s'arrêtent. L'opérateur, à l'initiative,
+    autres ne sont plus sollicités. L'opérateur, à l'initiative,
     est très probablement ce premier ; sinon il recommence.
-    Annulation entre les tentatives. Retourne (succès, message
-    terrain, appareil gagnant ou ""). Détail au journal."""
+    Annulation entre les tentatives. La sélection est réévaluée
+    à chaque tour si refresh_candidates est fourni : un appareil
+    qui vient de s'associer ou de répondre prend la main
+    immédiatement, au lieu de s'obstiner 5 minutes sur les
+    candidats du départ. Un candidat sans service fichier est
+    écarté. Retourne (succès, message terrain, appareil gagnant
+    ou ""). Détail au journal."""
     if isinstance(candidates, str):
         candidates = [candidates]
     candidates = list(dict.fromkeys(candidates))
@@ -942,118 +1097,106 @@ def _push_with_pairing(candidates, text, filename, kind,
     interval = max(1, dvconfig.get_int(
         "DV_RECOVERY_RETRY_INTERVAL_SEC", 10))
     deadline = time.time() + duration
-    stop = threading.Event()
-    lock = threading.Lock()
-    outcome = {"winner": "", "refusals": 0, "finished": 0,
-               "attempts": 0, "last_detail": ""}
-
-    def note(detail):
-        with lock:
-            outcome["last_detail"] = detail
-
-    def worker(mac):
-        attempt = 0
-        stale_reset = False
-        try:
-            while not stop.is_set() and not cancel.is_set() \
-                    and time.time() < deadline:
-                attempt += 1
-                with lock:
-                    outcome["attempts"] += 1
-                if not _bt_is_paired(mac):
-                    on_message("En attente de réponse sur votre "
-                               "téléphone : acceptez "
-                               "l'association…")
-                    paired, clear_refusal, detail = _bt_pair(mac)
+    if on_start is not None:
+        # Échéance vraie côté carte : le sablier camembert de
+        # l'interface se synchronise dessus, pas décoratif.
+        on_start(int(deadline), duration)
+    attempts = 0
+    refusals = set()
+    stale_reset = set()
+    last_detail = ""
+    cycle = 0
+    while time.time() < deadline and not cancel.is_set():
+        cycle += 1
+        if cycle > 1 and refresh_candidates is not None:
+            try:
+                refreshed = refresh_candidates() or []
+            except Exception:
+                refreshed = []
+            refreshed = list(dict.fromkeys(refreshed))
+            if refreshed:
+                reordered = refreshed + [
+                    mac for mac in candidates
+                    if mac not in refreshed]
+                if reordered != candidates:
                     _recovery_journal(
-                        "%s association tentative %d, appareil "
-                        "..%s : %s" % (kind, attempt, mac[-5:],
-                                       detail))
-                    if stop.is_set() or cancel.is_set():
-                        return
-                    if clear_refusal:
-                        with lock:
-                            outcome["refusals"] += 1
-                        return
-                    if not paired:
-                        note(detail)
-                if _bt_is_paired(mac) and not stop.is_set() \
-                        and not cancel.is_set():
-                    on_message("En attente de réponse sur votre "
-                               "téléphone : acceptez le "
-                               "fichier…")
-                    sent, detail = _obex_push(mac, text, filename)
-                    _recovery_journal(
-                        "%s envoi tentative %d, appareil ..%s : "
-                        "%s" % (kind, attempt, mac[-5:],
-                                "transfert confirme" if sent
-                                else detail))
-                    if sent:
-                        with lock:
-                            if not outcome["winner"]:
-                                outcome["winner"] = mac
-                        stop.set()
-                        return
-                    note(detail)
-                    if not stale_reset and detail.startswith(
-                            "Connexion Bluetooth impossible"):
-                        # Association résiduelle probable : le
-                        # téléphone a oublié la carte, la carte
-                        # le croit encore appairé et ne demande
-                        # rien. On oublie l'ancien lien côté
-                        # carte, une seule fois, et la boucle
-                        # redemande aussitôt l'association au
-                        # téléphone au lieu d'attendre dans le
-                        # vide. Historique passé conservé.
-                        stale_reset = True
-                        _bt_forget(mac)
-                        _recovery_journal(
-                            "%s ancienne association oubliee, "
-                            "appareil ..%s, nouvelle demande"
-                            % (kind, mac[-5:]))
-                        on_message(
-                            "Association à refaire : acceptez "
-                            "la demande sur votre téléphone…")
-                        continue
-                # Pause bornée, réveil immédiat si un autre
-                # candidat a répondu ou si annulation.
-                wait_until = min(deadline, time.time() + interval)
-                while time.time() < wait_until \
-                        and not stop.is_set() \
-                        and not cancel.is_set():
-                    stop.wait(0.2)
-        finally:
-            with lock:
-                outcome["finished"] += 1
-
-    threads = [threading.Thread(target=worker, args=(mac,),
-                                 daemon=True,
-                                 name="recovery-%s" % kind)
-               for mac in candidates]
-    for thread in threads:
-        thread.start()
-    while time.time() < deadline and not outcome["winner"] \
-            and not cancel.is_set():
-        with lock:
-            finished = outcome["finished"]
-        if finished >= len(threads):
+                        "%s selection reevaluee, tete ..%s"
+                        % (kind, reordered[0][-5:]))
+                    candidates = reordered
+        active = [mac for mac in candidates
+                  if mac not in refusals]
+        if not active:
             break
-        stop.wait(0.2)
-    if outcome["winner"]:
-        stop.set()
-        return True, "", outcome["winner"]
+        for mac in active:
+            if cancel.is_set() or time.time() >= deadline:
+                break
+            attempts += 1
+            if not _bt_is_paired(mac):
+                on_message("En attente de réponse sur votre "
+                           "téléphone : acceptez "
+                           "l'association…")
+                paired, clear_refusal, detail = _bt_pair(mac)
+                _recovery_journal(
+                    "%s association tentative %d, appareil "
+                    "..%s : %s" % (kind, attempts, mac[-5:],
+                                   detail))
+                if cancel.is_set():
+                    break
+                if clear_refusal:
+                    refusals.add(mac)
+                    continue
+                if not paired:
+                    last_detail = detail
+            if _bt_is_paired(mac) and not cancel.is_set():
+                if _bt_has_file_service(mac) is False:
+                    refusals.add(mac)
+                    _recovery_journal(
+                        "%s candidat ..%s ecarte : pas de "
+                        "service fichier" % (kind, mac[-5:]))
+                    continue
+                on_message("En attente de réponse sur votre "
+                           "téléphone : acceptez le fichier…")
+                sent, detail = _obex_push(mac, text, filename)
+                _recovery_journal(
+                    "%s envoi tentative %d, appareil ..%s : %s"
+                    % (kind, attempts, mac[-5:],
+                       "transfert confirme" if sent else detail))
+                if sent:
+                    return True, "", mac
+                last_detail = detail
+                if mac not in stale_reset and detail.startswith(
+                        "Connexion Bluetooth impossible"):
+                    # Association résiduelle probable : le
+                    # téléphone a oublié la carte, la carte le
+                    # croit encore appairé et ne demande rien.
+                    # On oublie l'ancien lien côté carte, une
+                    # seule fois, et le tour suivant redemande
+                    # l'association au téléphone au lieu
+                    # d'attendre dans le vide. Historique passé
+                    # et nom connu conservés.
+                    stale_reset.add(mac)
+                    _bt_forget(mac)
+                    _recovery_journal(
+                        "%s ancienne association oubliee, "
+                        "appareil ..%s, nouvelle demande"
+                        % (kind, mac[-5:]))
+                    on_message(
+                        "Association à refaire : acceptez la "
+                        "demande sur votre téléphone…")
+        # Pause bornée entre deux tours, réveil si annulation.
+        wait_until = min(deadline, time.time() + interval)
+        while time.time() < wait_until and not cancel.is_set():
+            cancel.wait(0.2)
     if cancel.is_set():
-        stop.set()
         _recovery_journal("%s annule par l'operateur" % kind)
         return False, "Annulé. Rien activé.", ""
-    stop.set()
-    if outcome["refusals"] >= len(candidates):
+    if len(refusals) >= len(candidates):
         return False, ("Association refusée sur le téléphone. "
                        "Rien envoyé. Réessayez quand vous "
                        "êtes prêt."), ""
     _recovery_journal(
         "%s expiration apres %d tentatives : %s"
-        % (kind, outcome["attempts"], outcome["last_detail"]))
+        % (kind, attempts, last_detail))
     return False, ("Pas de réponse du téléphone après "
                    "5 minutes. Rien activé. Écran Bluetooth "
                    "ouvert, à côté de la carte, réessayez."), ""
@@ -1126,9 +1269,15 @@ def recovery_bt_test(requester_mac=""):
     def work():
         try:
             candidates, names, rssi = _bt_visible_candidates()
+            history = _mac_history_load()
+            # Déjà associés par le passé, même désappairés et
+            # invisibles au balayage : sollicités directement
+            # à leur adresse connue, nom connu à l'appui.
+            candidates, names = merge_bt_known_candidates(
+                candidates, names, history)
             best, scored, tie = select_bt_test_candidate(
-                candidates, _mac_history_load(), requester_mac,
-                rssi)
+                candidates, history, requester_mac, rssi,
+                names=names)
             if not scored:
                 ok, message = False, (
                     "Aucun téléphone visible en Bluetooth. "
@@ -1147,6 +1296,10 @@ def recovery_bt_test(requester_mac=""):
                         if tie and score == top] or [best[1]]
                 by_mac = {mac: (score, reasons)
                           for score, mac, reasons in scored}
+                _recovery_journal(
+                    "test BT MAC : candidat ..%s, score %d, %s"
+                    % (race[0][-5:], top,
+                       reason_labels(by_mac[race[0]][1])))
                 if tie:
                     _recovery_journal(
                         "test BT MAC : %d candidats a egalite, "
@@ -1157,11 +1310,35 @@ def recovery_bt_test(requester_mac=""):
                         "vise par la recuperation.\nAucun mot de "
                         "passe dans ce fichier de test.\n"
                         % time.strftime("%Y-%m-%d %H:%M:%S"))
+                def refresh():
+                    # Réévaluation à chaque tour, sans balayage :
+                    # un appareil qui vient de s'associer, par
+                    # exemple l'opérateur qui touche la carte
+                    # sur son téléphone, prend la main au tour
+                    # suivant au lieu d'attendre la fin des
+                    # 5 minutes sur les candidats du départ.
+                    cands, nms, _r = _bt_visible_candidates(
+                        scan=False)
+                    hist = _mac_history_load()
+                    cands, nms = merge_bt_known_candidates(
+                        cands, nms, hist)
+                    _best, scored_now, _tie = \
+                        select_bt_test_candidate(
+                            cands, hist, requester_mac, {},
+                            names=nms)
+                    for score_now, mac_now, reasons_now \
+                            in scored_now:
+                        by_mac[mac_now] = (score_now, reasons_now)
+                    return [mac_now for _s, mac_now, _r
+                            in scored_now]
+
                 sent, detail, mac = _push_with_pairing(
                     race, text, "droneviewer-test.txt", "test",
-                    lambda msg: _bt_test_state("running", msg))
+                    lambda msg: _bt_test_state("running", msg),
+                    refresh_candidates=refresh,
+                    on_start=_bt_test_deadline)
                 if sent:
-                    score, reasons = by_mac[mac]
+                    score, reasons = by_mac.get(mac, (0, []))
                     ok, message = True, (
                         "Fichier de test envoyé. Vérifiez son "
                         "arrivée sur votre téléphone.")
@@ -1241,6 +1418,18 @@ def activate_temp_password(temp_crypt, now=None):
     return until
 
 
+def _bt_test_deadline(deadline, duration):
+    current = load(RECOVERY_BT_TEST, {})
+    current.update({"deadline": deadline, "duration": duration})
+    save(RECOVERY_BT_TEST, current, 0o600)
+
+
+def _recovery_send_deadline(deadline, duration):
+    current = load(RECOVERY_SEND, {})
+    current.update({"deadline": deadline, "duration": duration})
+    save(RECOVERY_SEND, current, 0o600)
+
+
 def _recovery_send_state(state, message):
     os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
     current = load(RECOVERY_SEND, {})
@@ -1311,7 +1500,8 @@ def recovery_send_temp():
                     mac, recovery_temp_file_text(temp, minutes),
                     "droneviewer-recuperation.txt", "send",
                     lambda msg: _recovery_send_state(
-                        "running", msg))
+                        "running", msg),
+                    on_start=_recovery_send_deadline)
                 if sent:
                     activate_temp_password(temp_crypt)
                     # Fenêtre refermée : plus d'envoi possible,
@@ -1391,14 +1581,20 @@ def recovery_status():
         and test.get("window_until") == window_until
         and window_until > time.time())
     return {
+        "now": int(time.time()),
+        "window_until": window_until,
         "window_open": _recovery_window_open(),
         "active": temp_attempt_allowed(opened),
         "confirmed": confirmed,
         "bt_test": {"state": test.get("state", "idle"),
+                    "deadline": test.get("deadline", 0),
+                    "duration": test.get("duration", 0),
                     "message": _operator_recovery_message(
                         test.get("message", ""), "test",
                         test.get("state", ""))},
         "send": {"state": send.get("state", "idle"),
+                 "deadline": send.get("deadline", 0),
+                 "duration": send.get("duration", 0),
                  "message": _operator_recovery_message(
                      send.get("message", ""), "send",
                      send.get("state", ""))},
@@ -2314,17 +2510,44 @@ changement forcé.</p>
 <form method="post" action="/recovery/send-temp">
 <button>Envoyer le mot de passe temporaire à cet appareil</button></form>
 <p id="btsend">{bt_send_result}</p>
+<div id="bttimer" hidden style="display:flex;align-items:center;gap:.7rem;margin:.6rem 0">
+<div id="btdisc" style="width:54px;height:54px;border-radius:50%;flex:none;border:2px solid #888;background:#d8d8d8"></div>
+<div><b id="btremain"></b><br><span id="btphase"></span></div></div>
 <form method="post" action="/recovery/cancel">
 <button>Annuler</button></form>
 <script>
-function pollBt(){{fetch(location.pathname.replace(/\\/$/,"")
+var dvDeadline=0,dvDuration=300,dvServerNow=0,dvClientNow=0;
+function dvTick(){{var box=document.getElementById("bttimer");
+if(!dvDeadline){{box.hidden=true;return;}}
+var now=dvServerNow+(Date.now()-dvClientNow)/1000;
+var left=Math.max(0,dvDeadline-now);
+var frac=dvDuration?left/dvDuration:0;
+document.getElementById("btdisc").style.background=
+"conic-gradient("+(left>0?"#2e7d32":"#b71c1c")+" "
++frac+"turn,#d8d8d8 0)";
+document.getElementById("btremain").textContent=left>0?
+Math.floor(left/60)+":"+String(Math.floor(left%60)).padStart(2,"0")
++" restantes":"Expiré";
+document.getElementById("btphase").textContent=left>0?
+"Acceptez l'association puis le fichier sur le téléphone":
+"Rien activé, réessayez Test BT MAC";
+box.hidden=false;}}
+function dvSync(d){{var a=(d.send&&d.send.state==="running")
+?d.send:d.bt_test;
+if(a&&a.state==="ok")dvDeadline=0;
+else if(a&&a.deadline){{dvDeadline=a.deadline;
+dvDuration=a.duration||300;}}
+dvServerNow=d.now||Math.floor(Date.now()/1000);
+dvClientNow=Date.now();dvTick();}}
+function pollBt(){{fetch(location.pathname.replace(/\/$/,"")
 +"/recovery/status.json").then(function(r){{return r.json();}})
 .then(function(d){{if(d.bt_test&&d.bt_test.message)
 document.getElementById("bttest").textContent=d.bt_test.message;
 if(d.send&&d.send.message)
-document.getElementById("btsend").textContent=d.send.message;}})
+document.getElementById("btsend").textContent=d.send.message;
+dvSync(d);}})
 .catch(function(){{}});}}
-setInterval(pollBt,3000);
+pollBt();setInterval(pollBt,3000);setInterval(dvTick,250);
 </script>
 {cert_info}</details>
 <details class="card danger" style="order:{ord_systeme}"><summary id="systeme">Système — redémarrage / arrêt</summary>
@@ -2886,6 +3109,13 @@ class Handler(BaseHTTPRequestHandler):
                    "cet appareil</button></form>"
                    "<p id=\"btsend\"><b>" + html.escape(
                        status["send"]["message"]) + "</b></p>"
+                   "<div id=\"bttimer\" hidden style=\"display:flex;"
+                   "align-items:center;gap:.7rem;margin:.6rem 0\">"
+                   "<div id=\"btdisc\" style=\"width:54px;height:54px;"
+                   "border-radius:50%;flex:none;border:2px solid #888;"
+                   "background:#d8d8d8\"></div>"
+                   "<div><b id=\"btremain\"></b><br>"
+                   "<span id=\"btphase\"></span></div></div>"
                    "<form method=\"post\" "
                    "action=\"recovery/cancel\">"
                    "<button>Annuler</button></form>"
@@ -2911,8 +3141,36 @@ class Handler(BaseHTTPRequestHandler):
                    "if(d.send&&d.send.message)"
                    "document.getElementById('btsend').textContent="
                    "d.send.message;"
+                   "dvSync(d);"
                    "}).catch(function(){});}"
-                   "setInterval(poll,3000);"
+                   "var dvDeadline=0,dvDuration=300,dvServerNow=0,"
+                   "dvClientNow=0;"
+                   "function dvTick(){var box=document."
+                   "getElementById('bttimer');"
+                   "if(!dvDeadline){box.hidden=true;return;}"
+                   "var now=dvServerNow+(Date.now()-dvClientNow)/1000;"
+                   "var left=Math.max(0,dvDeadline-now);"
+                   "var frac=dvDuration?left/dvDuration:0;"
+                   "document.getElementById('btdisc').style.background="
+                   "'conic-gradient('+(left>0?'#2e7d32':'#b71c1c')+' '"
+                   "+frac+'turn,#d8d8d8 0)';"
+                   "document.getElementById('btremain').textContent="
+                   "left>0?Math.floor(left/60)+':'"
+                   "+String(Math.floor(left%60)).padStart(2,'0')"
+                   "+' restantes':'Expiré';"
+                   "document.getElementById('btphase').textContent="
+                   "left>0?'Acceptez sur le téléphone':"
+                   "'Rien activé, réessayez Test BT MAC';"
+                   "box.hidden=false;}"
+                   "function dvSync(d){var a=(d.send&&"
+                   "d.send.state==='running')?d.send:d.bt_test;"
+                   "if(a&&a.state==='ok')dvDeadline=0;"
+                   "else if(a&&a.deadline){dvDeadline=a.deadline;"
+                   "dvDuration=a.duration||300;}"
+                   "dvServerNow=d.now||Math.floor(Date.now()/1000);"
+                   "dvClientNow=Date.now();dvTick();}"
+                   "poll();setInterval(poll,3000);"
+                   "setInterval(dvTick,250);"
                    "</script></body></html>")
 
 

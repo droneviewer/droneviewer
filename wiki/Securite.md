@@ -36,9 +36,15 @@ apparente est assumée et nécessaire. Elle est bornée :
   5 minutes, annulation possible. Si plusieurs téléphones sont
   possibles, le premier qui répond et accepte obtient le
   fichier. Un téléphone déjà associé à la carte par le passé,
-  même désappairé depuis, passe nettement devant les inconnus
-  dans le choix du candidat ; l'historique d'association reste
-  local à la carte. L'opérateur, à l'initiative, est très probablement
+  même désappairé depuis, au nom Bluetooth connu et cohérent,
+  passe nettement devant les inconnus dans le choix du
+  candidat et est sollicité directement à son adresse connue,
+  même invisible au balayage ; un nom seul ne prouve rien,
+  signal parmi d'autres. Pendant les réessais, la sélection
+  est réévaluée à chaque tour, un appareil qui vient de
+  s'associer prend la main, et un candidat sans service
+  fichier est écarté. L'historique d'association et les noms
+  restent locaux à la carte. L'opérateur, à l'initiative, est très probablement
   ce premier ; sinon il recommence, nouveau temporaire, ancien
   invalidé. 3 tests au plus par fenêtre.
   Seulement après ce
