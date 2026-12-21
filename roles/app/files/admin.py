@@ -1710,19 +1710,64 @@ def generate_temp_password():
     return "-".join(raw[i:i + 4] for i in range(0, 20, 4))
 
 
-def recovery_temp_file_text(temp, minutes):
+def _local_ipv4():
+    """Adresse IPv4 de la carte sur son interface Wi-Fi
+    cliente, pour le fichier de récupération en mode client.
+    Vide si inconnue."""
+    try:
+        out = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show", "dev",
+             CONF["DV_WIFI_IFACE"]],
+            capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return ""
+    m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/", out)
+    return m.group(1) if m else ""
+
+
+def recovery_temp_file_text(temp, minutes, mode=None, ip=None):
     """Contenu poussé par la carte vers le téléphone confirmé.
     La robustesse vient de la génération par la carte, jamais
-    d'un fichier préparé à l'avance par l'opérateur."""
+    d'un fichier préparé à l'avance par l'opérateur. Sous le
+    mot de passe, rappels courts : changement immédiat,
+    désappairage ensuite, mode en cours et adresses utiles
+    dans ce mode. Aucun secret supplémentaire."""
+    mode = current_mode() if mode is None else mode
+    if mode == "ap":
+        mode_line = "Mode en cours : AP (point d'acces)."
+        host = CONF["DV_AP_IP"]
+        urls = ("Portail : %s\n"
+                "Admin : http://%s/admin\n"
+                "Flux DJI Fly : %s\n"
+                % (CONF["DV_PORTAL_AP_URL"], host,
+                   CONF["DV_RTMP_AP_URL"]))
+    else:
+        mode_line = "Mode en cours : Client."
+        ip = _local_ipv4() if ip is None else ip
+        host = CONF["DV_LOCAL_HOSTNAME"]
+        urls = ("Portail : %s\n"
+                "Admin : http://%s/admin\n"
+                % (CONF["DV_PORTAL_LOCAL_URL"], host))
+        if ip:
+            urls += ("Adresse IP de la carte : %s\n"
+                     "Admin par IP : http://%s/admin\n"
+                     % (ip, ip))
+        urls += "Flux DJI Fly : %s\n" % CONF["DV_RTMP_LOCAL_URL"]
     return ("droneviewer - mot de passe temporaire admin\n"
             "Genere par la carte, a usage unique, valable %d "
-            "minutes\napres reception confirmee. Supprimez ce "
-            "fichier apres usage.\n\n"
+            "minutes\napres reception confirmee.\n\n"
             "mot de passe temporaire: %s\n\n"
             "Connectez-vous a l'admin (utilisateur droneviewer) "
-            "avec ce\ntemporaire. Le changement de mot de passe "
-            "sera demande\naussitot, avant tout autre acces. "
-            "Cinq essais maximum.\n" % (minutes, temp))
+            "avec ce\ntemporaire. Cinq essais maximum.\n\n"
+            "A faire tout de suite :\n"
+            "- Changez le mot de passe immediatement dans "
+            "l'admin :\n  le changement est demande a la "
+            "connexion, avant tout\n  autre acces.\n"
+            "- Supprimez ce fichier apres usage.\n"
+            "- Il est preferable de desappairer l'appareil "
+            "ensuite\n  dans les reglages Bluetooth du "
+            "telephone.\n\n"
+            "%s\n%s" % (minutes, temp, mode_line, urls))
 
 
 def activate_temp_password(temp_crypt, now=None):
