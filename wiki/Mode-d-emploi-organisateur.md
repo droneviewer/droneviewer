@@ -72,32 +72,34 @@ Décochée, elle n'écoute qu'en local sur la carte et reste accessible
 par `/admin` sur le portail. Le choix persiste et survit aux mises à
 jour ; le service admin redémarre quelques secondes à l'enregistrement.
 
-Mot de passe oublié : au calme, en mode client, générez le fichier de
-récupération dans cette rubrique et gardez-le sur le téléphone. Fichier
-en clair, mot de passe temporaire robuste à usage unique, 30 jours.
-En terrain, depuis la partie publique du portail, bouton
-« Organisateur » en coin, puis « Récupération mot de passe » : à côté
-de la carte, appui PWR de 1 à 3 s, envoyez le
-fichier en Bluetooth à droneviewer dans les 5 minutes, puis
-connectez-vous à l'admin avec le mot de passe temporaire du fichier.
-Le changement de mot de passe est demandé aussitôt, avant tout autre
-accès, et le temporaire est ensuite refusé. Supprimez le fichier après
-usage, régénérez-en un au calme. Aucune adresse MAC à saisir : la carte
-détermine l'appareil de l'opérateur par scoring (fréquence
-d'apparition, proximité avec les appareils ayant déjà ouvert l'admin,
-présence Bluetooth/Wi-Fi). Le changement volontaire de mot de passe
-reste indisponible en mode point d'accès.
-
-Avant le vrai envoi, bouton « Test BT MAC » (page publique
-Récupération ou rubrique Accès de l'admin) : fenêtre PWR ouverte,
-écran Bluetooth des réglages du téléphone ouvert pour être visible,
-puis le bouton. La carte désigne l'appareil candidat du scoring
+Mot de passe oublié : rien à préparer à l'avance. En terrain,
+depuis la partie publique du portail, bouton « Organisateur » en
+coin, puis « Récupération mot de passe » : à côté de la carte,
+appui PWR de 1 à 3 s, écran Bluetooth du téléphone ouvert, bouton
+« Test BT MAC ». La carte désigne l'appareil candidat du scoring
 (MAC tronquée, score et raisons affichés) et lui pousse un fichier
 de test sans secret, `droneviewer-test.txt` : vérifiez qu'il arrive
 bien sur votre téléphone et acceptez-le. Aucun mot de passe n'est
-créé ni consommé par le test. En cas d'égalité de score, rien n'est
-envoyé : connectez ou appairez le téléphone en Bluetooth,
-rapprochez-le, réessayez. iOS ne reçoit pas de fichier OBEX.
+créé par le test. En cas d'égalité de score, rien n'est envoyé :
+connectez ou appairez le téléphone en Bluetooth, rapprochez-le,
+réessayez.
+
+Seulement si le test est arrivé sur votre téléphone, bouton
+« Envoyer le mot de passe temporaire à cet appareil » : la carte
+génère un temporaire robuste, groupes lisibles sans caractères
+ambigus, et pousse `droneviewer-recuperation.txt` vers ce téléphone
+confirmé. Acceptez le fichier. Le temporaire n'est actif
+qu'après transfert confirmé complet, 10 minutes, usage unique,
+cinq essais de connexion au plus ; échec ou refus de transfert =
+temporaire jeté, non activé, pas de doute de réception.
+Connectez-vous à l'admin avec le temporaire du fichier reçu : le
+changement de mot de passe est demandé aussitôt, avant tout autre
+accès, puis le temporaire est refusé. Supprimez le fichier reçu.
+Aucune adresse MAC à saisir. iOS ne reçoit pas de fichier
+Bluetooth : secours par SSH avec clé, ou téléphone Android à côté
+de la carte. Le changement volontaire de mot de passe reste
+indisponible en mode point d'accès.
+
 
 Réglages principaux : réseaux Wi-Fi connus et colonne Internet Gateway
 (radio exclusif, « Aucun » possible, hotspot téléphone en 2,4 GHz),

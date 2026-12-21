@@ -81,3 +81,39 @@ assert admin.effective_client_ip("127.0.0.1", "pas une ip") \
     == "127.0.0.1"
 
 print("Recuperation : scoring MAC et mot de passe temporaire OK.")
+
+# Refonte : la carte génère et pousse, activation seulement après
+# transfert confirmé. Fichier lisible, temporaire robuste, aucune
+# préparation par l'opérateur.
+temp = admin.generate_temp_password()
+text = admin.recovery_temp_file_text(temp, 10)
+assert temp in text and "usage unique" in text
+assert "Genere par la carte" in text
+
+# Expiration et essais : fonction pure.
+assert admin.temp_attempt_allowed(
+    {"until": NOW + 60, "attempts_left": 5, "temp_crypt": "x"}, NOW)
+assert not admin.temp_attempt_allowed(
+    {"until": NOW - 1, "attempts_left": 5, "temp_crypt": "x"}, NOW)
+assert not admin.temp_attempt_allowed(
+    {"until": NOW + 60, "attempts_left": 0, "temp_crypt": "x"}, NOW)
+assert not admin.temp_attempt_allowed({"until": NOW + 60}, NOW)
+
+# Activation après transfert : hash seul, courte durée, 5 essais.
+# RECOVERY_OPEN redirigé vers un fichier temporaire de test.
+import json
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
+    until = admin.activate_temp_password("$6$hash-simule", NOW)
+    opened = json.load(open(admin.RECOVERY_OPEN))
+    assert until > NOW and opened["until"] == until
+    assert opened["temp_crypt"] == "$6$hash-simule"
+    assert opened["attempts_left"] == 5 and opened["must_change"]
+    assert temp not in json.dumps(opened)
+    # Échec d'envoi = pas d'activation : sans appel à
+    # activate_temp_password, aucun temporaire n'existe.
+    os.unlink(admin.RECOVERY_OPEN)
+    assert not admin.temp_attempt_allowed(
+        admin.load(admin.RECOVERY_OPEN, {}), NOW)
+print("Recuperation refonte carte vers telephone OK.")

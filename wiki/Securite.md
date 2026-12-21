@@ -23,27 +23,27 @@ apparente est assumée et nécessaire. Elle est bornée :
   est haché, jamais en clair ;
 - la récupération du mot de passe admin est accessible depuis
   la partie publique du portail, sans compte : guidage terrain,
-  appui physique PWR de 1 à 3 s, envoi Bluetooth du fichier de
-  récupération en clair pendant la fenêtre de 5 minutes. Le
-  fichier porte un mot de passe temporaire robuste, alphabet
-  sans caractères ambigus, à usage unique ; la carte ne garde
-  que ses hash, les essais sont limités et journalisés sans la
-  valeur. Après validation, le temporaire n'ouvre que le
-  changement forcé de mot de passe, avant tout autre accès
-  admin, puis il est refusé. Aucune adresse MAC n'est saisie :
-  la carte détermine l'appareil de l'opérateur par scoring
-  local et auditable, fréquence d'apparition, accès admin
-  passés, proximité des MAC Wi-Fi et Bluetooth, présence
-  actuelle. Ce scoring est un signal, pas une preuve : une MAC
-  se falsifie et les téléphones en randomisent. Le risque de
-  cette approche ouverte est borné par la proximité directe de
-  l'opérateur avec sa carte, l'appui physique et la courte
-  fenêtre. Le bouton « Test BT MAC » permet de vérifier l'appareil
-  candidat avant le vrai envoi : fenêtre ouverte exigée, fichier
-  de test sans secret poussé vers le candidat du scoring, MAC
-  tronquée et raisons affichées, rien envoyé en cas d'égalité,
-  3 tests au plus par fenêtre, aucun mot de passe créé ni
-  consommé.
+  appui physique PWR de 1 à 3 s, fenêtre de 5 minutes. Rien à
+  préparer à l'avance : d'abord « Test BT MAC », fichier de test
+  sans secret poussé par la carte vers l'appareil candidat du
+  scoring, MAC tronquée et raisons affichées, rien envoyé en cas
+  d'égalité, 3 tests au plus par fenêtre. Seulement après ce
+  test reçu sur son téléphone, l'opérateur confirme l'envoi :
+  la carte génère un temporaire robuste, alphabet sans
+  caractères ambigus, usage unique, et pousse le fichier vers
+  cet appareil confirmé, 2 envois au plus par fenêtre. Le
+  temporaire n'est activé qu'après transfert Bluetooth confirmé
+  complet, hash seul conservé, 10 minutes, cinq essais de
+  connexion au plus ; échec ou refus = temporaire jeté, non
+  activé. Il n'ouvre que le changement forcé, avant tout autre
+  accès admin, puis il est refusé. La carte ne reçoit plus
+  aucun fichier de récupération. Aucune MAC n'est saisie : le
+  scoring local et auditable est un signal, pas une preuve, une
+  MAC se falsifie et les téléphones en randomisent. Le risque
+  est borné par la proximité directe, l'appui physique, la
+  courte fenêtre et la confirmation de l'appareil par le test
+  reçu. iOS ne reçoit pas de fichier Bluetooth : secours SSH
+  par clé ou téléphone Android.
 
 ## Risques connus et acceptés
 

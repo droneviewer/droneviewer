@@ -87,7 +87,7 @@ install -d -o "$DV_USER" -m 0755 \
   /etc/droneviewer /usr/local/lib/droneviewer \
   /usr/local/share/droneviewer/portal /usr/local/share/droneviewer/admin \
   /usr/local/share/droneviewer/wiki \
-  /var/lib/droneviewer/media /var/lib/droneviewer/recovery-inbox
+  /var/lib/droneviewer/media
 
 # Hors-ligne (chroot) comme sur la carte : timedatectl exige systemd en PID 1.
 ln -sf "/usr/share/zoneinfo/$DV_TIMEZONE" /etc/localtime
@@ -119,6 +119,13 @@ install -m 0644 "$REPO_DIR/VERSION" \
   /etc/droneviewer/version 2>/dev/null || echo "0.0.0" > /etc/droneviewer/version
 printf '{"repo": "%s"}\n' "${DV_GITHUB_REPO:-}" > /etc/droneviewer/update.json
 chmod 0644 /etc/droneviewer/update.json
+
+# Migration récupération : la carte pousse le temporaire, elle ne
+# reçoit plus de fichier. Ancien enrôlement et réception retirés.
+systemctl disable --now droneviewer-obex 2>/dev/null || true
+rm -f /etc/systemd/system/droneviewer-obex.service \
+  /etc/droneviewer/recovery.json
+rm -rf /var/lib/droneviewer/recovery-inbox
 
 # --------------------------------------------------------------- configuration
 # Rendu minimal des templates Jinja2 du dépôt (variables simples uniquement).
@@ -165,7 +172,7 @@ fi
 install -m 0755 "$TMP_BIN" /usr/local/bin/go2rtc
 
 # -------------------------------------------------------------------- systemd
-for unit in net portal admin video dlna analytics recorder relay demo hostkeys obex; do
+for unit in net portal admin video dlna analytics recorder relay demo hostkeys; do
   render "$TEMPLATES/app/templates/droneviewer-$unit.service.j2" \
     > "/etc/systemd/system/droneviewer-$unit.service"
   chmod 0644 "/etc/systemd/system/droneviewer-$unit.service"

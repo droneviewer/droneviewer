@@ -33,8 +33,16 @@
   no_log: true
 - name: Unites systemd
   ansible.builtin.template: {src: "droneviewer-{{ item }}.service.j2", dest: "/etc/systemd/system/droneviewer-{{ item }}.service", mode: "0644"}
-  loop: [net, portal, admin, video, dlna, analytics, recorder, relay, demo, hostkeys, obex]
+  loop: [net, portal, admin, video, dlna, analytics, recorder, relay, demo, hostkeys]
   notify: [daemon-reload, restart droneviewer]
+- name: Ancienne réception Bluetooth retirée (la carte pousse le temporaire)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: [/etc/systemd/system/droneviewer-obex.service,
+         /etc/droneviewer/recovery.json,
+         /var/lib/droneviewer/recovery-inbox]
+  notify: daemon-reload
 - name: Bouton optionnel
   ansible.builtin.template: {src: droneviewer-button.service.j2, dest: /etc/systemd/system/droneviewer-button.service, mode: "0644"}
   when: droneviewer_enable_button

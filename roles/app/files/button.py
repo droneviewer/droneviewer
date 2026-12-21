@@ -118,7 +118,7 @@ def toggle_wifi():
 
 def open_recovery_window():
     """Presence physique : fenetre d'envoi du fichier de
-    recuperation en Bluetooth. Le jeton a usage unique reste
+    recuperation en Bluetooth : test, puis la carte pousse le temporaire.
     exige, le bouton seul ne donne aucun acces."""
     os.makedirs(RUN, exist_ok=True)
     tmp = os.path.join(RUN, "recovery-window.json.tmp")

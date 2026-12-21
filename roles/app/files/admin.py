@@ -49,8 +49,7 @@ DEFAULT_SOCIAL_SERVER = CONF["DV_SOCIAL_SERVER_DEFAULT"]
 WIKI_DIR = CONF["DV_WIKI_DIR"]
 UPDATE_STATE = CONF["DV_RUN_DIR"] + "/update-state.json"
 UPDATER = CONF["DV_LIB_DIR"] + "/updater.py"
-RECOVERY_FILE = CONF["DV_RECOVERY_FILE"]
-RECOVERY_INBOX = CONF["DV_RECOVERY_INBOX"]
+RECOVERY_SEND = CONF["DV_RUN_DIR"] + "/recovery-send.json"
 RECOVERY_WINDOW = CONF["DV_RUN_DIR"] + "/recovery-window.json"
 RECOVERY_OPEN = CONF["DV_RUN_DIR"] + "/recovery-open.json"
 RECOVERY_REQUESTER = CONF["DV_RUN_DIR"] + "/recovery-requester.json"
@@ -215,17 +214,39 @@ def _temp_normalize(value):
     return re.sub(r"[^A-Za-z0-9]", "", value or "").upper()
 
 
+_recovery_lock = threading.Lock()
+
+
+def temp_attempt_allowed(opened, now=None):
+    """Temporaire encore utilisable : non expiré, essais restants.
+    Fonction pure, testée sans matériel."""
+    now = time.time() if now is None else now
+    return (opened.get("until", 0) > now
+            and opened.get("attempts_left", 5) > 0
+            and bool(opened.get("temp_crypt")))
+
+
 def check_temp_password(user, password):
     """Mot de passe temporaire de recuperation, seulement pendant
     sa courte fenetre d'activation. Il ne donne acces qu'au
-    changement force, voir Handler._auth et les routes."""
-    if user != "droneviewer":
+    changement force, voir Handler._auth et les routes. Cinq
+    échecs au plus : ensuite le temporaire est invalidé."""
+    if user != "droneviewer" or not password:
         return False
-    opened = load(RECOVERY_OPEN, {})
-    if opened.get("until", 0) <= time.time():
+    with _recovery_lock:
+        opened = load(RECOVERY_OPEN, {})
+        if not temp_attempt_allowed(opened):
+            return False
+        if _check_crypt(_temp_normalize(password),
+                        opened.get("temp_crypt", "")):
+            return True
+        left = opened.get("attempts_left", 5) - 1
+        opened["attempts_left"] = max(0, left)
+        if left <= 0:
+            opened = {"until": 0, "attempts_left": 0}
+            _recovery_journal("temporaire invalide : trop d'essais")
+        save(RECOVERY_OPEN, opened, 0o600)
         return False
-    return _check_crypt(_temp_normalize(password),
-                        opened.get("temp_crypt", ""))
 
 
 def change_password(current, new, confirm):
@@ -512,56 +533,6 @@ def score_mac_candidate(candidate, history, present_sources,
     return score, reasons
 
 
-def recovery_mac_gate(requester_mac=""):
-    """Determine l'appareil operateur sans saisie manuelle.
-
-    Candidats : tout ce que la carte voit maintenant, plus
-    l'appareil qui a ouvert la page publique de recuperation.
-    Tant que l'historique admin est trop pauvre pour juger
-    (moins de 3 acces admin notes), le score est journalise mais
-    ne bloque pas : l'appui physique et le fichier a usage
-    unique portent la decision. Ensuite, seuil prudent.
-    Retourne (accepte, score, raisons).
-    """
-    history = _mac_history_load()
-    by_source = _seen_macs_by_source()
-    candidates = {}
-    for source, macs in by_source.items():
-        for mac in macs:
-            candidates.setdefault(mac, set()).add(source)
-    requester_mac = _mac_norm(requester_mac)
-    if requester_mac:
-        candidates.setdefault(requester_mac, set())
-    scored = []
-    for mac, sources in candidates.items():
-        score, reasons = score_mac_candidate(
-            mac, history, sources, requester_mac)
-        scored.append((score, mac, reasons))
-    scored.sort(reverse=True)
-    admin_total = sum(item.get("admin", 0) for item in history.values()
-                      if isinstance(item, dict))
-    mature = admin_total >= 3
-    threshold = dvconfig.get_int("DV_RECOVERY_SCORE_MIN", 50)
-    if scored:
-        score, mac, reasons = scored[0]
-    else:
-        score, mac, reasons = 0, "", ["aucune-mac-vue"]
-    accepted = (not mature) or score >= threshold
-    _recovery_journal(
-        "scoring MAC : meilleur score %d, seuil %d, historique %s, "
-        "appareil ..%s, raisons %s, decision %s" % (
-            score, threshold, "mature" if mature else "pauvre",
-            mac[-5:] if mac else "?", ",".join(reasons) or "-",
-            "accepte" if accepted else "refuse"))
-    # Observations notees apres le jugement, pour ne pas gonfler
-    # le score du moment avec la presence du moment.
-    for source, macs in by_source.items():
-        for mac_seen in macs:
-            record_mac(mac_seen, source)
-    if requester_mac:
-        record_mac(requester_mac, "recovery_page")
-    return accepted, score, reasons
-
 
 REASON_LABELS = {
     "mac-admin-exacte": "MAC déjà vue en admin",
@@ -661,14 +632,18 @@ def _bt_visible_candidates():
     return candidates, names, rssi
 
 
-def _obex_push(mac, text):
+def _obex_push(mac, text, filename="droneviewer-test.txt"):
     """Pousse un petit fichier texte en Bluetooth OBEX/OPP vers
     l'appareil candidat, via l'obexd de BlueZ déjà installé
-    (session D-Bus privée, plugin bluetooth,opp). Aucun secret :
-    ce chemin ne sert qu'au fichier de test. Retourne
-    (succès, détail lisible)."""
-    path = "/tmp/droneviewer-test.txt"
-    with open(path, "w") as f:
+    (session D-Bus privée, plugin bluetooth,opp). Sert au test
+    sans secret puis, après confirmation, au fichier portant le
+    temporaire. Le fichier local est en 600 dans /run et effacé
+    dans tous les cas. Retourne (succès, détail lisible) :
+    succès seulement si le transfert est confirmé complet."""
+    os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
+    path = os.path.join(CONF["DV_RUN_DIR"], filename)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         f.write(text)
     daemon = obexd = None
     env = dict(os.environ)
@@ -748,6 +723,10 @@ def _obex_push(mac, text):
                 os.kill(daemon, 15)
             except OSError:
                 pass
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
 
 
 def _bt_test_state(state, message):
@@ -755,7 +734,7 @@ def _bt_test_state(state, message):
     current = load(RECOVERY_BT_TEST, {})
     current.update({"state": state, "message": message,
                     "at": int(time.time())})
-    save(RECOVERY_BT_TEST, current, 0o644)
+    save(RECOVERY_BT_TEST, current, 0o600)
 
 
 def recovery_bt_test(requester_mac=""):
@@ -786,7 +765,7 @@ def recovery_bt_test(requester_mac=""):
     save(RECOVERY_BT_TEST,
          {"state": "running", "message": "Test en cours…",
           "at": int(time.time()), "count": count + 1,
-          "window_until": window_until}, 0o644)
+          "window_until": window_until}, 0o600)
 
     def work():
         try:
@@ -839,7 +818,15 @@ def recovery_bt_test(requester_mac=""):
         state = load(RECOVERY_BT_TEST, {})
         state.update({"state": "ok" if ok else "err",
                       "message": message, "at": int(time.time())})
-        save(RECOVERY_BT_TEST, state, 0o644)
+        if ok:
+            # Appareil confirmé par l'arrivée du test : seul
+            # destinataire possible du vrai fichier, même fenêtre.
+            state.update({"confirmed_mac": mac, "score": score,
+                          "label": label,
+                          "reasons": reason_labels(reasons)})
+        else:
+            state.pop("confirmed_mac", None)
+        save(RECOVERY_BT_TEST, state, 0o600)
 
     threading.Thread(target=work, daemon=True,
                      name="recovery-bt-test").start()
@@ -859,38 +846,132 @@ def generate_temp_password():
     return "-".join(raw[i:i + 4] for i in range(0, 20, 4))
 
 
-def recovery_enroll():
-    """Genere le fichier de recuperation en clair, a usage unique.
+def recovery_temp_file_text(temp, minutes):
+    """Contenu poussé par la carte vers le téléphone confirmé.
+    La robustesse vient de la génération par la carte, jamais
+    d'un fichier préparé à l'avance par l'opérateur."""
+    return ("droneviewer - mot de passe temporaire admin\n"
+            "Genere par la carte, a usage unique, valable %d "
+            "minutes\napres reception confirmee. Supprimez ce "
+            "fichier apres usage.\n\n"
+            "mot de passe temporaire: %s\n\n"
+            "Connectez-vous a l'admin (utilisateur droneviewer) "
+            "avec ce\ntemporaire. Le changement de mot de passe "
+            "sera demande\naussitot, avant tout autre acces. "
+            "Cinq essais maximum.\n" % (minutes, temp))
 
-    Le fichier porte un mot de passe temporaire robuste, pas le
-    mot de passe permanent. La carte ne garde que ses hash.
-    Regenerer invalide le precedent. Aucune MAC a saisir :
-    l'appareil est determine par scoring au moment de l'usage.
-    """
-    temp = generate_temp_password()
-    normalized = _temp_normalize(temp)
-    days = dvconfig.get_int("DV_RECOVERY_TOKEN_DAYS", 30)
-    expires = int(time.time()) + days * 86400
-    save(RECOVERY_FILE, {
-        "password_sha256": hashlib.sha256(
-            normalized.encode()).hexdigest(),
-        "temp_crypt": _crypt_hash(normalized),
-        "expires": expires,
-        "created": int(time.time()),
-    }, 0o600)
-    date = time.strftime("%Y-%m-%d", time.localtime(expires))
-    return ("droneviewer - recuperation du mot de passe admin\n"
-            "Fichier en clair, a usage unique. Gardez-le sur votre "
-            "telephone,\nsupprimez-le apres usage.\n\n"
-            "mot de passe temporaire: %s\n"
-            "expire le: %s\n\n"
-            "Usage, a cote de la carte : ouvrez la page publique "
-            "Recuperation\ndu portail, appui PWR de 1 a 3 secondes, "
-            "envoyez ce fichier en\nBluetooth a droneviewer dans "
-            "les 5 minutes, puis connectez-vous\na l'admin avec le "
-            "mot de passe temporaire ci-dessus.\n"
-            "Le changement de mot de passe sera demande aussitot.\n"
-            % (temp, date))
+
+def activate_temp_password(temp_crypt, now=None):
+    """Active le temporaire. Appelé seulement après transfert
+    Bluetooth confirmé complet : pas de doute de réception,
+    un échec d'envoi n'active rien. Hash seul conservé."""
+    now = int(time.time() if now is None else now)
+    until = now + dvconfig.get_int("DV_RECOVERY_RESET_SEC", 600)
+    attempts = dvconfig.get_int("DV_RECOVERY_LOGIN_ATTEMPTS", 5)
+    save(RECOVERY_OPEN, {"until": until, "temp_crypt": temp_crypt,
+                         "must_change": True,
+                         "attempts_left": attempts}, 0o600)
+    return until
+
+
+def _recovery_send_state(state, message):
+    os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
+    current = load(RECOVERY_SEND, {})
+    current.update({"state": state, "message": message,
+                    "at": int(time.time())})
+    save(RECOVERY_SEND, current, 0o600)
+
+
+def recovery_send_temp():
+    """Vrai envoi : la carte génère le temporaire et pousse le
+    fichier vers l'appareil confirmé par Test BT MAC, même
+    fenêtre PWR. Activation seulement après transfert confirmé
+    complet ; échec ou refus = temporaire jeté, non activé."""
+    if not _recovery_window_open():
+        return False, ("Fenêtre fermée : appui PWR de 1 à 3 s, "
+                       "Test BT MAC, puis envoi.")
+    test = load(RECOVERY_BT_TEST, {})
+    window_until = load(RECOVERY_WINDOW, {}).get("until", 0)
+    mac = _mac_norm(test.get("confirmed_mac", ""))
+    if (test.get("state") != "ok" or not mac
+            or test.get("window_until") != window_until):
+        return False, ("Appareil non confirmé : faites d'abord "
+                       "Test BT MAC dans cette fenêtre et "
+                       "vérifiez l'arrivée sur votre téléphone.")
+    # Historique admin assez riche : le score doit aussi passer.
+    # Sinon appui physique + test reçu portent la décision.
+    history = _mac_history_load()
+    admin_total = sum(item.get("admin", 0)
+                      for item in history.values()
+                      if isinstance(item, dict))
+    threshold = dvconfig.get_int("DV_RECOVERY_SCORE_MIN", 50)
+    if admin_total >= 3 and test.get("score", 0) < threshold:
+        return False, ("Score %d sous le seuil %d : envoi refusé. "
+                       "Connectez ou appairez votre téléphone, "
+                       "rapprochez-le, refaites Test BT MAC."
+                       % (test.get("score", 0), threshold))
+    current = load(RECOVERY_SEND, {})
+    if current.get("state") == "running" and \
+            time.time() - current.get("at", 0) < 120:
+        return False, "Envoi déjà en cours, patientez."
+    count = current.get("count", 0) \
+        if current.get("window_until") == window_until else 0
+    max_sends = dvconfig.get_int("DV_RECOVERY_SEND_MAX", 2)
+    if count >= max_sends:
+        return False, ("%d envois déjà faits dans cette fenêtre. "
+                       "Nouvel appui PWR pour rouvrir."
+                       % max_sends)
+    label = test.get("label") or ("..%s" % mac[-5:])
+    save(RECOVERY_SEND,
+         {"state": "running",
+          "message": "Envoi vers %s : acceptez le fichier sur "
+                     "votre téléphone…" % label,
+          "at": int(time.time()), "count": count + 1,
+          "window_until": window_until}, 0o600)
+
+    def work():
+        try:
+            temp = generate_temp_password()
+            temp_crypt = _crypt_hash(_temp_normalize(temp))
+            minutes = max(1, dvconfig.get_int(
+                "DV_RECOVERY_RESET_SEC", 600) // 60)
+            if not temp_crypt:
+                ok, message = False, ("Génération impossible sur "
+                                      "la carte, rien envoyé.")
+            else:
+                sent, detail = _obex_push(
+                    mac, recovery_temp_file_text(temp, minutes),
+                    "droneviewer-recuperation.txt")
+                if sent:
+                    activate_temp_password(temp_crypt)
+                    # Fenêtre refermée : plus d'envoi possible,
+                    # le temporaire vit sa courte durée.
+                    save(RECOVERY_WINDOW, {"until": 0}, 0o644)
+                    ok, message = True, (
+                        "Fichier reçu par %s, transfert confirmé. "
+                        "Mot de passe temporaire actif %d "
+                        "minutes : ouvrez l'admin et connectez-"
+                        "vous avec le temporaire du fichier. "
+                        "Changement demandé aussitôt."
+                        % (label, minutes))
+                else:
+                    ok, message = False, (
+                        "Envoi vers %s non confirmé : %s "
+                        "Temporaire jeté, non activé."
+                        % (label, detail))
+            _recovery_journal("envoi temporaire ..%s : %s" % (
+                mac[-5:], "transfert confirme, active"
+                if ok else "echec, non active"))
+        except Exception as exc:
+            ok, message = False, ("Envoi interrompu (%s). "
+                                  "Temporaire non activé." % exc)
+        _recovery_send_state("ok" if ok else "err", message)
+
+    threading.Thread(target=work, daemon=True,
+                     name="recovery-send").start()
+    return True, ("Envoi lancé vers %s : acceptez le fichier "
+                  "sur votre téléphone, résultat ci-dessous."
+                  % label)
 
 
 def _recovery_journal(message):
@@ -905,76 +986,30 @@ def _recovery_window_open():
 def recovery_status():
     opened = load(RECOVERY_OPEN, {})
     test = load(RECOVERY_BT_TEST, {})
+    send = load(RECOVERY_SEND, {})
+    window_until = load(RECOVERY_WINDOW, {}).get("until", 0)
+    confirmed = bool(
+        test.get("state") == "ok"
+        and _mac_norm(test.get("confirmed_mac", ""))
+        and test.get("window_until") == window_until
+        and window_until > time.time())
     return {
         "window_open": _recovery_window_open(),
-        "active": opened.get("until", 0) > time.time(),
-        "enrolled": os.path.exists(RECOVERY_FILE),
+        "active": temp_attempt_allowed(opened),
+        "confirmed": confirmed,
+        "confirmed_label": test.get("label", "") if confirmed else "",
         "bt_test": {"state": test.get("state", "idle"),
                     "message": test.get("message", "")},
+        "send": {"state": send.get("state", "idle"),
+                 "message": send.get("message", "")},
     }
 
 
-def _recovery_process_file(path):
-    """Valide un fichier recu en Bluetooth et active le mot de
-    passe temporaire. Le fichier n'est consomme qu'apres le
-    changement force reussi : si la courte fenetre expire avant
-    la connexion, un nouvel appui PWR permet de le representer.
-    """
-    try:
-        text = open(path, errors="replace").read(65536)
-    except OSError:
-        return False
-    enroll = load(RECOVERY_FILE, {})
-    # Nouveau format, puis ancien jeton hexadecimal deja distribue.
-    m = re.search(r"[A-Za-z2-9]{4}(?:-[A-Za-z2-9]{4}){4}", text)
-    old = re.search(r"[0-9a-fA-F]{4}(?:-[0-9a-fA-F]{4}){7}", text)
-    if not enroll or not (m or old):
-        _recovery_journal("fichier refuse : mot de passe temporaire "
-                          "absent ou aucun enrolement")
-        return False
-    if enroll.get("expires", 0) < time.time():
-        _recovery_journal("fichier refuse : fichier expire")
-        return False
-    temp_crypt = enroll.get("temp_crypt", "")
-    if m and enroll.get("password_sha256"):
-        normalized = _temp_normalize(m.group(0))
-        digest = hashlib.sha256(normalized.encode()).hexdigest()
-        valid = secrets.compare_digest(
-            digest, enroll.get("password_sha256", ""))
-    elif old and enroll.get("token_sha256"):
-        # Ancien fichier : son jeton devient le mot de passe
-        # temporaire, tape tel quel, tirets compris ou non.
-        normalized = _temp_normalize(old.group(0))
-        digest = hashlib.sha256(
-            old.group(0).replace("-", "").lower().encode()).hexdigest()
-        valid = secrets.compare_digest(
-            digest, enroll.get("token_sha256", ""))
-        temp_crypt = _crypt_hash(normalized) if valid else ""
-    else:
-        valid = False
-    if not valid or not temp_crypt:
-        _recovery_journal("fichier refuse : mot de passe temporaire "
-                          "invalide")
-        return False
-    requester = load(RECOVERY_REQUESTER, {})
-    requester_mac = requester.get("mac", "") \
-        if requester.get("until", 0) > time.time() else ""
-    accepted, _score, _reasons = recovery_mac_gate(requester_mac)
-    if not accepted:
-        _recovery_journal("fichier refuse : score MAC insuffisant")
-        return False
-    until = int(time.time()) + dvconfig.get_int(
-        "DV_RECOVERY_RESET_SEC", 600)
-    save(RECOVERY_OPEN, {"until": until, "temp_crypt": temp_crypt,
-                         "must_change": True}, 0o600)
-    _recovery_journal("mot de passe temporaire active, changement "
-                      "force au premier acces admin")
-    return True
-
-
 def recovery_consume():
-    """Apres changement force reussi : tout est invalide."""
-    for path in (RECOVERY_FILE, RECOVERY_OPEN, RECOVERY_REQUESTER):
+    """Après changement forcé ou volontaire : tout est invalidé,
+    y compris l'ancien enrôlement d'avant la refonte."""
+    for path in (RECOVERY_OPEN, RECOVERY_REQUESTER, RECOVERY_SEND,
+                 CONF["DV_ETC_DIR"] + "/recovery.json"):
         try:
             os.unlink(path)
         except OSError:
@@ -982,17 +1017,14 @@ def recovery_consume():
     save(RECOVERY_OPEN, {"until": 0}, 0o644)
 
 
-
 def _recovery_watcher():
-    """Surveille la fenetre ouverte par l'appui PWR de 1 a 3 s :
-    Bluetooth pairable et reception OBEX seulement pendant la
-    fenetre, fichiers valides puis effaces, 5 essais maximum."""
+    """Surveille la fenêtre ouverte par l'appui PWR de 1 à 3 s :
+    Bluetooth visible et pairable seulement pendant la fenêtre.
+    La carte pousse les fichiers, elle n'en reçoit plus aucun."""
     was_open = False
     last_observe = 0
     while True:
         try:
-            # Historique MAC pour le scoring : observation legere
-            # et reguliere, frequence d'apparition comprise.
             if time.time() - last_observe >= dvconfig.get_int(
                     "DV_RECOVERY_OBSERVE_SEC", 30):
                 last_observe = time.time()
@@ -1003,9 +1035,7 @@ def _recovery_watcher():
                 _recovery_journal("fenetre Bluetooth ouverte")
                 for cmd in (["bluetoothctl", "power", "on"],
                             ["bluetoothctl", "discoverable", "on"],
-                            ["bluetoothctl", "pairable", "on"],
-                            ["systemctl", "start",
-                             "droneviewer-obex.service"]):
+                            ["bluetoothctl", "pairable", "on"]):
                     try:
                         subprocess.run(cmd, capture_output=True,
                                        timeout=5)
@@ -1013,36 +1043,13 @@ def _recovery_watcher():
                         pass
             if was_open and not is_open:
                 _recovery_journal("fenetre Bluetooth fermee")
-                for cmd in (["bluetoothctl", "pairable", "off"],
-                            ["systemctl", "stop",
-                             "droneviewer-obex.service"]):
-                    try:
-                        subprocess.run(cmd, capture_output=True,
-                                       timeout=5)
-                    except Exception:
-                        pass
+                try:
+                    subprocess.run(["bluetoothctl", "pairable",
+                                    "off"], capture_output=True,
+                                   timeout=5)
+                except Exception:
+                    pass
             was_open = is_open
-            if is_open:
-                os.makedirs(RECOVERY_INBOX, exist_ok=True)
-                for name in sorted(os.listdir(RECOVERY_INBOX)):
-                    path = os.path.join(RECOVERY_INBOX, name)
-                    if not os.path.isfile(path):
-                        continue
-                    ok = _recovery_process_file(path)
-                    try:
-                        os.unlink(path)
-                    except OSError:
-                        pass
-                    if ok:
-                        save(RECOVERY_WINDOW, {"until": 0}, 0o644)
-                        break
-                    attempts = window.get("attempts", 0) + 1
-                    window["attempts"] = attempts
-                    if attempts >= 5:
-                        window["until"] = 0
-                        _recovery_journal("fenetre fermee : trop "
-                                          "d'essais")
-                    save(RECOVERY_WINDOW, window, 0o644)
         except Exception as exc:
             _recovery_journal("erreur surveillance : %s" % exc)
         time.sleep(2)
@@ -1899,26 +1906,25 @@ deux cas.</p>
 <input name="new" type="password" placeholder="Nouveau mot de passe (8+)" required>
 <input name="confirm" type="password" placeholder="Confirmer" required>
 <button>Changer le mot de passe</button></form>
-<p>Récupération Bluetooth : fichier en clair, mot de passe
-temporaire robuste à usage unique, 30 jours. À garder sur le
-téléphone, supprimer après usage. En terrain, entrée publique
-« Récupération » du portail, à côté de la carte.</p>
-<form method="post" action="/recovery/enroll">
-<button>Générer le fichier de récupération</button></form>
 </fieldset>
-<p>Test BT MAC : appui PWR de 1 à 3 s, écran Bluetooth du
-téléphone ouvert, puis ce bouton. La carte désigne l'appareil
-candidat du scoring et lui pousse un fichier de test sans
-secret : vérifiez qu'il arrive bien sur votre téléphone, avant
-le vrai envoi.</p>
+<p>Récupération : rien à préparer. À côté de la carte, page
+publique « Récupération » : appui PWR de 1 à 3 s, Test BT MAC,
+puis la carte génère un temporaire robuste et pousse le fichier
+vers votre téléphone confirmé. Actif seulement après transfert
+confirmé, 10 minutes, changement forcé.</p>
 <form method="post" action="/recovery/bt-test">
 <button>Test BT MAC</button></form>
 <p id="bttest">{bt_test_result}</p>
+<form method="post" action="/recovery/send-temp">
+<button>Envoyer le mot de passe temporaire à cet appareil</button></form>
+<p id="btsend">{bt_send_result}</p>
 <script>
 function pollBt(){{fetch(location.pathname.replace(/\\/$/,"")
 +"/recovery/status.json").then(function(r){{return r.json();}})
 .then(function(d){{if(d.bt_test&&d.bt_test.message)
-document.getElementById("bttest").textContent=d.bt_test.message;}})
+document.getElementById("bttest").textContent=d.bt_test.message;
+if(d.send&&d.send.message)
+document.getElementById("btsend").textContent=d.send.message;}})
 .catch(function(){{}});}}
 setInterval(pollBt,3000);
 </script>
@@ -2149,17 +2155,6 @@ if(form.dataset.dvSubmitted){{e.preventDefault();return;}}
 form.dataset.dvSubmitted="1";
 var btn=e.submitter||form.querySelector("button");
 dvMarkPending(form,btn);
-// Telechargement (fichier de recuperation) : pas de rechargement,
-// le retour se fait ici et le bouton se reactive.
-if((form.getAttribute("action")||"").indexOf("/recovery/enroll")>=0){{
-setTimeout(function(){{
-delete form.dataset.dvSubmitted;
-try{{sessionStorage.removeItem("dv-pending");}}catch(err){{}}
-if(btn&&btn.dataset.dvOld){{btn.textContent=btn.dataset.dvOld;
-delete btn.dataset.dvOld;btn.classList.remove("dv-busy");}}
-dvToast(true,"Fichier de récupération généré : "
-+"vérifiez le téléchargement.");
-}},1500);}}
 }});
 }});
 (function dvRestore(){{
@@ -2435,14 +2430,13 @@ class Handler(BaseHTTPRequestHandler):
             state = ("Mot de passe temporaire actif : connectez-vous "
                      "à l'admin avec celui du fichier. Changement "
                      "demandé aussitôt.")
+        elif status["confirmed"]:
+            state = ("Appareil confirmé %s : envoyez le mot de "
+                     "passe temporaire à cet appareil."
+                     % status["confirmed_label"])
         elif status["window_open"]:
-            state = ("Fenêtre Bluetooth ouverte : envoyez le fichier "
-                     "de récupération à droneviewer maintenant.")
-        elif not status["enrolled"]:
-            state = ("Aucun fichier de récupération généré. Au calme, "
-                     "dans l'admin, rubrique Accès à "
-                     "l'administration, générez-en un et gardez-le "
-                     "sur le téléphone.")
+            state = ("Fenêtre ouverte : écran Bluetooth du "
+                     "téléphone ouvert, puis Test BT MAC.")
         else:
             state = "Fenêtre fermée : appui PWR de 1 à 3 s sur la carte."
         self._send(200, "<!doctype html><html lang=\"fr\"><meta "
@@ -2453,13 +2447,19 @@ class Handler(BaseHTTPRequestHandler):
                    "margin:1rem;max-width:26rem;line-height:1.5\">"
                    "<h1>Mot de passe admin perdu</h1>"
                    "<p>À faire à côté de la carte.</p>"
-                   "<ol><li>Appui <b>PWR de 1 à 3 s</b> sur la carte."
-                   "</li><li>Envoyez <b>droneviewer-recuperation.txt"
-                   "</b> en Bluetooth à <b>droneviewer</b>, dans les "
-                   "5 minutes.</li>"
-                   "<li>Connectez-vous à l'admin avec le <b>mot de "
-                   "passe temporaire</b> du fichier. Le changement "
-                   "sera demandé aussitôt.</li></ol>"
+                   "<ol><li>Appui <b>PWR de 1 à 3 s</b> sur la carte, "
+                   "écran Bluetooth du téléphone ouvert.</li>"
+                   "<li><b>Test BT MAC</b> : vérifiez que le fichier "
+                   "de test arrive sur votre téléphone, acceptez-le."
+                   "</li><li><b>Envoyer le mot de passe temporaire"
+                   "</b> : la carte le génère et pousse le fichier "
+                   "vers ce téléphone. Acceptez-le.</li>"
+                   "<li>Connectez-vous à l'admin avec le <b>temporaire"
+                   "</b> du fichier reçu. Changement demandé "
+                   "aussitôt.</li></ol>"
+                   "<p>Rien à préparer à l'avance. iOS ne reçoit pas "
+                   "de fichier Bluetooth : secours par SSH avec clé, "
+                   "ou téléphone Android à côté de la carte.</p>"
                    "<p id=\"state\"><b>" + html.escape(state) +
                    "</b></p>"
                    "<form method=\"post\" "
@@ -2469,11 +2469,8 @@ class Handler(BaseHTTPRequestHandler):
                    "b.textContent='En cours…';return true;\">"
                    "<button>Je suis à côté de la carte</button>"
                    "</form>"
-                   "<p>Avant le vrai envoi, vérifiez l'appareil "
-                   "visé : fenêtre ouverte, écran Bluetooth du "
-                   "téléphone ouvert, puis Test BT MAC. Un "
-                   "fichier de test sans secret est poussé vers "
-                   "l'appareil candidat.</p>"
+                   "<p>1. Vérifiez l'appareil visé, fichier de test "
+                   "sans secret :</p>"
                    "<form method=\"post\" "
                    "action=\"recovery/bt-test\" "
                    "onsubmit=\"var b=this.querySelector('button');"
@@ -2483,6 +2480,17 @@ class Handler(BaseHTTPRequestHandler):
                    "</form>"
                    "<p id=\"bttest\"><b>" + html.escape(
                        status["bt_test"]["message"]) + "</b></p>"
+                   "<p>2. Seulement si le test est arrivé sur votre "
+                   "téléphone :</p>"
+                   "<form method=\"post\" "
+                   "action=\"recovery/send-temp\" "
+                   "onsubmit=\"var b=this.querySelector('button');"
+                   "if(b.disabled)return false;b.disabled=true;"
+                   "b.textContent='En cours…';return true;\">"
+                   "<button>Envoyer le mot de passe temporaire à "
+                   "cet appareil</button></form>"
+                   "<p id=\"btsend\"><b>" + html.escape(
+                       status["send"]["message"]) + "</b></p>"
                    "<p><a id=\"adminlink\" href=\"/admin\">Ouvrir "
                    "l'admin</a> · <a href=\"/\">Retour à la vidéo</a>"
                    "</p>"
@@ -2494,14 +2502,18 @@ class Handler(BaseHTTPRequestHandler):
                    ".then(function(d){var t=d.active?"
                    "'Mot de passe temporaire actif : connectez-vous "
                    "avec celui du fichier.':"
-                   "d.window_open?'Fenêtre Bluetooth ouverte : "
-                   "envoyez le fichier maintenant.':"
+                   "d.confirmed?'Appareil confirmé : envoyez le "
+                   "temporaire à cet appareil.':"
+                   "d.window_open?'Fenêtre ouverte : Test BT MAC.':"
                    "'Fenêtre fermée : appui PWR de 1 à 3 s.';"
                    "document.getElementById('state').innerHTML="
                    "'<b>'+t+'</b>';"
                    "if(d.bt_test&&d.bt_test.message)"
                    "document.getElementById('bttest').textContent="
                    "d.bt_test.message;"
+                   "if(d.send&&d.send.message)"
+                   "document.getElementById('btsend').textContent="
+                   "d.send.message;"
                    "}).catch(function(){});}"
                    "setInterval(poll,3000);"
                    "</script></body></html>")
@@ -2876,6 +2888,8 @@ class Handler(BaseHTTPRequestHandler):
                 CONF["DV_YOUTUBE_RTMP_PLACEHOLDER"], quote=True),
             bt_test_result=html.escape(
                 load(RECOVERY_BT_TEST, {}).get("message", "")),
+            bt_send_result=html.escape(
+                load(RECOVERY_SEND, {}).get("message", "")),
             admin_port=dvconfig.get_int("DV_ADMIN_PORT", 8080),
             admin_port_checked=(" checked" if admin_expose_port() else ""),
             password_disabled=(" disabled"
@@ -2905,6 +2919,16 @@ class Handler(BaseHTTPRequestHandler):
             ok, message = recovery_bt_test(mac)
             if not ok:
                 _bt_test_state("err", message)
+            self._recovery_page()
+            return
+        if path == "/recovery/send-temp" and \
+                not self.headers.get("Authorization"):
+            # Envoi public : fenêtre PWR + appareil confirmé par
+            # le test exigés, activation après transfert confirmé.
+            self._record_requester()
+            ok, message = recovery_send_temp()
+            if not ok:
+                _recovery_send_state("err", message)
             self._recovery_page()
             return
         if not self._auth():
@@ -2943,9 +2967,8 @@ class Handler(BaseHTTPRequestHandler):
                                   "recuperation, temporaire invalide")
                 self._send(200, "<p>Mot de passe changé. "
                                 "Reconnectez-vous à l'admin avec le "
-                                "nouveau, supprimez le fichier de "
-                                "récupération et régénérez-en un au "
-                                "calme.</p>")
+                                "nouveau et supprimez le fichier "
+                                "reçu sur le téléphone.</p>")
             else:
                 self._forced_change_page(message)
             return
@@ -3254,14 +3277,11 @@ class Handler(BaseHTTPRequestHandler):
                 _bt_test_state("err", message)
             self._redirect(ok, message)
             return
-        elif path == "/recovery/enroll":
-            if current_mode() == "ap":
-                self._redirect(False, "Indisponible en mode point "
-                                      "d'accès.")
-                return
-            self._send_download(
-                "droneviewer-recuperation.txt",
-                recovery_enroll())
+        elif path == "/recovery/send-temp":
+            ok, message = recovery_send_temp()
+            if not ok:
+                _recovery_send_state("err", message)
+            self._redirect(ok, message)
             return
         elif path == "/password":
             if current_mode() == "ap":
@@ -3271,8 +3291,8 @@ class Handler(BaseHTTPRequestHandler):
             ok, message = change_password(
                 get("current"), get("new"), get("confirm"))
             if ok:
-                # L'ancien fichier de recuperation ne doit pas
-                # survivre a un changement volontaire.
+                # Un temporaire actif ne doit pas survivre a un
+                # changement volontaire.
                 recovery_consume()
             self._redirect(ok, message)
             return
