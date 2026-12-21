@@ -455,6 +455,45 @@ def social_state_text():
     return "aucune session publiée"
 
 
+_pending_cache = {"ts": 0, "value": None}
+
+
+def _update_repo():
+    """Depot GitHub configure comme source de mise a jour, ou ""."""
+    source = load(UPDATE_CONFIG, {}).get("source", "") or ""
+    match = re.search(r"([\w.-]+/[\w.-]+?)(?:\.git)?$", source.strip())
+    if match and ("://" not in source or "github.com" in source):
+        return match.group(1)
+    return ""
+
+
+def pending_commits(current):
+    """Commits de la branche principale GitHub en avance sur la
+    version installee (compare v<version>...main, champ ahead_by).
+    None si inconnu : hors ligne, source non GitHub, tag absent.
+    Cache 10 min : l'admin interroge /update.json toutes les 3 s.
+    Lecture seule, ne declenche jamais de mise a jour."""
+    now = time.time()
+    if now - _pending_cache["ts"] < 600:
+        return _pending_cache["value"]
+    value = None
+    repo = _update_repo()
+    if repo and current and current != "inconnue" \
+            and internet_status():
+        try:
+            url = ("https://api.github.com/repos/%s/compare/v%s...main"
+                   % (repo, current.lstrip("v")))
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "droneviewer-admin",
+                "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                value = int(json.load(resp)["ahead_by"])
+        except Exception:
+            value = None
+    _pending_cache.update(ts=now, value=value)
+    return value
+
+
 def update_status():
     st = load(UPDATE_STATE, {})
     try:
@@ -467,6 +506,8 @@ def update_status():
     st.setdefault("repo", st["source"])
     st.setdefault("status", "unknown")
     st.setdefault("message", "")
+    st["internet"] = internet_status()
+    st["pending_commits"] = pending_commits(st["current"])
     return st
 
 
@@ -841,6 +882,14 @@ jusqu'à l'arrêt manuel ou le redémarrage.</p>
 </details>
 <details class="card"{open_update} style="order:{ord_maj}"><summary id="maj">Mise à jour</summary>
 <p>Version installée : <b>{version}</b></p>
+<p><b>Jamais automatique :</b> rien ne s'installe tout seul, ni au
+démarrage, ni à la connexion. La mise à jour ne part que sur votre
+intention, par le bouton ci-dessous, et seulement quand droneviewer
+est connecté à internet ; sinon les boutons restent grisés.</p>
+<p id="updnet">État internet : vérification…</p>
+<p id="updpending">Commits en attente de synchro : vérification…</p>
+<p><button type="button" onclick="showTab('news')">Voir les derniers
+commits dans l'onglet News</button></p>
 <form method="post" action="/update">
 <label>URL du dépôt source (GitHub en cible)<br>
 <input type="text" name="source" size="52" value="{update_source}"
@@ -866,6 +915,16 @@ function pollUpd(){{fetch(location.pathname.replace(/\\/$/,"")+"/update.json")
 .then(function(r){{return r.json();}}).then(function(d){{
 document.getElementById("updstate").textContent=
 (d.message||d.status||"")+(d.latest?" (dernière : "+d.latest+")":"");
+var p=document.getElementById("updpending");
+if(d.pending_commits===null||d.pending_commits===undefined)
+p.textContent="Commits en attente de synchro : inconnu "
++"(pas d'internet, ou compteur indisponible).";
+else if(d.pending_commits===0)
+p.textContent="Commits en attente de synchro : 0, "
++"le dépôt GitHub n'a rien de plus que la version installée.";
+else p.textContent="Commits en attente de synchro : "
++d.pending_commits+" commit(s) sur GitHub au-delà de la version "
++"installée, pas encore dans une release installée ici.";
 }}).catch(function(){{}});}}
 pollUpd();setInterval(pollUpd,3000);
 </script></details>
@@ -1051,6 +1110,12 @@ el.disabled=!internet;
 el.title=internet?"":"Nécessite internet : activez l'Internet Gateway (hotspot du téléphone) ou passez en mode client. Voir la section Wi-Fi connus.";
 el.style.opacity=internet?"":"0.45";
 }});
+var net=document.getElementById("updnet");
+if(net)net.textContent=internet
+?"État internet : connecté, mise à jour proposée ci-dessous."
+:"État internet : pas de connexion, boutons de mise à jour "
++"grisés. Connectez droneviewer à internet (box en mode client "
++"ou Internet Gateway en AP) pour les activer.";
 }}
 function pollDeps(){{fetch(location.pathname.replace(/\\/$/,"")+"/internet.json")
 .then(function(r){{return r.json();}})
@@ -1667,6 +1732,16 @@ class Handler(BaseHTTPRequestHandler):
                 save(UPDATE_STATE, {
                     "status": "unknown",
                     "message": "Source enregistrée : " + (src or "(vide)")},
+                    0o644)
+            elif not internet_status():
+                # Jamais automatique, et propose seulement en ligne :
+                # les boutons sont grises hors ligne, ce garde-fou
+                # couvre aussi un POST direct.
+                os.makedirs("/run/droneviewer", exist_ok=True)
+                save(UPDATE_STATE, {
+                    "status": "error",
+                    "message": "Mise à jour refusée : droneviewer "
+                               "n'est pas connecté à internet."},
                     0o644)
             elif get("action") == "check":
                 subprocess.run(["python3", UPDATER, "check"],

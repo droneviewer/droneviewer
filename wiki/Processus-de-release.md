@@ -36,7 +36,14 @@ du code non éprouvé.
    **Mise à jour** — la carte tire la dernière release publiée,
    vérifie le checksum, sauvegarde le code actuel, installe,
    redémarre et revient en arrière toute seule si quelque chose
-   casse. Jamais pendant un flux.
+   casse. Jamais pendant un flux. Jamais automatique non plus :
+   rien ne s'installe sans intention explicite de l'opérateur, le
+   bouton n'est proposé que lorsque la carte est connectée à
+   internet (grisé sinon, avec l'état affiché), et l'admin montre
+   le compteur de commits en attente de synchro — les commits du
+   dépôt GitHub au-delà de la version installée, pas encore dans
+   une release installée — avec un lien vers l'onglet News qui les
+   liste.
 
 ## Règles
 
