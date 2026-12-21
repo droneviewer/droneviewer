@@ -23,8 +23,8 @@ Les adresses, SSID, MAC et noms de fichiers personnels sont pixelisés sur ces v
 ![Administration](images/admin.png)
 *Administration protégée par mot de passe (maquette fidèle au code, données simulées, SSID masqués, adresses pixelisées).*
 
-![Analytics](images/analytics.png)
-*Dashboard analytics de troubleshoot (maquette, données simulées, IP/MAC/hostnames pixelisés).*
+![Page analytics de dépannage avec courbes système, réseau, clients et sessions, données simulées](images/analytics.png)
+*Analytics de dépannage : CPU, température, réseau, débit WebRTC et sessions sur une même timeline, données simulées.*
 
 
 ## Prérequis

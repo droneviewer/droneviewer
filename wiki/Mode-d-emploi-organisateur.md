@@ -216,8 +216,8 @@ dépannage.
 ![Administration](images/admin.png)
 *Administration (maquette fidèle au code, données simulées, SSID masqués).*
 
-![Analytics](images/analytics.png)
-*Dashboard analytics (maquette, données simulées, identifiants pixelisés).*
+![Page analytics de dépannage avec courbes système, réseau, clients et sessions, données simulées](images/analytics.png)
+*Analytics de dépannage : CPU, température, réseau, débit WebRTC et sessions sur une même timeline, données simulées.*
 
 ## Internet Gateway
 

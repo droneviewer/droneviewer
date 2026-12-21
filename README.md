@@ -132,6 +132,9 @@ Le prototype de référence sait notamment :
 ![Page d'accueil captive](wiki/images/captive.png)
 *Page d'accueil du portail captif : bienvenue, bouton vidéo, mode d'emploi express.*
 
+![Page analytics de dépannage avec courbes système, réseau, clients et sessions, données simulées](wiki/images/analytics.png)
+*Analytics de dépannage : CPU, température, réseau, débit WebRTC et sessions sur une même timeline, données simulées.*
+
 ## Configuration unique
 
 Toutes les URL appelées ou affichées par droneviewer — admin, portail
