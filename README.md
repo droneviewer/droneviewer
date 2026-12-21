@@ -17,6 +17,20 @@ d’une immersion monoculaire, pas d’une vraie stéréoscopie.
 
 ![Les mêmes personnages devant un téléviseur montrant la vue aérienne du village, la carte droneviewer sur la table](docs/salon.jpg)
 
+## Respect du matériel et des garanties
+
+droneviewer a été pensé dans le plus strict respect de l'intégrité du
+drone, de l'application DJI et du téléphone du pilote, afin de maintenir
+leurs garanties respectives. La solution n'est **absolument pas
+intrusive** : aucune modification du drone, aucun firmware alternatif,
+aucune application modifiée, aucun root, aucun contournement.
+
+Seules les **fonctionnalités natives** sont exploitées : la diffusion
+RTMP personnalisée prévue par l'application du constructeur, le Wi-Fi
+standard du téléphone, et le navigateur des spectateurs. Tout le reste
+se passe sur la carte droneviewer, un appareil séparé, qui reçoit le
+flux et le redistribue localement.
+
 ## Intention
 
 Un vol de drone est souvent contemplatif pour le pilote et passif pour les
