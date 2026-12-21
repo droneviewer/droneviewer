@@ -15,11 +15,18 @@ aucun mot de passe Wi-Fi.
    de passe.
 4. La vidéo s'affiche. Icônes : plein écran, masque SBS pour visionnage
    type Cardboard, correction lentille, galerie des vidéos enregistrées.
+   En masque, une petite cible au centre de chaque œil sert à viser :
+   bougez la tête, le menu vient sous la cible, visez un bouton environ
+   une seconde pour le déclencher. Sans mouvement, l'interface
+   disparaît pour libérer la vue ; un mouvement la fait revenir.
+   Selon le navigateur, le gyroscope peut demander une autorisation
+   ou rester indisponible en http local : le toucher fonctionne alors.
 5. Si le bouton ne bascule pas, tapez à la main l'adresse indiquée sur la
    page d'accueil : `http://192.168.4.1/` en mode point d'accès, ou
    `droneviewer.local`.
-6. « Pas de vidéo pour le moment » signifie simplement que le drone ne
-   diffuse pas encore.
+6. Tant que le drone ne diffuse pas, un village en traveling lent
+   remplace l'écran noir. Dès que le flux réel arrive, il prend la
+   place automatiquement ; si le flux se perd, l'attente revient.
 
 La séquence complète, en captures, est dans
 [Sur le terrain en mode point d'accès](Sur-le-terrain-en-mode-point-d-acces).

@@ -6,8 +6,11 @@ button { font: inherit; cursor: pointer; }
 
 /* --- Portail video --- */
 #stage { position: fixed; inset: 0; background: #000; overflow: hidden; }
-#video, #sbsCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-#video { object-fit: contain; background: #000; }
+#video, #waitVideo, #sbsCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#video { object-fit: contain; background: #000; opacity: 0; transition: opacity .5s; }
+body.live #video { opacity: 1; }
+#waitVideo { object-fit: cover; background: #000; }
+body.sbs #waitVideo { visibility: hidden; }
 #sbsCanvas { display: none; }
 body.sbs #video { visibility: hidden; }
 body.sbs #sbsCanvas { display: block; }
@@ -15,7 +18,37 @@ body.sbs #sbsCanvas { display: block; }
   gap: .6rem; align-items: center; justify-content: center; flex-wrap: wrap;
   padding: .8rem; background: linear-gradient(transparent, rgba(0,0,0,.75));
   transition: opacity .4s; }
-body.idle #hud { opacity: 0; pointer-events: none; }
+body.idle #hud, body.idle #orga, body.idle #status,
+body.idle #sbsMenu, body.idle #reticles {
+  opacity: 0; pointer-events: none; }
+#hud, #orga, #status, #sbsMenu, #reticles { transition: opacity .4s; }
+/* Cible regard : point + anneau de progression, centre de chaque oeil. */
+#reticles { display: none; }
+body.sbs #reticles { display: block; }
+.reticle { position: absolute; top: 50%; width: 34px; height: 34px;
+  margin: -17px 0 0 -17px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.85);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.35); }
+.reticle::after { content: ""; position: absolute; left: 50%; top: 50%;
+  width: 5px; height: 5px; margin: -2.5px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 3px #000; }
+.reticle.left { left: 25%; }
+.reticle.right { left: 75%; }
+.reticle .ring { position: absolute; inset: -6px; border-radius: 50%;
+  background: conic-gradient(#35d07f calc(var(--p, 0) * 1turn),
+              transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+/* Menu masque : meme menu dans chaque oeil, bas de la vue. */
+#sbsMenu { position: absolute; inset: 0; display: none; }
+body.sbs #sbsMenu:not([hidden]) { display: block; }
+#sbsMenu .eye { position: absolute; bottom: 7%; width: 50%;
+  display: flex; flex-direction: column; align-items: center; gap: .55rem; }
+#sbsMenu .eye.left { left: 0; }
+#sbsMenu .eye.right { right: 0; }
+#sbsMenu button { min-width: 11rem; padding: .8rem 1.1rem; border-radius: 999px;
+  background: rgba(10,14,18,.72); color: #fff;
+  border: 1px solid rgba(255,255,255,.45); font-size: 1.02rem; }
 #hud button { background: rgba(20,20,20,.85); color: #fff; border: 1px solid #555;
   border-radius: 999px; padding: .65rem 1.2rem; font-size: 1rem; }
 #hud button[aria-pressed="true"] { background: #1c6dd9; border-color: #1c6dd9; }

@@ -12,8 +12,24 @@
 <div id="stage">
   <!-- Un seul flux décodé. En mode SBS, ce même élément vidéo est dessiné
        deux fois dans le canvas : synchronisation par construction. -->
+  <!-- Attente : village en traveling lent, boucle locale legere.
+       Remplace l'ecran noir tant qu'aucun flux reel n'arrive ; mise en
+       pause des que le direct joue (un seul decodage a la fois). -->
+  <video id="waitVideo" src="attente.mp4" autoplay muted loop playsinline
+         aria-hidden="true"></video>
   <video id="video" autoplay muted playsinline></video>
   <canvas id="sbsCanvas"></canvas>
+  <!-- Cible regard Cardboard : un point au centre de chaque oeil.
+       Le menu SBS bouge avec la tete (gyroscope), viser un bouton
+       environ une seconde le declenche. -->
+  <div id="reticles" aria-hidden="true">
+    <span class="reticle left"><span class="ring"></span></span>
+    <span class="reticle right"><span class="ring"></span></span>
+  </div>
+  <nav id="sbsMenu" aria-label="Commandes masque" hidden>
+    <div class="eye left"></div>
+    <div class="eye right"></div>
+  </nav>
   <div id="status"><span class="dot"></span><span id="statusText">Connexion à la vidéo…</span></div>
   <nav id="hud" aria-label="Commandes">
     <button id="btnFullscreen" class="icon-btn" type="button" aria-label="Plein écran" title="Plein écran"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -38,6 +54,15 @@
 <script>
 "use strict";
 const video = document.getElementById("video");
+const waitVideo = document.getElementById("waitVideo");
+let live = false;
+function setLive(on) {
+  if (live === on) return;
+  live = on;
+  document.body.classList.toggle("live", on);
+  if (on) { waitVideo.pause(); }
+  else { waitVideo.play().catch(() => {}); }
+}
 const statusEl = document.getElementById("status");
 const statusText = document.getElementById("statusText");
 let pc = null, reconnectTimer = null;
@@ -56,7 +81,9 @@ async function connectWhep(url) {
   peer.ontrack = (ev) => { video.srcObject = ev.streams[0] || new MediaStream([ev.track]); };
   peer.onconnectionstatechange = () => {
     if (peer.connectionState === "connected") setStatus("ok", "Vidéo en direct");
-    if (["failed", "disconnected", "closed"].includes(peer.connectionState)) scheduleReconnect();
+    if (["failed", "disconnected", "closed"].includes(peer.connectionState)) {
+      setLive(false); scheduleReconnect();
+    }
   };
   await peer.setLocalDescription(await peer.createOffer());
   // Attendre la collecte ICE complète (candidats hôte uniquement, rapide sur LAN)
@@ -85,6 +112,7 @@ async function connect() {
     try { pc = await connectWhep(url); return; }
     catch (e) { /* essayer l'URL suivante (go2rtc par defaut, puis MediaMTX) */ }
   }
+  setLive(false);
   setStatus("err", "Pas de vidéo pour le moment — le drone diffuse-t-il ? Nouvel essai…");
   scheduleReconnect();
 }
@@ -92,7 +120,9 @@ function scheduleReconnect() {
   clearTimeout(reconnectTimer);
   reconnectTimer = setTimeout(connect, window.DV_CONFIG.reconnectDelayMs);
 }
-video.addEventListener("playing", () => setStatus("ok", "Vidéo en direct"));
+video.addEventListener("playing", () => {
+  setLive(true); setStatus("ok", "Vidéo en direct");
+});
 /* Watchdog: a stale WebRTC session can stay "connected" with a black
    picture after the producer changes (e.g. intra-refresh test then a
    normal stream). If currentTime stops advancing, reconnect. */
@@ -102,7 +132,9 @@ setInterval(() => {
   if (video.readyState >= 2 && video.currentTime !== lastTime) {
     lastTime = video.currentTime; staleCount = 0; return;
   }
-  if (++staleCount >= 2) { staleCount = 0; lastTime = -1; scheduleReconnect(); }
+  if (++staleCount >= 2) {
+    staleCount = 0; lastTime = -1; setLive(false); scheduleReconnect();
+  }
 }, 4000);
 connect();
 
@@ -212,15 +244,16 @@ function drawSbs() {
   if (!sbsRunning) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  if (video.readyState >= 2) {
+  const src = (live && video.readyState >= 2) ? video : waitVideo;
+  if (src.readyState >= 2 && src.videoWidth) {
     if (gl) {
       gl.viewport(0, 0, w, h);
       gl.bindTexture(gl.TEXTURE_2D, glTexture);
-      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); } catch (e) {}
+      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); } catch (e) {}
       // Recadrage "cover" centré, sans déformation : le centre du flux
       // d'origine est au centre de chaque œil, le recadrage éventuel est
       // symétrique autour du centre (jamais calé à gauche).
-      const eyeAspect = (w / 2) / h, videoAspect = video.videoWidth / video.videoHeight;
+      const eyeAspect = (w / 2) / h, videoAspect = src.videoWidth / src.videoHeight;
       const cover = Math.min(1, videoAspect / eyeAspect);
       gl.uniform1f(gl.getUniformLocation(glProgram, "eyeAspect"), eyeAspect);
       gl.uniform2f(gl.getUniformLocation(glProgram, "srcScale"),
@@ -233,15 +266,16 @@ function drawSbs() {
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
       const eyeW = w / 2, eyeAspect = eyeW / h;
-      const vw = video.videoWidth, vh = video.videoHeight;
+      const vw = src.videoWidth, vh = src.videoHeight;
       let sw = vw, sh = vh;
       if (vw / vh > eyeAspect) sw = vh * eyeAspect; else sh = vw / eyeAspect;
       const sx = (vw - sw) / 2, sy = (vh - sh) / 2;  // centre source conservé
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, eyeW, h);
-      ctx.drawImage(video, sx, sy, sw, sh, eyeW, 0, eyeW, h);
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, eyeW, h);
+      ctx.drawImage(src, sx, sy, sw, sh, eyeW, 0, eyeW, h);
     }
   }
-  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(drawSbs);
+  const active = (live && video.readyState >= 2) ? video : waitVideo;
+  if (active.requestVideoFrameCallback) active.requestVideoFrameCallback(drawSbs);
   else requestAnimationFrame(drawSbs);
 }
 function startSbs() {
@@ -249,6 +283,110 @@ function startSbs() {
   sbsRunning = true; drawSbs();
 }
 function stopSbs() { sbsRunning = false; }
+
+/* ---------- Regard Cardboard et masquage au repos ----------
+   Menu SBS duplique par oeil, deplace par le gyroscope : la cible
+   reste au centre de chaque oeil, c'est le menu qui vient sous le
+   regard. Viser un bouton ~1,1 s le declenche (anneau de progression).
+   Sans mouvement de tete ni toucher pendant 3 s, toute l'interface
+   disparait ; un mouvement la fait revenir.
+   Limite navigateur : gyroscope/accelerometre peuvent exiger un
+   contexte securise ou une autorisation (iOS) ; en http local selon
+   le navigateur, le toucher reste alors le moyen de commande. */
+const sbsMenu = document.getElementById("sbsMenu");
+const reticles = document.getElementById("reticles");
+const sbsActions = [
+  ["Plein écran", () => document.getElementById("btnFullscreen").click()],
+  ["Correction lentille", () => btnDistort.click()],
+  ["Quitter le masque", () => btnSbs.click()],
+  ["Vidéos enregistrées", () => { location.href = "/media"; }]
+];
+for (const eye of sbsMenu.querySelectorAll(".eye")) {
+  for (const [label, action] of sbsActions) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label; b.dataset.label = label;
+    b.addEventListener("click", action);
+    eye.appendChild(b);
+  }
+}
+let headBase = null, headNow = null, dwellBtn = null, dwellSince = 0;
+function angleDelta(a, b) {
+  let d = a - b;
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  return d;
+}
+function onOrientation(e) {
+  if (e.alpha === null && e.beta === null && e.gamma === null) return;
+  const now = { alpha: e.alpha || 0, beta: e.beta || 0, gamma: e.gamma || 0 };
+  if (headNow) {
+    const moved = Math.abs(angleDelta(now.alpha, headNow.alpha)) +
+                  Math.abs(now.beta - headNow.beta) +
+                  Math.abs(now.gamma - headNow.gamma);
+    if (moved > 1.2) poke();          // la tete bouge : interface visible
+  }
+  headNow = now;
+  if (!document.body.classList.contains("sbs")) return;
+  if (!headBase) headBase = now;
+  // Le menu suit la tete a contre-sens, borne, pour etre vise par la cible.
+  const yaw = angleDelta(now.alpha, headBase.alpha);
+  const pitch = now.beta - headBase.beta;
+  const x = Math.max(-160, Math.min(160, -yaw * 7));
+  const y = Math.max(-110, Math.min(110, pitch * 7));
+  sbsMenu.style.transform = "translate(" + x + "px," + y + "px)";
+  checkDwell();
+}
+function checkDwell() {
+  if (!document.body.classList.contains("sbs") ||
+      document.body.classList.contains("idle")) { dwellBtn = null; return; }
+  // Cible = centre de l'oeil gauche ; les deux yeux sont symetriques.
+  const cx = innerWidth / 4, cy = innerHeight / 2;
+  let hit = null;
+  for (const b of sbsMenu.querySelectorAll(".eye.left button")) {
+    const r = b.getBoundingClientRect();
+    if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) hit = b;
+  }
+  const rings = reticles.querySelectorAll(".ring");
+  if (!hit) {
+    dwellBtn = null;
+    rings.forEach((r) => r.style.setProperty("--p", "0"));
+    return;
+  }
+  if (hit !== dwellBtn) { dwellBtn = hit; dwellSince = performance.now(); }
+  const p = Math.min(1, (performance.now() - dwellSince) / 1100);
+  rings.forEach((r) => r.style.setProperty("--p", String(p)));
+  if (p >= 1) {
+    dwellBtn = null;
+    rings.forEach((r) => r.style.setProperty("--p", "0"));
+    hit.click();
+  }
+}
+setInterval(checkDwell, 120);
+addEventListener("deviceorientation", onOrientation, { passive: true });
+let lastAccel = null;
+addEventListener("devicemotion", (e) => {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x === null) return;
+  if (lastAccel) {
+    const d = Math.abs(a.x - lastAccel.x) + Math.abs(a.y - lastAccel.y) +
+              Math.abs(a.z - lastAccel.z);
+    if (d > 1.6) poke();
+  }
+  lastAccel = { x: a.x, y: a.y, z: a.z };
+}, { passive: true });
+function requestMotionPermission() {
+  // iOS : autorisation explicite, a demander sur un geste utilisateur.
+  for (const Ev of [window.DeviceOrientationEvent, window.DeviceMotionEvent]) {
+    if (Ev && typeof Ev.requestPermission === "function")
+      Ev.requestPermission().catch(() => {});
+  }
+}
+btnSbs.addEventListener("click", () => {
+  const on = document.body.classList.contains("sbs");
+  sbsMenu.hidden = !on;
+  headBase = headNow;                  // recentrer le menu sur le regard
+  if (on) { requestMotionPermission(); poke(); }
+});
 
 /* Analytics legeres (troubleshoot) : beacon ~1,5 Ko, heartbeat 15 s,
    sendBeacon, aucune ressource externe. Session id aleatoire local. */

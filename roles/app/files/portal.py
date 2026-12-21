@@ -122,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
             text = text.replace('fetch("/analytics', 'fetch("/admin/analytics')
             data = text.encode()
         extra = {}
-        for h in ("WWW-Authenticate", "Content-Disposition", "Location", "Set-Cookie"):
+        for h in ("WWW-Authenticate", "Content-Disposition", "Location"):
             v = resp.getheader(h)
             if v:
                 if h == "Location" and v.startswith("/"):
@@ -162,15 +162,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         finally:
             conn.close()
-        extra = {}
-        for h in ("Location", "WWW-Authenticate"):
-            v = resp.getheader(h)
-            if v:
-                extra[h] = v
         self._send(resp.status, data,
                    resp.getheader("Content-Type",
-                                  "text/html; charset=utf-8"),
-                   extra)
+                                  "text/html; charset=utf-8"))
 
     def _proxy_whep(self):
         """Same-origin WHEP proxy to go2rtc (127.0.0.1:1984): the portal
@@ -367,6 +361,8 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "image/png"
         elif rel.endswith(".ico"):
             ctype = "image/x-icon"
+        elif rel.endswith(".mp4"):
+            ctype = "video/mp4"
         with open(full, "rb") as f:
             self._send(200, f.read(), ctype)
 

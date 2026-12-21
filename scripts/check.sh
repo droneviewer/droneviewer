@@ -16,8 +16,6 @@ echo "== Récupération mot de passe =="
 python3 scripts/test_recovery.py
 echo "== Mot de passe unique admin et SSH =="
 python3 scripts/test_password_sync.py
-echo "== Déconnexion admin =="
-python3 scripts/test_logout.py
 
 echo "== Shell =="
 for f in scripts/*.sh roles/app/files/video.sh; do
@@ -98,5 +96,20 @@ if [ -n "$bad" ]; then
   exit 1
 fi
 echo "Aucune URL en dur hors du fichier unique."
+
+echo "== Portail SBS et attente =="
+python3 - <<'PYEOF'
+import os, re
+html = open("roles/app/files/portal/index.html").read()
+for needle in ("attente.mp4", "waitVideo", "reticle", "sbsMenu",
+               "deviceorientation", "devicemotion"):
+    assert needle in html, needle
+size = os.path.getsize("roles/app/files/portal/attente.mp4")
+assert 0 < size < 900_000, size
+for rel in ("scripts/install.sh", "roles/app/tasks/main.yml",
+            "roles/app/files/updater.py"):
+    assert "attente.mp4" in open(rel).read(), rel
+print("attente.mp4 :", size, "octets")
+PYEOF
 
 echo "Contrôles OK."

@@ -66,7 +66,7 @@ APP_FILES = ["dvconfig.py", "manager.py", "button.py", "admin.py", "portal.py",
              "recorder.py", "relay.py", "demo.py", "analytics.py",
              "dlna.py", "silence_aac.py", "updater.py", "video.sh"]
 PORTAL_FILES = ["index.html", "index-minimal.html", "style.css",
-                "config.js", "header.jpg", "favicon.ico"]
+                "config.js", "header.jpg", "favicon.ico", "attente.mp4"]
 SERVICES = ["droneviewer-net", "droneviewer-portal",
             "droneviewer-video", "droneviewer-analytics",
             "droneviewer-recorder", "droneviewer-relay",
