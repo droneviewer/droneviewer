@@ -676,12 +676,11 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
                    "Target", "s", "opp")
         m = re.search(r"/org/bluez/obex/client/session\d+", r.stdout)
         if not m:
-            detail = (r.stderr or "").strip().splitlines()
-            return False, ("Connexion Bluetooth refusée ou "
-                           "impossible (%s). Téléphone visible, "
-                           "Bluetooth activé, iOS ne reçoit pas "
-                           "de fichier OBEX."
-                           % (detail[-1][:80] if detail else "?"))
+            return False, ("Connexion Bluetooth impossible. "
+                           "Ouvrez l'écran Bluetooth du téléphone, "
+                           "associez droneviewer si proposé, puis "
+                           "réessayez. Un iPhone ne reçoit pas ce "
+                           "fichier.")
         session = m.group(0)
         try:
             r = busctl(session, "org.bluez.obex.ObjectPush1",
@@ -713,8 +712,8 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
         finally:
             busctl("/org/bluez/obex", "org.bluez.obex.Client1",
                    "RemoveSession", "o", session, timeout=5)
-    except Exception as exc:
-        return False, "Bluetooth indisponible (%s)." % exc
+    except Exception:
+        return False, "Bluetooth indisponible sur la carte."
     finally:
         if obexd:
             obexd.terminate()
@@ -788,24 +787,26 @@ def recovery_bt_test(requester_mac=""):
                 rssi)
             if not scored:
                 ok, message = False, (
-                    "Aucun appareil Bluetooth visible. Ouvrez "
-                    "l'écran Bluetooth des réglages du téléphone "
-                    "(visible), à côté de la carte, réessayez. "
-                    "iOS ne reçoit pas de fichier OBEX.")
+                    "Aucun téléphone visible en Bluetooth. "
+                    "Ouvrez l'écran Bluetooth du téléphone, "
+                    "à côté de la carte, puis réessayez. "
+                    "Un iPhone ne reçoit pas ce fichier.")
+                _recovery_journal("test BT MAC : aucun candidat")
             elif tie:
+                # Détail interne au journal seulement : l'écran
+                # dit seulement le geste utile, sans score ni MAC.
                 tops = " et ".join("..%s" % mac[-5:]
                                    for _s, mac, _r in scored[:2])
+                _recovery_journal(
+                    "test BT MAC : egalite score %d entre %s, "
+                    "rien envoye" % (scored[0][0], tops))
                 ok, message = False, (
-                    "Égalité de score (%d) entre %s : rien envoyé. "
-                    "Connectez ou appairez votre téléphone en "
-                    "Bluetooth, rapprochez-le, réessayez."
-                    % (scored[0][0], tops))
+                    "Plusieurs téléphones possibles : rien "
+                    "envoyé. Rapprochez votre téléphone de la "
+                    "carte, associez droneviewer si proposé, "
+                    "puis réessayez.")
             else:
                 score, mac, reasons = best
-                name = names.get(mac, "")
-                label = "..%s%s" % (
-                    mac[-5:], " (%s)" % name
-                    if name and not _mac_norm(name) else "")
                 text = ("droneviewer - test Bluetooth\n"
                         "%s\n\nSi ce fichier arrive sur votre "
                         "telephone, c'est bien lui l'appareil "
@@ -815,19 +816,16 @@ def recovery_bt_test(requester_mac=""):
                 sent, detail = _obex_push(mac, text)
                 if sent:
                     ok, message = True, (
-                        "Fichier de test envoyé à %s, score %d "
-                        "(%s). Vérifiez son arrivée sur votre "
-                        "téléphone."
-                        % (label, score, reason_labels(reasons)))
+                        "Fichier de test envoyé. Vérifiez son "
+                        "arrivée sur votre téléphone.")
                 else:
-                    ok, message = False, (
-                        "Candidat %s, score %d (%s). %s"
-                        % (label, score, reason_labels(reasons),
-                           detail))
-            _recovery_journal("test BT MAC : %s" % (
-                "ok" if ok else "echec"))
-        except Exception as exc:
-            ok, message = False, "Test interrompu (%s)." % exc
+                    ok, message = False, detail
+                _recovery_journal(
+                    "test BT MAC : %s, appareil ..%s, score %d, "
+                    "%s" % ("ok" if ok else "echec", mac[-5:],
+                            score, reason_labels(reasons)))
+        except Exception:
+            ok, message = False, "Test interrompu, réessayez."
         state = load(RECOVERY_BT_TEST, {})
         state.update({"state": "ok" if ok else "err",
                       "message": message, "at": int(time.time())})
@@ -840,10 +838,13 @@ def recovery_bt_test(requester_mac=""):
                 "DV_RECOVERY_WINDOW_SEC", 300)
             save(RECOVERY_WINDOW, {"until": until}, 0o644)
             state.update({"confirmed_mac": mac, "score": score,
-                          "label": label, "window_until": until,
-                          "reasons": reason_labels(reasons)})
+                          "window_until": until})
+            state.pop("label", None)
+            state.pop("reasons", None)
         else:
             state.pop("confirmed_mac", None)
+            state.pop("label", None)
+            state.pop("reasons", None)
         save(RECOVERY_BT_TEST, state, 0o600)
 
     threading.Thread(target=work, daemon=True,
@@ -922,10 +923,13 @@ def recovery_send_temp():
                       if isinstance(item, dict))
     threshold = dvconfig.get_int("DV_RECOVERY_SCORE_MIN", 50)
     if admin_total >= 3 and test.get("score", 0) < threshold:
-        return False, ("Score %d sous le seuil %d : envoi refusé. "
-                       "Connectez ou appairez votre téléphone, "
-                       "rapprochez-le, refaites Test BT MAC."
-                       % (test.get("score", 0), threshold))
+        _recovery_journal(
+            "envoi temporaire refuse : score %d sous seuil %d"
+            % (test.get("score", 0), threshold))
+        return False, ("Envoi refusé. Rapprochez votre "
+                       "téléphone de la carte, associez "
+                       "droneviewer si proposé, puis refaites "
+                       "Test BT MAC.")
     current = load(RECOVERY_SEND, {})
     if current.get("state") == "running" and \
             time.time() - current.get("at", 0) < 120:
@@ -937,11 +941,10 @@ def recovery_send_temp():
         return False, ("%d envois déjà faits. Réessayez dans "
                        "quelques minutes, Test BT MAC d'abord."
                        % max_sends)
-    label = test.get("label") or ("..%s" % mac[-5:])
     save(RECOVERY_SEND,
          {"state": "running",
-          "message": "Envoi vers %s : acceptez le fichier sur "
-                     "votre téléphone…" % label,
+          "message": "Envoi en cours : acceptez le fichier sur "
+                     "votre téléphone…",
           "at": int(time.time()), "count": count + 1,
           "window_until": window_until}, 0o600)
 
@@ -964,30 +967,29 @@ def recovery_send_temp():
                     # le temporaire vit sa courte durée.
                     save(RECOVERY_WINDOW, {"until": 0}, 0o644)
                     ok, message = True, (
-                        "Fichier reçu par %s, transfert confirmé. "
+                        "Fichier reçu, transfert confirmé. "
                         "Mot de passe temporaire actif %d "
                         "minutes : ouvrez l'admin et connectez-"
                         "vous avec le temporaire du fichier. "
                         "Changement demandé aussitôt."
-                        % (label, minutes))
+                        % minutes)
                 else:
                     ok, message = False, (
-                        "Envoi vers %s non confirmé : %s "
+                        "Envoi non confirmé. %s "
                         "Temporaire jeté, non activé."
-                        % (label, detail))
+                        % detail)
             _recovery_journal("envoi temporaire ..%s : %s" % (
                 mac[-5:], "transfert confirme, active"
                 if ok else "echec, non active"))
-        except Exception as exc:
-            ok, message = False, ("Envoi interrompu (%s). "
-                                  "Temporaire non activé." % exc)
+        except Exception:
+            ok, message = False, ("Envoi interrompu. "
+                                  "Temporaire non activé.")
         _recovery_send_state("ok" if ok else "err", message)
 
     threading.Thread(target=work, daemon=True,
                      name="recovery-send").start()
-    return True, ("Envoi lancé vers %s : acceptez le fichier "
-                  "sur votre téléphone, résultat ci-dessous."
-                  % label)
+    return True, ("Envoi lancé : acceptez le fichier "
+                  "sur votre téléphone, résultat ci-dessous.")
 
 
 def _recovery_journal(message):
@@ -997,6 +999,33 @@ def _recovery_journal(message):
 
 def _recovery_window_open():
     return load(RECOVERY_WINDOW, {}).get("until", 0) > time.time()
+
+
+def _operator_recovery_message(message, kind="", state=""):
+    """Message terrain seulement. Les anciens états stockés
+    peuvent encore porter score ou MAC tronquée : ils ne sont
+    jamais réaffichés après mise à jour, le détail reste au
+    journal local."""
+    message = message or ""
+    if not re.search(r"score|Égalité|\.\.[0-9A-Fa-f]{2}:"
+                     r"[0-9A-Fa-f]{2}|OBEX|Candidat", message):
+        return message
+    if "Égalité" in message:
+        return ("Plusieurs téléphones possibles : rien "
+                "envoyé. Rapprochez votre téléphone de la "
+                "carte, associez droneviewer si proposé, "
+                "puis réessayez.")
+    if kind == "test" and state == "ok":
+        return ("Fichier de test envoyé. Vérifiez son "
+                "arrivée sur votre téléphone.")
+    if kind == "send" and state == "ok":
+        return ("Fichier reçu, transfert confirmé. Ouvrez "
+                "l'admin et connectez-vous avec le temporaire "
+                "du fichier.")
+    if state == "running":
+        return "En cours : acceptez le fichier sur votre téléphone…"
+    return ("Ça n'a pas abouti, rien d'activé. Rapprochez "
+            "votre téléphone de la carte, puis réessayez.")
 
 
 def recovery_status():
@@ -1013,11 +1042,14 @@ def recovery_status():
         "window_open": _recovery_window_open(),
         "active": temp_attempt_allowed(opened),
         "confirmed": confirmed,
-        "confirmed_label": test.get("label", "") if confirmed else "",
         "bt_test": {"state": test.get("state", "idle"),
-                    "message": test.get("message", "")},
+                    "message": _operator_recovery_message(
+                        test.get("message", ""), "test",
+                        test.get("state", ""))},
         "send": {"state": send.get("state", "idle"),
-                 "message": send.get("message", "")},
+                 "message": _operator_recovery_message(
+                     send.get("message", ""), "send",
+                     send.get("state", ""))},
     }
 
 
@@ -2445,9 +2477,8 @@ class Handler(BaseHTTPRequestHandler):
                      "à l'admin avec celui du fichier. Changement "
                      "demandé aussitôt.")
         elif status["confirmed"]:
-            state = ("Appareil confirmé %s : envoyez le mot de "
-                     "passe temporaire à cet appareil."
-                     % status["confirmed_label"])
+            state = ("Appareil confirmé : envoyez le mot de "
+                     "passe temporaire à cet appareil.")
         else:
             state = ("Prêt : écran Bluetooth du téléphone ouvert, "
                      "puis Test BT MAC.")
@@ -2893,9 +2924,9 @@ class Handler(BaseHTTPRequestHandler):
             relay_placeholder=html.escape(
                 CONF["DV_YOUTUBE_RTMP_PLACEHOLDER"], quote=True),
             bt_test_result=html.escape(
-                load(RECOVERY_BT_TEST, {}).get("message", "")),
+                recovery_status()["bt_test"]["message"]),
             bt_send_result=html.escape(
-                load(RECOVERY_SEND, {}).get("message", "")),
+                recovery_status()["send"]["message"]),
             admin_port=dvconfig.get_int("DV_ADMIN_PORT", 8080),
             admin_port_checked=(" checked" if admin_expose_port() else ""),
             password_disabled=(" disabled"

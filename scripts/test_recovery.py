@@ -67,6 +67,15 @@ best, scored, tie = admin.select_bt_test_candidate(
     {}, "", {}, NOW)
 assert best is None and tie, (best, scored)
 
+# Écran terrain : aucun score, aucune MAC, aucune raison
+# technique. Même un ancien état stocké est nettoyé à l'affichage.
+assert admin._operator_recovery_message(
+    "Égalité de score (8) entre ..AA:BB et ..CC:DD",
+    "test", "err") == (
+        "Plusieurs téléphones possibles : rien envoyé. "
+        "Rapprochez votre téléphone de la carte, associez "
+        "droneviewer si proposé, puis réessayez.")
+
 # Aucun candidat Bluetooth : sélection vide, pas d'envoi.
 best, scored, tie = admin.select_bt_test_candidate({}, {}, "", {}, NOW)
 assert best is None and not scored and not tie
@@ -144,8 +153,34 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(0.1)
     assert state.get("state") == "ok", state
     assert state.get("confirmed_mac") == BT_MAC, state
+    assert state.get("message") == (
+        "Fichier de test envoyé. Vérifiez son arrivée sur "
+        "votre téléphone."), state
+    assert "label" not in state and "reasons" not in state, state
     assert admin.load(admin.RECOVERY_WINDOW, {}).get("until", 0) \
         > time.time()
+    # Égalité réelle du parcours : rien n'est poussé, message
+    # terrain seulement.
+    os.unlink(admin.RECOVERY_WINDOW)
+    os.unlink(admin.RECOVERY_BT_TEST)
+    admin._bt_visible_candidates = lambda: (
+        {STRANGER: {"bt_discovered"},
+         "22:33:44:55:66:77": {"bt_discovered"}}, {}, {})
+    admin._obex_push = lambda *args, **kwargs: (_ for _ in ()).throw(
+        AssertionError("envoi malgré égalité"))
+    ok, _msg = admin.recovery_bt_test("")
+    assert ok
+    for _ in range(50):
+        state = admin.load(admin.RECOVERY_BT_TEST, {})
+        if state.get("state") in ("ok", "err"):
+            break
+        time.sleep(0.1)
+    assert state.get("state") == "err", state
+    assert state.get("message") == (
+        "Plusieurs téléphones possibles : rien envoyé. "
+        "Rapprochez votre téléphone de la carte, associez "
+        "droneviewer si proposé, puis réessayez."), state
+    assert "confirmed_mac" not in state, state
 print("Recuperation sans appui PWR OK.")
 
 # Agent d'association : accepte tout, journal sans MAC complète.
