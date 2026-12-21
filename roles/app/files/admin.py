@@ -2987,15 +2987,8 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <input name="confirm" type="password" placeholder="Confirmer" required>
 <button>Changer le mot de passe</button></form>
 </fieldset>
-<p>Récupération : rien à préparer, aucun appui sur la carte.
-Écran Bluetooth du téléphone ouvert, Test BT MAC : la carte
-demande l'association si besoin, acceptez sur le téléphone, puis
-elle envoie le fichier de test et réessaie pendant 5 minutes.
-Le premier téléphone qui répond obtient le fichier ; si ce
-n'est pas le vôtre, recommencez.
-Ensuite seulement, envoi du temporaire vers le téléphone
-confirmé, actif après transfert confirmé, 10 minutes,
-changement forcé.</p>
+<p>Récupération : activez le partage de contacts etc. sur le
+téléphone pour le transfert du fichier de mot de passe.</p>
 <form method="post" action="/recovery/bt-test">
 <button>Test BT MAC</button></form>
 <p id="bttest">{bt_test_result}</p>

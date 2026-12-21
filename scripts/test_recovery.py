@@ -556,3 +556,56 @@ assert sorted(purged) == sorted([BT_MAC, STRANGER]), purged
 assert PHONE not in removed and PHONE in paired_now, removed
 assert syncs["n"] == 2, syncs
 print("Recuperation purge associations OK.")
+
+# Indicateur de transfert : tant que le fichier n'est pas
+# transféré (réponse de succès du téléphone), temporaire non
+# activé et mot de passe en cours inchangé. Succès ensuite :
+# activation seulement, mot de passe en cours toujours intact
+# jusqu'au changement forcé.
+with tempfile.TemporaryDirectory() as tmp:
+    admin.CONF = dict(admin.CONF, DV_RUN_DIR=tmp)
+    admin.RECOVERY_WINDOW = os.path.join(tmp, "window.json")
+    admin.RECOVERY_BT_TEST = os.path.join(tmp, "bt-test.json")
+    admin.RECOVERY_SEND = os.path.join(tmp, "send.json")
+    admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
+    admin.HASH_FILE = os.path.join(tmp, "admin.hash")
+    with open(admin.HASH_FILE, "w") as f:
+        f.write("hash-actuel-inchange\n")
+    window_until = int(time.time()) + 300
+    admin.save(admin.RECOVERY_WINDOW, {"until": window_until}, 0o644)
+    admin.save(admin.RECOVERY_BT_TEST,
+               {"state": "ok", "confirmed_mac": BT_MAC,
+                "window_until": window_until, "score": 100}, 0o600)
+    admin._mac_history_load = lambda: {}
+    admin.recovery_temp_file_text = lambda temp, minutes: "test"
+    admin._push_with_pairing = lambda *a, **k: (
+        False, "Envoi non confirmé.", "")
+    ok, _msg = admin.recovery_send_temp()
+    assert ok
+    for _ in range(50):
+        state = admin.load(admin.RECOVERY_SEND, {})
+        if state.get("state") in ("ok", "err"):
+            break
+        time.sleep(0.1)
+    assert state.get("state") == "err", state
+    assert not os.path.exists(admin.RECOVERY_OPEN), state
+    assert open(admin.HASH_FILE).read() == "hash-actuel-inchange\n"
+    # Nouveau test confirmé, transfert confirmé : activation.
+    admin.save(admin.RECOVERY_BT_TEST,
+               {"state": "ok", "confirmed_mac": BT_MAC,
+                "window_until": window_until, "score": 100}, 0o600)
+    admin.save(admin.RECOVERY_SEND, {}, 0o600)
+    admin._push_with_pairing = lambda *a, **k: (True, "", BT_MAC)
+    ok, _msg = admin.recovery_send_temp()
+    assert ok
+    for _ in range(50):
+        state = admin.load(admin.RECOVERY_SEND, {})
+        if state.get("state") in ("ok", "err"):
+            break
+        time.sleep(0.1)
+    assert state.get("state") == "ok", state
+    assert "transfert confirmé" in state.get("message", ""), state
+    opened = admin.load(admin.RECOVERY_OPEN, {})
+    assert opened.get("must_change") and opened.get("temp_crypt"), opened
+    assert open(admin.HASH_FILE).read() == "hash-actuel-inchange\n"
+print("Recuperation transfert confirme, mot de passe intact OK.")
