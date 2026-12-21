@@ -54,6 +54,7 @@ CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
 PREFIX = os.environ.get("DV_UPDATE_PREFIX", "")
 CONFIG = PREFIX + "/etc/droneviewer/update.json"
 VERSION_FILE = PREFIX + "/etc/droneviewer/version"
+COMMIT_FILE = PREFIX + "/etc/droneviewer/installed-commit"
 STATE_FILE = PREFIX + "/run/droneviewer/update-state.json"
 APP_DIR = PREFIX + "/usr/local/lib/droneviewer"
 PORTAL_DIR = PREFIX + "/usr/local/share/droneviewer/portal"
@@ -97,6 +98,47 @@ def installed_version():
             return f.read().strip() or "inconnue"
     except OSError:
         return "inconnue"
+
+
+def installed_commit():
+    """Commit reellement installe, base du compteur admin."""
+    try:
+        with open(COMMIT_FILE) as f:
+            value = f.read().strip().lower()
+    except OSError:
+        return ""
+    return value if re.match(r"^[0-9a-f]{7,40}$", value) else ""
+
+
+def mark_installed(commit):
+    """Enregistre le commit installe, ou efface le marqueur si
+    inconnu : le compteur retombe alors sur le tag de version."""
+    commit = (commit or "").strip().lower()
+    if re.match(r"^[0-9a-f]{7,40}$", commit):
+        os.makedirs(os.path.dirname(COMMIT_FILE), exist_ok=True)
+        with open(COMMIT_FILE, "w") as f:
+            f.write(commit + "\n")
+        os.chmod(COMMIT_FILE, 0o644)
+        return commit
+    try:
+        os.remove(COMMIT_FILE)
+    except OSError:
+        pass
+    return ""
+
+
+def resolve_commit(ref):
+    """SHA complet d'un tag ou commit du depot source, "" si echec."""
+    r = repo()
+    if not r or not ref:
+        return ""
+    try:
+        data = json.loads(http_get(dvconfig.fill(
+            "DV_GITHUB_COMMIT_API", repo=r, ref=ref)))
+        sha = str(data.get("sha") or "").lower()
+    except Exception:
+        return ""
+    return sha if re.match(r"^[0-9a-f]{40}$", sha) else ""
 
 
 def parse_version(v):
@@ -193,7 +235,7 @@ def _find_app_files(root):
     raise ValueError("roles/app/files introuvable dans l'archive")
 
 
-def _install(src_files, version):
+def _install(src_files, version, commit=""):
     os.makedirs(APP_DIR, exist_ok=True)
     os.makedirs(SBIN, exist_ok=True)
     for name in APP_FILES:
@@ -234,6 +276,7 @@ def _install(src_files, version):
     os.makedirs(os.path.dirname(VERSION_FILE), exist_ok=True)
     with open(VERSION_FILE, "w") as f:
         f.write(version + "\n")
+    mark_installed(commit)
 
 
 def _backup():
@@ -249,6 +292,8 @@ def _backup():
                         dirs_exist_ok=True)
     if os.path.isfile(VERSION_FILE):
         shutil.copy2(VERSION_FILE, os.path.join(dest, "version"))
+    if os.path.isfile(COMMIT_FILE):
+        shutil.copy2(COMMIT_FILE, os.path.join(dest, "installed-commit"))
     _prune_backups(keep=dest)
     return dest
 
@@ -289,6 +334,11 @@ def _rollback(backup):
     ver = os.path.join(backup, "version")
     if os.path.isfile(ver):
         shutil.copy2(ver, VERSION_FILE)
+    commit = os.path.join(backup, "installed-commit")
+    if os.path.isfile(commit):
+        shutil.copy2(commit, COMMIT_FILE)
+    else:
+        mark_installed("")
 
 
 def _restart_and_check():
@@ -340,7 +390,8 @@ def apply():
         save_state(dict(st, status="installing",
                         message="Installation de %s…" % latest))
         backup = _backup()
-        _install(src_files, latest)
+        _install(src_files, latest,
+                 commit=resolve_commit(st.get("tag") or latest))
         if not _restart_and_check():
             raise RuntimeError("services en échec après redémarrage")
         return save_state({
@@ -393,7 +444,7 @@ def commits(limit=8):
     return out
 
 
-def _install_archive(data, version_label):
+def _install_archive(data, version_label, commit=""):
     """Installe une archive deja telechargee : controle syntaxe,
     copie locale legere du code actuel, installation, health-check,
     retour a l'etat precedent si le health-check echoue."""
@@ -411,7 +462,7 @@ def _install_archive(data, version_label):
                 py_compile.compile(os.path.join(src_files, name),
                                    doraise=True)
         backup = _backup()
-        _install(src_files, version_label)
+        _install(src_files, version_label, commit=commit)
         if not _restart_and_check():
             raise RuntimeError("services en échec après redémarrage")
         return backup
@@ -449,7 +500,8 @@ def rollback(sha):
     try:
         data = http_get(dvconfig.fill(
             "DV_GITHUB_ARCHIVE_URL", repo=r, ref=sha), timeout=120)
-        backup = _install_archive(data, label)
+        backup = _install_archive(data, label,
+                                  commit=resolve_commit(sha) or sha)
     except Exception as ex:
         return save_state({
             "status": "error", "current": installed_version(),
@@ -468,6 +520,7 @@ def status():
     st = load(STATE_FILE, {})
     st.setdefault("status", "unknown")
     st["current"] = installed_version()
+    st["installed_commit"] = installed_commit()
     st.setdefault("repo", source())
     return st
 
@@ -477,6 +530,12 @@ if __name__ == "__main__":
     if cmd == "commits":
         print(json.dumps(commits(), ensure_ascii=False, indent=2))
         sys.exit(0)
+    if cmd == "mark-installed":
+        sha = sys.argv[2] if len(sys.argv) > 2 else ""
+        marked = mark_installed(resolve_commit(sha) or sha)
+        print(json.dumps({"installed_commit": marked},
+                         ensure_ascii=False, indent=2))
+        sys.exit(0 if marked else 1)
     if cmd == "rollback":
         result = rollback(sys.argv[2] if len(sys.argv) > 2 else "")
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -484,7 +543,7 @@ if __name__ == "__main__":
     fn = {"check": check, "apply": apply, "status": status}.get(cmd)
     if fn is None:
         print("usage: updater.py check|apply|status|commits|"
-              "rollback <sha>", file=sys.stderr)
+              "rollback <sha>|mark-installed <sha>", file=sys.stderr)
         sys.exit(2)
     result = fn()
     print(json.dumps(result, ensure_ascii=False, indent=2))

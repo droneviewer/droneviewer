@@ -40,6 +40,9 @@ MEDIA = CONF["DV_MEDIA_DIR"]
 RECORDING = CONF["DV_ETC_DIR"] + "/recording.json"
 RELAY = CONF["DV_RELAY_FILE"]
 VERSION_FILE = CONF["DV_VERSION_FILE"]
+INSTALLED_COMMIT_FILE = CONF.get(
+    "DV_INSTALLED_COMMIT_FILE",
+    CONF["DV_ETC_DIR"] + "/installed-commit")
 UPDATE_CONFIG = CONF["DV_UPDATE_FILE"]
 SOCIAL = CONF["DV_SOCIAL_FILE"]
 DEFAULT_SOCIAL_SERVER = CONF["DV_SOCIAL_SERVER_DEFAULT"]
@@ -1021,7 +1024,18 @@ def social_state_text():
     return "aucune session publiée"
 
 
-_pending_cache = {"ts": 0, "value": None}
+_pending_cache = {"ts": 0, "value": None, "base": ""}
+
+
+def installed_commit():
+    """Commit reellement installe, enregistre a chaque deploiement
+    direct, mise a jour ou retour en arriere. "" si inconnu."""
+    try:
+        with open(INSTALLED_COMMIT_FILE) as f:
+            value = f.read().strip().lower()
+    except OSError:
+        return ""
+    return value if re.match(r"^[0-9a-f]{7,40}$", value) else ""
 
 
 def _update_repo():
@@ -1050,20 +1064,27 @@ def _update_source_display():
 
 
 def pending_commits(current):
-    """Commits de la branche principale GitHub en avance sur la
-    version installee (compare v<version>...main, champ ahead_by).
-    None si inconnu : hors ligne, source non GitHub, tag absent.
-    Cache 10 min : l'admin interroge /update.json toutes les 3 s.
-    Lecture seule, ne declenche jamais de mise a jour."""
+    """Commits GitHub en avance sur le code reellement installe.
+
+    Base : le commit enregistre a l'installation quand il est connu,
+    sinon le tag de la version affichee. Sans ce marqueur, un code
+    deploye en direct affichait tous les commits depuis la derniere
+    release alors qu'ils etaient deja sur la carte. None si inconnu.
+    Cache 10 min par base. Lecture seule."""
+    commit = installed_commit()
+    base = commit or current
     now = time.time()
-    if now - _pending_cache["ts"] < 600:
+    if _pending_cache["base"] == base \
+            and now - _pending_cache["ts"] < 600:
         return _pending_cache["value"]
     value = None
     repo = _update_repo()
-    if repo and current and current != "inconnue" \
-            and internet_status():
+    if repo and base and base != "inconnue" and internet_status():
         try:
-            if current.startswith("commit-"):
+            if commit:
+                url = dvconfig.fill("DV_GITHUB_COMPARE_REF_API",
+                                    repo=repo, ref=commit)
+            elif current.startswith("commit-"):
                 url = dvconfig.fill("DV_GITHUB_COMPARE_REF_API",
                                     repo=repo, ref=current[7:])
             else:
@@ -1076,9 +1097,8 @@ def pending_commits(current):
                 value = int(json.load(resp)["ahead_by"])
         except Exception:
             value = None
-    _pending_cache.update(ts=now, value=value)
+    _pending_cache.update(ts=now, value=value, base=base)
     return value
-
 
 _commits_cache = {"ts": 0, "rows": ""}
 
@@ -1125,6 +1145,7 @@ def update_status():
     st.setdefault("status", "unknown")
     st.setdefault("message", "")
     st["internet"] = internet_status()
+    st["installed_commit"] = installed_commit()
     st["pending_commits"] = pending_commits(st["current"])
     return st
 
@@ -1499,7 +1520,7 @@ démarrage forcé ici si besoin.</p>
 · <span id="updpending">commits en attente : vérification…</span>
 · <button type="button" style="padding:.15rem .5rem;font-size:.85rem"
 onclick="event.preventDefault();event.stopPropagation();showTab('news')">News</button></summary>
-<p>Version installée : <b>{version}</b></p>
+<p>Version installée : <b>{version}</b>{installed_commit_note}</p>
 <p><b>Jamais automatique :</b> seulement sur votre intention.</p>
 <p id="updnet">Internet : vérification…</p>
 <p>Dépôt source : <a href="{update_repo_url}" target="_blank"
@@ -1539,7 +1560,7 @@ var p=document.getElementById("updpending");
 if(d.pending_commits===null||d.pending_commits===undefined)
 p.textContent="commits en attente : inconnu";
 else if(d.pending_commits===0)
-p.textContent="0 commit en attente";
+p.textContent="code à jour · 0 commit en attente";
 else p.textContent=d.pending_commits
 +(d.pending_commits>1?" commits en attente":" commit en attente");
 }}).catch(function(){{}});}}
@@ -2460,6 +2481,10 @@ class Handler(BaseHTTPRequestHandler):
             demo_state=html.escape(demo_state),
             demo_options=demo_options,
             version=html.escape(update_status()["current"]),
+            installed_commit_note=(
+                " · code <code>%s</code>" % html.escape(
+                    installed_commit()[:7])
+                if installed_commit() else ""),
             update_source=html.escape(_update_source_display(), quote=True),
             update_repo_url=html.escape(_update_repo_url(), quote=True),
             rollback_rows=rollback_rows_html() or "<p>Liste des commits indisponible.</p>",
