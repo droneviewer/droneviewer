@@ -1472,13 +1472,13 @@ destination conservée.</p></details>
 démarrage forcé ici si besoin.</p>
 <table><tr><th>Service</th><th>État</th><th></th></tr>{svc_rows}</table>
 </details>
-<details class="card"{open_update} style="order:{ord_maj}"><summary id="maj">Mise à jour</summary>
+<details class="card" style="order:{ord_maj}"><summary id="maj">Mise à jour
+· <span id="updpending">commits en attente : vérification…</span>
+· <button type="button" style="padding:.15rem .5rem;font-size:.85rem"
+onclick="event.preventDefault();event.stopPropagation();showTab('news')">News</button></summary>
 <p>Version installée : <b>{version}</b></p>
 <p><b>Jamais automatique :</b> seulement sur votre intention.</p>
 <p id="updnet">Internet : vérification…</p>
-<p id="updpending">Commits en attente de synchro : vérification…</p>
-<p><button type="button" onclick="showTab('news')">Voir les derniers
-commits dans l'onglet News</button></p>
 <p>Dépôt source : <a href="{update_repo_url}" target="_blank"
 rel="noopener">{update_repo_url}</a></p>
 <form method="post" action="/update">
@@ -1514,11 +1514,11 @@ document.getElementById("updstate").textContent=
 (d.message||d.status||"")+(d.latest?" (dernière : "+d.latest+")":"");
 var p=document.getElementById("updpending");
 if(d.pending_commits===null||d.pending_commits===undefined)
-p.textContent="Commits en attente de synchro : inconnu.";
+p.textContent="commits en attente : inconnu";
 else if(d.pending_commits===0)
-p.textContent="Commits en attente de synchro : 0.";
-else p.textContent="Commits en attente de synchro : "
-+d.pending_commits+".";
+p.textContent="0 commit en attente";
+else p.textContent=d.pending_commits
++(d.pending_commits>1?" commits en attente":" commit en attente");
 }}).catch(function(){{}});}}
 pollUpd();setInterval(pollUpd,3000);
 </script></details>
@@ -2442,20 +2442,23 @@ class Handler(BaseHTTPRequestHandler):
             open_engine="",
             open_rec=" open" if state.get("mode") != "ap" else "",
             open_relay=" open" if state.get("mode") == "ap" else "",
-            open_update=" open" if state.get("mode") != "ap" else "",
-            # Ordre des rubriques : du plus utile au moins necessaire,
-            # selon le mode. AP : relayer, moteur d'abord.
-            # Client : mise a jour, enregistrement, reseaux d'abord.
-            # Social est un onglet a part entiere, hors de cet ordre.
-            # Mode Wi-Fi et Systeme toujours en bas.
-            **({"ord_relais": 1, "ord_moteur": 2, "ord_rec": 3,
-                "ord_ssid": 4, "ord_maj": 5, "ord_services": 6,
-                "ord_demo": 7, "ord_mode": 8,
+            # Ordre des rubriques, metier (service rendu) avant
+            # technique, selon le mode. AP, streaming live d'abord :
+            # relais, enregistrement, bascule, IG, services utiles
+            # au vol, puis technique. Client, multimedia d'abord :
+            # enregistrement, demo, relais, services (DLNA hors
+            # vol), bascule, reseaux, puis technique. Mise a jour
+            # repliee par defaut dans les deux modes, compteur et
+            # lien News visibles dans son titre. Acces admin et
+            # Systeme toujours en bas. Social est un onglet.
+            **({"ord_relais": 1, "ord_rec": 2, "ord_mode": 3,
+                "ord_ssid": 4, "ord_services": 5, "ord_moteur": 6,
+                "ord_demo": 7, "ord_maj": 8,
                 "ord_systeme": 9, "cert_info": cert_info_html()}
                if state.get("mode") == "ap" else
-               {"ord_maj": 1, "ord_rec": 2, "ord_ssid": 3,
-                "ord_relais": 4, "ord_moteur": 5, "ord_services": 6,
-                "ord_demo": 7, "ord_mode": 8,
+               {"ord_rec": 1, "ord_demo": 2, "ord_relais": 3,
+                "ord_services": 4, "ord_mode": 5, "ord_ssid": 6,
+                "ord_moteur": 7, "ord_maj": 8,
                 "ord_systeme": 9, "cert_info": cert_info_html()}),
             social_state=html.escape(social_state_text()),
             drone_spot_url=html.escape(CONF["DV_DRONE_SPOT_URL"], quote=True),
