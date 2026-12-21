@@ -108,7 +108,8 @@ génère un temporaire robuste, groupes lisibles sans caractères
 ambigus, et pousse `droneviewer-recuperation.txt` vers ce téléphone
 confirmé, association demandée par la carte si besoin et envoi
 réessayé pendant 5 minutes. Acceptez le fichier. Sous le mot
-de passe, le fichier rappelle de le changer immédiatement,
+de passe, seul sur sa ligne pour un copier-coller facile, le
+fichier texte rappelle de le changer immédiatement,
 de désappairer l'appareil ensuite, et donne le mode en cours,
 AP ou Client, avec les adresses utiles dans ce mode. Le temporaire n'est actif
 qu'après transfert confirmé complet, 10 minutes, usage unique,

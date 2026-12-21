@@ -1731,7 +1731,12 @@ def recovery_temp_file_text(temp, minutes, mode=None, ip=None):
     d'un fichier préparé à l'avance par l'opérateur. Sous le
     mot de passe, rappels courts : changement immédiat,
     désappairage ensuite, mode en cours et adresses utiles
-    dans ce mode. Aucun secret supplémentaire."""
+    dans ce mode. Aucun secret supplémentaire. Texte brut
+    .txt : standard Object Push le mieux affiché en un
+    toucher sur Android, et copier-coller le plus simple,
+    mot de passe seul sur sa ligne sans ponctuation collée.
+    vCard imposerait un import de contact, HTML une ouverture
+    navigateur incertaine selon le téléphone."""
     mode = current_mode() if mode is None else mode
     if mode == "ap":
         mode_line = "Mode en cours : AP (point d'acces)."
@@ -1756,7 +1761,7 @@ def recovery_temp_file_text(temp, minutes, mode=None, ip=None):
     return ("droneviewer - mot de passe temporaire admin\n"
             "Genere par la carte, a usage unique, valable %d "
             "minutes\napres reception confirmee.\n\n"
-            "mot de passe temporaire: %s\n\n"
+            "mot de passe temporaire :\n%s\n\n"
             "Connectez-vous a l'admin (utilisateur droneviewer) "
             "avec ce\ntemporaire. Cinq essais maximum.\n\n"
             "A faire tout de suite :\n"

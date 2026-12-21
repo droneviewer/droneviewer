@@ -203,6 +203,9 @@ assert "Genere par la carte" in text
 # Rappels sous le mot de passe : changement immediat,
 # desappairage ensuite, mode et adresses utiles du mode.
 assert text.index(temp) < text.index("Changez le mot de passe")
+# Texte brut, mot de passe seul sur sa ligne : copier-coller
+# facile, aucune ponctuation collée.
+assert "\n%s\n" % temp in text, text
 assert "desappairer l'appareil ensuite" in text
 assert "Mode en cours : AP" in text
 assert "http://192.168.4.1/admin" in text
