@@ -38,7 +38,12 @@ apparente est assumée et nécessaire. Elle est bornée :
   se falsifie et les téléphones en randomisent. Le risque de
   cette approche ouverte est borné par la proximité directe de
   l'opérateur avec sa carte, l'appui physique et la courte
-  fenêtre.
+  fenêtre. Le bouton « Test BT MAC » permet de vérifier l'appareil
+  candidat avant le vrai envoi : fenêtre ouverte exigée, fichier
+  de test sans secret poussé vers le candidat du scoring, MAC
+  tronquée et raisons affichées, rien envoyé en cas d'égalité,
+  3 tests au plus par fenêtre, aucun mot de passe créé ni
+  consommé.
 
 ## Risques connus et acceptés
 

@@ -90,7 +90,12 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         headers = {k: v for k, v in self.headers.items()
                    if k.lower() not in ("host", "content-length",
-                                        "connection")}
+                                        "connection",
+                                        "x-droneviewer-client-ip")}
+        # IP reelle du navigateur pour l'historique MAC admin :
+        # ecrase tout en-tete entrant, l'admin ne le croit que
+        # venant de loopback (ce proxy).
+        headers["X-Droneviewer-Client-IP"] = self.client_address[0]
         conn = http.client.HTTPConnection("127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080), timeout=10)
         try:
             conn.request(self.command, upstream, body=body,
@@ -137,7 +142,12 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         headers = {k: v for k, v in self.headers.items()
                    if k.lower() not in ("host", "content-length",
-                                        "connection")}
+                                        "connection",
+                                        "x-droneviewer-client-ip")}
+        # IP reelle du navigateur pour l'historique MAC admin :
+        # ecrase tout en-tete entrant, l'admin ne le croit que
+        # venant de loopback (ce proxy).
+        headers["X-Droneviewer-Client-IP"] = self.client_address[0]
         conn = http.client.HTTPConnection(
             "127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080),
             timeout=10)

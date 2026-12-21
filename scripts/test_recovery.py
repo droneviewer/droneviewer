@@ -51,4 +51,33 @@ for _ in range(200):
     assert set(temp.replace("-", "")) <= set(admin.TEMP_ALPHABET), temp
 assert admin._temp_normalize(" abcd-efgh ") == "ABCDEFGH"
 
+# Test BT MAC : le candidat Bluetooth proche de l'admin gagne,
+# un inconnu visible ne le dépasse pas.
+best, scored, tie = admin.select_bt_test_candidate(
+    {BT_MAC: {"bt_discovered"}, STRANGER: {"bt_discovered"}},
+    history, "", {BT_MAC: -55, STRANGER: -80}, NOW)
+assert best and best[1] == BT_MAC and not tie, (best, scored)
+assert "signal Bluetooth fort" in admin.reason_labels(best[2])
+
+# Égalité en tête : rien n'est envoyé, l'opérateur doit trancher
+# par la connexion ou l'appairage.
+best, scored, tie = admin.select_bt_test_candidate(
+    {STRANGER: {"bt_discovered"},
+     "22:33:44:55:66:77": {"bt_discovered"}},
+    {}, "", {}, NOW)
+assert best is None and tie, (best, scored)
+
+# Aucun candidat Bluetooth : sélection vide, pas d'envoi.
+best, scored, tie = admin.select_bt_test_candidate({}, {}, "", {}, NOW)
+assert best is None and not scored and not tie
+
+# IP réelle derrière le proxy du portail : crue seulement depuis
+# loopback, ignorée en accès direct (non falsifiable).
+assert admin.effective_client_ip("127.0.0.1", "192.168.1.84") \
+    == "192.168.1.84"
+assert admin.effective_client_ip("192.168.1.50", "192.168.1.84") \
+    == "192.168.1.50"
+assert admin.effective_client_ip("127.0.0.1", "pas une ip") \
+    == "127.0.0.1"
+
 print("Recuperation : scoring MAC et mot de passe temporaire OK.")

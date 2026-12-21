@@ -39,6 +39,8 @@ et ordonnées selon le mode, du plus utile au moins nécessaire.
 ## Administration
 
 L'admin, protégée par mot de passe, reste disponible pendant la diffusion.
+Le bouton « Portail », dans l'en-tête à droite du globe Internet, ramène à la partie publique ;
+symétriquement, le bouton « Organisateur » du portail ouvre l'admin.
 En haut, le « Now playing » dit d'un coup d'œil ce qui se passe : source du
 flux, débit, spectateurs, mode Wi-Fi, Internet Gateway, enregistreur,
 relais. Un globe indique l'accès Internet, avec la température météo quand
@@ -47,7 +49,20 @@ elle est connue.
 Les rubriques de la page s'ouvrent ou se referment toutes seules selon
 que la carte est en point d'accès ou connectée à un réseau connu : on ne
 voit d'abord que l'utile du moment. Toucher un titre ouvre ou referme la
-rubrique.
+rubrique. Les fonctionnalités métier, le service rendu, passent avant
+les fonctionnalités techniques. En point d'accès, le streaming live
+d'abord : relais, enregistrement, bascule, Internet Gateway, services
+utiles au vol. En client, le multimédia d'abord : enregistrement,
+démo, relais, services dont le DLNA hors vol. La rubrique Mise à jour
+est repliée par défaut dans les deux modes ; son titre montre le nombre
+de commits en attente par rapport au code réellement installé sur la
+carte, pas seulement à la dernière release, et un bouton vers
+l'onglet News ; le retour en arrière est dedans.
+
+Chaque bouton d'action affiche « En cours… », puis la page revient
+exactement où elle était — même onglet, même rubrique, même position —
+avec un bandeau de résultat horodaté, succès ou échec. Pas de retour en
+haut de page, pas de double envoi.
 
 Dans la rubrique « Accès à l'administration », en bas de l'onglet
 Admin, une case « Exposer aussi l'admin sur le port 8080 », cochée par
@@ -60,8 +75,9 @@ jour ; le service admin redémarre quelques secondes à l'enregistrement.
 Mot de passe oublié : au calme, en mode client, générez le fichier de
 récupération dans cette rubrique et gardez-le sur le téléphone. Fichier
 en clair, mot de passe temporaire robuste à usage unique, 30 jours.
-En terrain, depuis la partie publique du portail, lien
-« Récupération » : à côté de la carte, appui PWR de 1 à 3 s, envoyez le
+En terrain, depuis la partie publique du portail, bouton
+« Organisateur » en coin, puis « Récupération mot de passe » : à côté
+de la carte, appui PWR de 1 à 3 s, envoyez le
 fichier en Bluetooth à droneviewer dans les 5 minutes, puis
 connectez-vous à l'admin avec le mot de passe temporaire du fichier.
 Le changement de mot de passe est demandé aussitôt, avant tout autre
@@ -71,6 +87,17 @@ détermine l'appareil de l'opérateur par scoring (fréquence
 d'apparition, proximité avec les appareils ayant déjà ouvert l'admin,
 présence Bluetooth/Wi-Fi). Le changement volontaire de mot de passe
 reste indisponible en mode point d'accès.
+
+Avant le vrai envoi, bouton « Test BT MAC » (page publique
+Récupération ou rubrique Accès de l'admin) : fenêtre PWR ouverte,
+écran Bluetooth des réglages du téléphone ouvert pour être visible,
+puis le bouton. La carte désigne l'appareil candidat du scoring
+(MAC tronquée, score et raisons affichés) et lui pousse un fichier
+de test sans secret, `droneviewer-test.txt` : vérifiez qu'il arrive
+bien sur votre téléphone et acceptez-le. Aucun mot de passe n'est
+créé ni consommé par le test. En cas d'égalité de score, rien n'est
+envoyé : connectez ou appairez le téléphone en Bluetooth,
+rapprochez-le, réessayez. iOS ne reçoit pas de fichier OBEX.
 
 Réglages principaux : réseaux Wi-Fi connus et colonne Internet Gateway
 (radio exclusif, « Aucun » possible, hotspot téléphone en 2,4 GHz),

@@ -54,6 +54,7 @@ RECOVERY_INBOX = CONF["DV_RECOVERY_INBOX"]
 RECOVERY_WINDOW = CONF["DV_RUN_DIR"] + "/recovery-window.json"
 RECOVERY_OPEN = CONF["DV_RUN_DIR"] + "/recovery-open.json"
 RECOVERY_REQUESTER = CONF["DV_RUN_DIR"] + "/recovery-requester.json"
+RECOVERY_BT_TEST = CONF["DV_RUN_DIR"] + "/recovery-bt-test.json"
 MAC_HISTORY = CONF.get("DV_MAC_HISTORY_FILE",
                        CONF["DV_DATA_DIR"] + "/mac-history.json")
 _mac_lock = threading.Lock()
@@ -335,6 +336,19 @@ def _client_mac(ip):
     return _neighbor_macs().get(ip, "")
 
 
+def effective_client_ip(client_ip, forwarded):
+    """IP réelle du navigateur. Le portail relaie /admin et
+    /recovery depuis 127.0.0.1 : sans cela, l'admin ne voit
+    jamais l'appareil de l'opérateur et l'historique MAC reste
+    vide. L'en-tête posé par le portail n'est cru que venant de
+    loopback ; en accès direct port 8080, il est ignoré, donc
+    non falsifiable depuis le réseau."""
+    if client_ip in ("127.0.0.1", "::1") and forwarded and \
+            re.fullmatch(r"[0-9a-fA-F:.]{3,45}", forwarded.strip()):
+        return forwarded.strip()
+    return client_ip
+
+
 def _seen_macs_by_source():
     """Tout ce que la carte voit a l'instant present, par source :
     Bluetooth connecte ou appaire, stations Wi-Fi associees au
@@ -486,7 +500,8 @@ def score_mac_candidate(candidate, history, present_sources,
         score += 3
         reasons.append("vue-ce-mois")
     present_points = {"bt_connected": 20, "wifi_station": 10,
-                      "neighbor": 5, "bt_paired": 4}
+                      "bt_discovered": 8, "neighbor": 5,
+                      "bt_paired": 4}
     for source in present_sources:
         if source in present_points:
             score += present_points[source]
@@ -548,6 +563,290 @@ def recovery_mac_gate(requester_mac=""):
     return accepted, score, reasons
 
 
+REASON_LABELS = {
+    "mac-admin-exacte": "MAC déjà vue en admin",
+    "mac-proche-admin": "MAC proche d'un appareil admin",
+    "mac-voisine-admin": "MAC voisine d'un appareil admin",
+    "meme-constructeur": "même constructeur qu'un appareil admin",
+    "vue-recente": "vue récemment",
+    "vue-aujourdhui": "vue aujourd'hui",
+    "vue-ce-mois": "vue ce mois-ci",
+    "bt_connected": "Bluetooth connecté",
+    "bt_paired": "Bluetooth appairé",
+    "bt_discovered": "Bluetooth visible",
+    "wifi_station": "connecté au Wi-Fi de la carte",
+    "neighbor": "dans le voisinage IP",
+    "page-recuperation": "page récupération ouverte depuis lui",
+    "rssi-proche": "signal Bluetooth fort",
+    "rssi-moyen": "signal Bluetooth moyen",
+}
+
+
+def reason_labels(reasons):
+    """Raisons du scoring en français lisible, terrain."""
+    labels = []
+    for reason in reasons:
+        if reason.startswith("acces-admin-x"):
+            labels.append("admin déjà ouvert %s fois"
+                          % reason.rsplit("x", 1)[1])
+        elif reason.startswith("vue-x"):
+            labels.append("vue %s fois" % reason.rsplit("x", 1)[1])
+        else:
+            labels.append(REASON_LABELS.get(reason, reason))
+    return ", ".join(labels) or "aucun signal particulier"
+
+
+def select_bt_test_candidate(candidates, history, requester_mac="",
+                             rssi=None, now=None):
+    """Choisit l'appareil Bluetooth candidat du test, fonction
+    pure testée sur données simulées. candidates : MAC -> sources
+    Bluetooth (bt_connected, bt_paired, bt_discovered). Retourne
+    (meilleur ou None, liste triée [(score, MAC, raisons)],
+    égalité en tête ou non). En cas d'égalité, on n'envoie rien :
+    l'opérateur doit pouvoir être sûr de l'appareil visé."""
+    rssi = rssi or {}
+    scored = []
+    for mac, sources in candidates.items():
+        score, reasons = score_mac_candidate(
+            mac, history, sources, requester_mac, now)
+        level = rssi.get(mac)
+        if level is not None and level >= -60:
+            score += 6
+            reasons = reasons + ["rssi-proche"]
+        elif level is not None and level >= -75:
+            score += 3
+            reasons = reasons + ["rssi-moyen"]
+        scored.append((score, mac, reasons))
+    scored.sort(reverse=True)
+    tie = len(scored) > 1 and scored[0][0] == scored[1][0]
+    best = scored[0] if scored and not tie else None
+    return best, scored, tie
+
+
+def _bt_visible_candidates():
+    """Appareils Bluetooth vus maintenant : connectés, appairés,
+    et découverts par un balayage court. Retourne (candidats,
+    noms, RSSI). Le téléphone doit être visible : écran Bluetooth
+    des réglages ouvert sur Android."""
+    candidates = {}
+    names = {}
+
+    def run(cmd, timeout=10):
+        try:
+            return subprocess.run(cmd, capture_output=True,
+                                  text=True,
+                                  timeout=timeout).stdout
+        except Exception:
+            return ""
+
+    run(["bluetoothctl", "--timeout", "8", "scan", "on"], 14)
+    for source, cmd in (
+            ("bt_discovered", ["bluetoothctl", "devices"]),
+            ("bt_connected", ["bluetoothctl", "devices", "Connected"]),
+            ("bt_paired", ["bluetoothctl", "devices", "Paired"])):
+        for line in run(cmd).splitlines():
+            parts = line.split(None, 2)
+            if len(parts) >= 2 and parts[0] == "Device":
+                mac = _mac_norm(parts[1])
+                if mac:
+                    candidates.setdefault(mac, set()).add(source)
+                    if len(parts) == 3:
+                        names[mac] = parts[2][:40]
+    rssi = {}
+    for mac in list(candidates)[:16]:
+        m = re.search(r"RSSI:.*?\((-?\d+)\)",
+                      run(["bluetoothctl", "info", mac], 5))
+        if m:
+            rssi[mac] = int(m.group(1))
+    return candidates, names, rssi
+
+
+def _obex_push(mac, text):
+    """Pousse un petit fichier texte en Bluetooth OBEX/OPP vers
+    l'appareil candidat, via l'obexd de BlueZ déjà installé
+    (session D-Bus privée, plugin bluetooth,opp). Aucun secret :
+    ce chemin ne sert qu'au fichier de test. Retourne
+    (succès, détail lisible)."""
+    path = "/tmp/droneviewer-test.txt"
+    with open(path, "w") as f:
+        f.write(text)
+    daemon = obexd = None
+    env = dict(os.environ)
+    try:
+        out = subprocess.run(
+            ["dbus-daemon", "--session", "--fork",
+             "--print-address=1", "--print-pid=1"],
+            capture_output=True, text=True, timeout=10).stdout
+        address, _, pid = out.strip().partition("\n")
+        if not address:
+            return False, "Bluetooth indisponible sur la carte."
+        env["DBUS_SESSION_BUS_ADDRESS"] = address
+        daemon = int(pid) if pid.strip().isdigit() else None
+        obexd = subprocess.Popen(
+            ["/usr/libexec/bluetooth/obexd", "--nodetach",
+             "--plugin=bluetooth,opp"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env=env)
+        time.sleep(2)
+
+        def busctl(*args, timeout=25):
+            return subprocess.run(
+                ["busctl", "--user", "--timeout=%d" % timeout,
+                 "call", "org.bluez.obex"] + list(args),
+                capture_output=True, text=True, timeout=timeout + 5,
+                env=env)
+
+        r = busctl("/org/bluez/obex", "org.bluez.obex.Client1",
+                   "CreateSession", "sa{sv}", mac, "1",
+                   "Target", "s", "opp")
+        m = re.search(r"/org/bluez/obex/client/session\d+", r.stdout)
+        if not m:
+            detail = (r.stderr or "").strip().splitlines()
+            return False, ("Connexion Bluetooth refusée ou "
+                           "impossible (%s). Téléphone visible, "
+                           "Bluetooth activé, iOS ne reçoit pas "
+                           "de fichier OBEX."
+                           % (detail[-1][:80] if detail else "?"))
+        session = m.group(0)
+        try:
+            r = busctl(session, "org.bluez.obex.ObjectPush1",
+                       "SendFile", "s", path)
+            m = re.search(r"/org/bluez/obex/client/session\d+"
+                          r"/transfer\d+", r.stdout)
+            if not m:
+                return False, ("Envoi refusé par le téléphone. "
+                               "Acceptez le fichier sur le "
+                               "téléphone, puis réessayez.")
+            transfer = m.group(0)
+            deadline = time.time() + 45
+            while time.time() < deadline:
+                r = subprocess.run(
+                    ["busctl", "--user", "get-property",
+                     "org.bluez.obex", transfer,
+                     "org.bluez.obex.Transfer1", "Status"],
+                    capture_output=True, text=True, timeout=10,
+                    env=env)
+                if '"complete"' in r.stdout:
+                    return True, ""
+                if '"error"' in r.stdout or r.returncode != 0:
+                    return False, ("Transfert interrompu ou refusé "
+                                   "sur le téléphone.")
+                time.sleep(1)
+            return False, ("Pas de réponse du téléphone en 45 s. "
+                           "Acceptez le fichier sur le téléphone, "
+                           "puis réessayez.")
+        finally:
+            busctl("/org/bluez/obex", "org.bluez.obex.Client1",
+                   "RemoveSession", "o", session, timeout=5)
+    except Exception as exc:
+        return False, "Bluetooth indisponible (%s)." % exc
+    finally:
+        if obexd:
+            obexd.terminate()
+        if daemon:
+            try:
+                os.kill(daemon, 15)
+            except OSError:
+                pass
+
+
+def _bt_test_state(state, message):
+    os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
+    current = load(RECOVERY_BT_TEST, {})
+    current.update({"state": state, "message": message,
+                    "at": int(time.time())})
+    save(RECOVERY_BT_TEST, current, 0o644)
+
+
+def recovery_bt_test(requester_mac=""):
+    """Test BT MAC : désigne l'appareil candidat du scoring et
+    lui pousse un fichier de test sans secret, pour que
+    l'opérateur voie la demande arriver sur son téléphone avant
+    le vrai envoi. Fenêtre PWR ouverte exigée, comme le vrai
+    parcours ; aucun mot de passe créé ni consommé, fichier de
+    récupération intact. Asynchrone : le balayage et l'envoi
+    prennent plus que le délai du proxy du portail."""
+    if not _recovery_window_open():
+        return False, ("Fenêtre fermée : appui PWR de 1 à 3 s "
+                       "sur la carte, puis Test BT MAC.")
+    current = load(RECOVERY_BT_TEST, {})
+    if current.get("state") == "running" and \
+            time.time() - current.get("at", 0) < 120:
+        return False, "Test déjà en cours, patientez."
+    # Au plus 3 tests par fenêtre : borne l'usage depuis la page
+    # publique sans compte, l'appui physique reste la porte.
+    window_until = load(RECOVERY_WINDOW, {}).get("until", 0)
+    count = current.get("count", 0) \
+        if current.get("window_until") == window_until else 0
+    if count >= 3:
+        return False, ("3 tests déjà faits dans cette fenêtre. "
+                       "Nouvel appui PWR pour rouvrir.")
+    _bt_test_state("running", "Test en cours : balayage "
+                              "Bluetooth…")
+    save(RECOVERY_BT_TEST,
+         {"state": "running", "message": "Test en cours…",
+          "at": int(time.time()), "count": count + 1,
+          "window_until": window_until}, 0o644)
+
+    def work():
+        try:
+            candidates, names, rssi = _bt_visible_candidates()
+            best, scored, tie = select_bt_test_candidate(
+                candidates, _mac_history_load(), requester_mac,
+                rssi)
+            if not scored:
+                ok, message = False, (
+                    "Aucun appareil Bluetooth visible. Ouvrez "
+                    "l'écran Bluetooth des réglages du téléphone "
+                    "(visible), à côté de la carte, réessayez. "
+                    "iOS ne reçoit pas de fichier OBEX.")
+            elif tie:
+                tops = " et ".join("..%s" % mac[-5:]
+                                   for _s, mac, _r in scored[:2])
+                ok, message = False, (
+                    "Égalité de score (%d) entre %s : rien envoyé. "
+                    "Connectez ou appairez votre téléphone en "
+                    "Bluetooth, rapprochez-le, réessayez."
+                    % (scored[0][0], tops))
+            else:
+                score, mac, reasons = best
+                name = names.get(mac, "")
+                label = "..%s%s" % (
+                    mac[-5:], " (%s)" % name
+                    if name and not _mac_norm(name) else "")
+                text = ("droneviewer - test Bluetooth\n"
+                        "%s\n\nSi ce fichier arrive sur votre "
+                        "telephone, c'est bien lui l'appareil "
+                        "vise par la recuperation.\nAucun mot de "
+                        "passe dans ce fichier de test.\n"
+                        % time.strftime("%Y-%m-%d %H:%M:%S"))
+                sent, detail = _obex_push(mac, text)
+                if sent:
+                    ok, message = True, (
+                        "Fichier de test envoyé à %s, score %d "
+                        "(%s). Vérifiez son arrivée sur votre "
+                        "téléphone."
+                        % (label, score, reason_labels(reasons)))
+                else:
+                    ok, message = False, (
+                        "Candidat %s, score %d (%s). %s"
+                        % (label, score, reason_labels(reasons),
+                           detail))
+            _recovery_journal("test BT MAC : %s" % (
+                "ok" if ok else "echec"))
+        except Exception as exc:
+            ok, message = False, "Test interrompu (%s)." % exc
+        state = load(RECOVERY_BT_TEST, {})
+        state.update({"state": "ok" if ok else "err",
+                      "message": message, "at": int(time.time())})
+        save(RECOVERY_BT_TEST, state, 0o644)
+
+    threading.Thread(target=work, daemon=True,
+                     name="recovery-bt-test").start()
+    return True, ("Test BT MAC lancé : acceptez le fichier de "
+                  "test sur votre téléphone, résultat ci-dessous.")
+
+
 # Alphabet sur : ni caracteres ambigus (0/O, 1/l/I), ni symboles
 # penibles au clavier telephone, en URL ou dans un shell.
 TEMP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
@@ -605,10 +904,13 @@ def _recovery_window_open():
 
 def recovery_status():
     opened = load(RECOVERY_OPEN, {})
+    test = load(RECOVERY_BT_TEST, {})
     return {
         "window_open": _recovery_window_open(),
         "active": opened.get("until", 0) > time.time(),
         "enrolled": os.path.exists(RECOVERY_FILE),
+        "bt_test": {"state": test.get("state", "idle"),
+                    "message": test.get("message", "")},
     }
 
 
@@ -1603,7 +1905,24 @@ téléphone, supprimer après usage. En terrain, entrée publique
 « Récupération » du portail, à côté de la carte.</p>
 <form method="post" action="/recovery/enroll">
 <button>Générer le fichier de récupération</button></form>
-</fieldset>{cert_info}</details>
+</fieldset>
+<p>Test BT MAC : appui PWR de 1 à 3 s, écran Bluetooth du
+téléphone ouvert, puis ce bouton. La carte désigne l'appareil
+candidat du scoring et lui pousse un fichier de test sans
+secret : vérifiez qu'il arrive bien sur votre téléphone, avant
+le vrai envoi.</p>
+<form method="post" action="/recovery/bt-test">
+<button>Test BT MAC</button></form>
+<p id="bttest">{bt_test_result}</p>
+<script>
+function pollBt(){{fetch(location.pathname.replace(/\\/$/,"")
++"/recovery/status.json").then(function(r){{return r.json();}})
+.then(function(d){{if(d.bt_test&&d.bt_test.message)
+document.getElementById("bttest").textContent=d.bt_test.message;}})
+.catch(function(){{}});}}
+setInterval(pollBt,3000);
+</script>
+{cert_info}</details>
 <details class="card danger" style="order:{ord_systeme}"><summary id="systeme">Système — redémarrage / arrêt</summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
@@ -1955,7 +2274,7 @@ class Handler(BaseHTTPRequestHandler):
                 user, pw = "", ""
             if check_password(user, pw):
                 self._auth_kind = "permanent"
-                record_admin_mac(self.client_address[0])
+                record_admin_mac(self._client_ip())
                 return True
             if check_temp_password(user, pw):
                 self._auth_kind = "temporary"
@@ -2087,14 +2406,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _client_ip(self):
+        return effective_client_ip(
+            self.client_address[0],
+            self.headers.get("X-Droneviewer-Client-IP", ""))
+
     def _record_requester(self):
         """Appareil qui demande la recuperation depuis la page
         publique : IP reliee a sa MAC par la carte, sans saisie.
         Signal du scoring, valable le temps de la fenetre."""
-        mac = _client_mac(self.client_address[0])
+        mac = _client_mac(self._client_ip())
         os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
         save(RECOVERY_REQUESTER, {
-            "mac": mac, "ip": self.client_address[0],
+            "mac": mac, "ip": self._client_ip(),
             "until": int(time.time()) + dvconfig.get_int(
                 "DV_RECOVERY_WINDOW_SEC", 300) + 600}, 0o644)
         if mac:
@@ -2145,6 +2469,20 @@ class Handler(BaseHTTPRequestHandler):
                    "b.textContent='En cours…';return true;\">"
                    "<button>Je suis à côté de la carte</button>"
                    "</form>"
+                   "<p>Avant le vrai envoi, vérifiez l'appareil "
+                   "visé : fenêtre ouverte, écran Bluetooth du "
+                   "téléphone ouvert, puis Test BT MAC. Un "
+                   "fichier de test sans secret est poussé vers "
+                   "l'appareil candidat.</p>"
+                   "<form method=\"post\" "
+                   "action=\"recovery/bt-test\" "
+                   "onsubmit=\"var b=this.querySelector('button');"
+                   "if(b.disabled)return false;b.disabled=true;"
+                   "b.textContent='En cours…';return true;\">"
+                   "<button>Test BT MAC</button>"
+                   "</form>"
+                   "<p id=\"bttest\"><b>" + html.escape(
+                       status["bt_test"]["message"]) + "</b></p>"
                    "<p><a id=\"adminlink\" href=\"/admin\">Ouvrir "
                    "l'admin</a> · <a href=\"/\">Retour à la vidéo</a>"
                    "</p>"
@@ -2160,7 +2498,11 @@ class Handler(BaseHTTPRequestHandler):
                    "envoyez le fichier maintenant.':"
                    "'Fenêtre fermée : appui PWR de 1 à 3 s.';"
                    "document.getElementById('state').innerHTML="
-                   "'<b>'+t+'</b>';}).catch(function(){});}"
+                   "'<b>'+t+'</b>';"
+                   "if(d.bt_test&&d.bt_test.message)"
+                   "document.getElementById('bttest').textContent="
+                   "d.bt_test.message;"
+                   "}).catch(function(){});}"
                    "setInterval(poll,3000);"
                    "</script></body></html>")
 
@@ -2532,6 +2874,8 @@ class Handler(BaseHTTPRequestHandler):
             rtmp_local_url=html.escape(CONF["DV_RTMP_LOCAL_URL"]),
             relay_placeholder=html.escape(
                 CONF["DV_YOUTUBE_RTMP_PLACEHOLDER"], quote=True),
+            bt_test_result=html.escape(
+                load(RECOVERY_BT_TEST, {}).get("message", "")),
             admin_port=dvconfig.get_int("DV_ADMIN_PORT", 8080),
             admin_port_checked=(" checked" if admin_expose_port() else ""),
             password_disabled=(" disabled"
@@ -2551,6 +2895,16 @@ class Handler(BaseHTTPRequestHandler):
             # Bouton public « je suis a cote de la carte » :
             # l'appareil est determine par la carte, sans saisie.
             self._record_requester()
+            self._recovery_page()
+            return
+        if path == "/recovery/bt-test" and \
+                not self.headers.get("Authorization"):
+            # Test public : fenetre PWR ouverte exigee, fichier
+            # sans secret, 3 tests par fenetre au plus.
+            mac = self._record_requester()
+            ok, message = recovery_bt_test(mac)
+            if not ok:
+                _bt_test_state("err", message)
             self._recovery_page()
             return
         if not self._auth():
@@ -2584,7 +2938,7 @@ class Handler(BaseHTTPRequestHandler):
             ok, message = set_password(get("new"))
             if ok:
                 recovery_consume()
-                record_admin_mac(self.client_address[0])
+                record_admin_mac(self._client_ip())
                 _recovery_journal("nouveau mot de passe pose apres "
                                   "recuperation, temporaire invalide")
                 self._send(200, "<p>Mot de passe changé. "
@@ -2893,6 +3247,13 @@ class Handler(BaseHTTPRequestHandler):
             restart_admin_soon()
             self._flash_msg = ("Accès admin enregistré, "
                                "redémarrage de l'admin…")
+        elif path == "/recovery/bt-test":
+            ok, message = recovery_bt_test(
+                _client_mac(self._client_ip()))
+            if not ok:
+                _bt_test_state("err", message)
+            self._redirect(ok, message)
+            return
         elif path == "/recovery/enroll":
             if current_mode() == "ap":
                 self._redirect(False, "Indisponible en mode point "
