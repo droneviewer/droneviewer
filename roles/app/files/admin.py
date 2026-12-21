@@ -266,6 +266,51 @@ def save(path, data, mode=0o600):
     os.replace(tmp, path)
 
 
+def admin_expose_port():
+    """True (défaut, openbar) : l'admin écoute aussi en direct sur
+    son port depuis le réseau. False : écoute locale seulement,
+    l'accès passe par /admin sur le portail. Case dans l'admin,
+    réglage DV_ADMIN_EXPOSE_PORT de droneviewer.conf."""
+    return CONF.get("DV_ADMIN_EXPOSE_PORT", "1") != "0"
+
+
+def save_admin_expose_port(expose):
+    """Écrit le réglage dans la surcharge opérateur, en préservant
+    ses autres lignes. Jamais écrasé par une mise à jour."""
+    path = CONF["DV_OPERATOR_CONF_FILE"]
+    line = 'DV_ADMIN_EXPOSE_PORT="%s" # case admin : 1 = port admin '
+    line = (line % ("1" if expose else "0")) + \
+        "ouvert sur le réseau, 0 = local seulement via /admin\n"
+    try:
+        with open(path) as f:
+            lines = f.readlines()
+    except OSError:
+        lines = []
+    lines = [l for l in lines
+             if not l.strip().startswith("DV_ADMIN_EXPOSE_PORT=")]
+    lines.append(line)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.writelines(lines)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def restart_admin_soon():
+    """Redémarre ce service après la réponse HTTP, via une unité
+    transitoire qui survit à l'arrêt du service lui-même. Le
+    portail et le flux vidéo ne sont pas touchés."""
+    cmd = "sleep 1; systemctl restart droneviewer-admin.service"
+    r = subprocess.run(
+        ["systemd-run", "--unit=droneviewer-admin-restart",
+         "--collect", "/bin/sh", "-c", cmd],
+        capture_output=True, timeout=20)
+    if r.returncode != 0:
+        subprocess.Popen(["/bin/sh", "-c", cmd],
+                         start_new_session=True)
+
+
 _meteo_cache = {}
 
 
@@ -940,7 +985,20 @@ pollUpd();setInterval(pollUpd,3000);
 carte elle-même, sans transcodage. Si un vrai flux DJI arrive, la
 démo s'arrête toute seule et lui laisse la place.</p>
 </details>
-<details class="card" style="order:{ord_systeme}"><summary id="motdepasse">Mot de passe admin</summary>
+<details class="card" style="order:{ord_systeme}"><summary id="motdepasse">Accès à l'administration</summary>
+<form method="post" action="/admin-port">
+<label><input type="checkbox" name="expose" value="1"{admin_port_checked}>
+Exposer aussi l'admin sur le port {admin_port}</label>
+<button>Enregistrer</button></form>
+<p>Coché (par défaut) : l'admin répond aussi en direct sur le port
+{admin_port} depuis le réseau local ou le point d'accès, protégée par
+son mot de passe. Décoché : elle n'écoute qu'en local sur la carte et
+reste accessible par <code>/admin</code> sur le portail, comme
+maintenant. Dans les deux cas le mot de passe est demandé ; le choix
+est le vôtre, selon votre réseau et vos habitudes. Le service admin
+redémarre quelques secondes à l'enregistrement, le portail et la
+vidéo ne sont pas coupés. Si vous êtes venu par le port {admin_port}
+et que vous décochez, rouvrez ensuite l'admin par <code>/admin</code>.</p>
 <p>Change le mot de passe d'accès à cette administration (Basic Auth), qui est aussi le mot de passe de secours SSH. Haché, jamais stocké en clair. À faire de préférence en mode client, pas depuis le point d'accès ouvert.</p>
 <form method="post" action="/password">
 <input name="current" type="password" placeholder="Mot de passe actuel" required>
@@ -1564,6 +1622,8 @@ class Handler(BaseHTTPRequestHandler):
             rtmp_local_url=html.escape(CONF["DV_RTMP_LOCAL_URL"]),
             relay_placeholder=html.escape(
                 CONF["DV_YOUTUBE_RTMP_PLACEHOLDER"], quote=True),
+            admin_port=dvconfig.get_int("DV_ADMIN_PORT", 8080),
+            admin_port_checked=(" checked" if admin_expose_port() else ""),
             social_server=html.escape(
                 load(SOCIAL, {}).get("server") or DEFAULT_SOCIAL_SERVER, quote=True)))
 
@@ -1773,6 +1833,12 @@ class Handler(BaseHTTPRequestHandler):
                 if r.returncode != 0:
                     subprocess.Popen(["python3", UPDATER, "apply"],
                                      start_new_session=True)
+        elif path == "/admin-port":
+            # Case port admin : défaut coché (openbar). Le réglage
+            # persiste dans la surcharge opérateur, puis le service
+            # redémarre pour appliquer la nouvelle écoute.
+            save_admin_expose_port(get("expose") == "1")
+            restart_admin_soon()
         elif path == "/password":
             ok, message = change_password(
                 get("current"), get("new"), get("confirm"))
@@ -1786,4 +1852,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", dvconfig.get_int("DV_ADMIN_PORT", 8080)), Handler).serve_forever()
+    # Défaut openbar : écoute réseau. Case décochée dans l'admin :
+    # écoute locale seulement, le portail relaie /admin vers ici.
+    bind = "0.0.0.0" if admin_expose_port() else "127.0.0.1"
+    ThreadingHTTPServer(
+        (bind, dvconfig.get_int("DV_ADMIN_PORT", 8080)),
+        Handler).serve_forever()

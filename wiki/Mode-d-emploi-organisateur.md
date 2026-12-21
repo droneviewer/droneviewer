@@ -17,7 +17,7 @@
 | Usage | Adresse |
 |---|---|
 | Portail vidéo | `http://192.168.4.1/` en AP, sinon IP de la carte ou `droneviewer.local` |
-| Administration | `/admin` sur la même adresse (ou port 8080) |
+| Administration | `/admin` sur la même adresse (ou port 8080, voir ci-dessous) |
 | Galerie publique | `/media` |
 | Push DJI Fly (RTMP) | `rtmp://192.168.4.1:1935/dji`, 720P recommandé |
 | SSH | `ssh droneviewer@192.168.4.1` en AP |
@@ -46,6 +46,14 @@ Les rubriques de la page s'ouvrent ou se referment toutes seules selon
 que la carte est en point d'accès ou connectée à un réseau connu : on ne
 voit d'abord que l'utile du moment. Toucher un titre ouvre ou referme la
 rubrique.
+
+Dans la rubrique « Accès à l'administration », en bas de l'onglet
+Admin, une case « Exposer aussi l'admin sur le port 8080 », cochée par
+défaut : l'admin répond alors aussi en direct sur ce port depuis le
+réseau local ou le point d'accès, protégée par son mot de passe.
+Décochée, elle n'écoute qu'en local sur la carte et reste accessible
+par `/admin` sur le portail. Le choix persiste et survit aux mises à
+jour ; le service admin redémarre quelques secondes à l'enregistrement.
 
 Réglages principaux : réseaux Wi-Fi connus et colonne Internet Gateway
 (radio exclusif, « Aucun » possible, hotspot téléphone en 2,4 GHz),
