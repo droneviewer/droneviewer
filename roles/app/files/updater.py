@@ -29,9 +29,10 @@ touched. Systemd units and system packages are out of scope: they
 change through the Ansible playbook or the install script.
 
 Safety: the new code is syntax-checked before anything is replaced,
-the previous code is backed up under /var/lib/droneviewer/, services
-are restarted and health-checked, and any failure rolls back to the
-backup and restarts again.
+the previous code is copied locally under /var/lib/droneviewer/
+(light, code only; only the last DV_UPDATE_BACKUP_KEEP copies are
+kept), services are restarted and health-checked, and any failure
+rolls back to that local copy and restarts again.
 """
 import hashlib
 import json
@@ -237,8 +238,8 @@ def _install(src_files, version):
 
 def _backup():
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    dest = os.path.join(BACKUP_ROOT, "backup-%s-%s"
-                        % (installed_version(), stamp))
+    label = re.sub(r"[^A-Za-z0-9_.-]+", "-", installed_version())
+    dest = os.path.join(BACKUP_ROOT, "backup-%s-%s" % (label, stamp))
     os.makedirs(dest, exist_ok=True)
     if os.path.isdir(APP_DIR):
         shutil.copytree(APP_DIR, os.path.join(dest, "app"),
@@ -248,7 +249,30 @@ def _backup():
                         dirs_exist_ok=True)
     if os.path.isfile(VERSION_FILE):
         shutil.copy2(VERSION_FILE, os.path.join(dest, "version"))
+    _prune_backups(keep=dest)
     return dest
+
+
+def _prune_backups(keep):
+    """Rotation legere et transparente : ne garder que les dernieres
+    sauvegardes locales du code (DV_UPDATE_BACKUP_KEEP, defaut 2).
+    Ne touche qu'aux dossiers backup-<version>-<horodatage> crees
+    ici, jamais aux autres donnees de /var/lib/droneviewer."""
+    try:
+        limit = max(1, int(CONF.get("DV_UPDATE_BACKUP_KEEP", "2")))
+    except (TypeError, ValueError):
+        limit = 2
+    try:
+        names = sorted(
+            name for name in os.listdir(BACKUP_ROOT)
+            if re.match(r"backup-.+-\d{8}-\d{6}$", name)
+            and os.path.isdir(os.path.join(BACKUP_ROOT, name)))
+    except OSError:
+        return
+    for name in names[:-limit] if len(names) > limit else []:
+        path = os.path.join(BACKUP_ROOT, name)
+        if path != keep:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def _rollback(backup):
@@ -322,10 +346,10 @@ def apply():
         return save_state({
             "status": "updated", "current": latest, "latest": latest,
             "repo": st["repo"], "backup": backup,
-            "message": "Mis à jour de %s vers %s%s. Sauvegarde : %s"
+            "message": "Mis à jour de %s vers %s%s."
                        % (cur, latest,
                           " (checksum vérifié)" if verified
-                          else " (sans checksum publié)", backup)})
+                          else " (sans checksum publié)")})
     except Exception as ex:
         if backup:
             try:
@@ -334,8 +358,9 @@ def apply():
                 msg = ("Échec (%s) : retour à la version %s effectué."
                        % (ex, cur))
             except Exception as ex2:
-                msg = ("Échec (%s) et rollback en échec (%s). "
-                       "Sauvegarde : %s" % (ex, ex2, backup))
+                msg = ("Échec (%s) et retour arrière en échec (%s) : "
+                       "copie locale du code précédent conservée sur "
+                       "la carte." % (ex, ex2))
         else:
             msg = "Échec avant installation (%s), rien n'a été modifié." % ex
         return save_state({"status": "error", "current":
@@ -343,6 +368,100 @@ def apply():
                            "repo": st.get("repo"), "message": msg})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def commits(limit=8):
+    """Derniers commits du depot source, pour le retour en arriere.
+    Lecture seule. Liste vide si source non GitHub ou hors ligne."""
+    r = repo()
+    if not r:
+        return []
+    try:
+        data = json.loads(http_get(dvconfig.fill(
+            "DV_GITHUB_COMMITS_API", repo=r, limit=int(limit))))
+    except Exception:
+        return []
+    out = []
+    for item in data if isinstance(data, list) else []:
+        sha = item.get("sha", "")
+        commit = item.get("commit", {})
+        message = (commit.get("message", "") or "").splitlines()
+        out.append({
+            "sha": sha, "short": sha[:7],
+            "date": (commit.get("author", {}).get("date", "") or "")[:10],
+            "message": message[0] if message else ""})
+    return out
+
+
+def _install_archive(data, version_label):
+    """Installe une archive deja telechargee : controle syntaxe,
+    copie locale legere du code actuel, installation, health-check,
+    retour a l'etat precedent si le health-check echoue."""
+    tmp = tempfile.mkdtemp(prefix="droneviewer-install-")
+    backup = None
+    try:
+        archive = os.path.join(tmp, "archive.tar.gz")
+        with open(archive, "wb") as f:
+            f.write(data)
+        with tarfile.open(archive) as tf:
+            _safe_extract(tf, tmp)
+        src_files = _find_app_files(tmp)
+        for name in APP_FILES:
+            if name.endswith(".py"):
+                py_compile.compile(os.path.join(src_files, name),
+                                   doraise=True)
+        backup = _backup()
+        _install(src_files, version_label)
+        if not _restart_and_check():
+            raise RuntimeError("services en échec après redémarrage")
+        return backup
+    except Exception:
+        if backup:
+            _rollback(backup)
+            _restart_and_check()
+        raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def rollback(sha):
+    """Retour en arriere explicite sur un commit precedent du depot.
+    Jamais automatique : appele seulement par le choix de
+    l'operateur dans l'admin (ou a la main). Le commit vise n'est
+    en general pas une release : la version affichee ensuite le dit
+    (commit-<court>), et le compteur de commits repart de ce commit.
+    Meme sauvegarde locale legere et meme health-check que la mise
+    a jour, avec retour a l'etat precedent en cas d'echec."""
+    sha = (sha or "").strip().lower()
+    cur = installed_version()
+    if not re.match(r"^[0-9a-f]{7,40}$", sha):
+        return save_state({
+            "status": "error", "current": cur,
+            "message": "Retour en arrière refusé : commit invalide."})
+    r = repo()
+    if not r:
+        return save_state({
+            "status": "error", "current": cur,
+            "message": "Retour en arrière refusé : source non GitHub."})
+    label = "commit-" + sha[:7]
+    save_state({"status": "downloading", "current": cur, "repo": r,
+                "message": "Retour en arrière sur %s…" % label})
+    try:
+        data = http_get(dvconfig.fill(
+            "DV_GITHUB_ARCHIVE_URL", repo=r, ref=sha), timeout=120)
+        backup = _install_archive(data, label)
+    except Exception as ex:
+        return save_state({
+            "status": "error", "current": installed_version(),
+            "repo": r,
+            "message": "Retour en arrière échoué (%s) : état "
+                       "précédent restauré." % ex})
+    return save_state({
+        "status": "rolled-back", "current": label, "repo": r,
+        "backup": backup,
+        "message": "Retour en arrière effectué : code du commit %s "
+                   "(non releasé). Une mise à jour ramènera la "
+                   "dernière release." % sha[:7]})
 
 
 def status():
@@ -355,9 +474,17 @@ def status():
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if cmd == "commits":
+        print(json.dumps(commits(), ensure_ascii=False, indent=2))
+        sys.exit(0)
+    if cmd == "rollback":
+        result = rollback(sys.argv[2] if len(sys.argv) > 2 else "")
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        sys.exit(0 if result.get("status") != "error" else 1)
     fn = {"check": check, "apply": apply, "status": status}.get(cmd)
     if fn is None:
-        print("usage: updater.py check|apply|status", file=sys.stderr)
+        print("usage: updater.py check|apply|status|commits|"
+              "rollback <sha>", file=sys.stderr)
         sys.exit(2)
     result = fn()
     print(json.dumps(result, ensure_ascii=False, indent=2))

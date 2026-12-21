@@ -513,6 +513,22 @@ def _update_repo():
     return ""
 
 
+def _update_repo_url():
+    """URL complete https du depot source, pour affichage en lien.
+    Depot configure comme source, sinon depot du projet (config)."""
+    repo = _update_repo() or CONF["DV_GITHUB_REPO"]
+    return dvconfig.fill("DV_GITHUB_REPO_URL_TEMPLATE", repo=repo)
+
+
+def _update_source_display():
+    """Source affichee dans le champ : URL complete si depot GitHub,
+    jamais le seul chemin relatif proprietaire/depot."""
+    source = (load(UPDATE_CONFIG, {}).get("source", "") or "").strip()
+    if _update_repo():
+        return _update_repo_url()
+    return source
+
+
 def pending_commits(current):
     """Commits de la branche principale GitHub en avance sur la
     version installee (compare v<version>...main, champ ahead_by).
@@ -527,8 +543,12 @@ def pending_commits(current):
     if repo and current and current != "inconnue" \
             and internet_status():
         try:
-            url = dvconfig.fill("DV_GITHUB_COMPARE_API", repo=repo,
-                                version=current.lstrip("v"))
+            if current.startswith("commit-"):
+                url = dvconfig.fill("DV_GITHUB_COMPARE_REF_API",
+                                    repo=repo, ref=current[7:])
+            else:
+                url = dvconfig.fill("DV_GITHUB_COMPARE_API", repo=repo,
+                                    version=current.lstrip("v"))
             req = urllib.request.Request(url, headers={
                 "User-Agent": "droneviewer-admin",
                 "Accept": "application/vnd.github+json"})
@@ -538,6 +558,38 @@ def pending_commits(current):
             value = None
     _pending_cache.update(ts=now, value=value)
     return value
+
+
+_commits_cache = {"ts": 0, "rows": ""}
+
+
+def rollback_rows_html():
+    """Lignes radio des derniers commits, pour le retour en arriere.
+    Cache 10 min, seulement en ligne ; vide hors ligne."""
+    now = time.time()
+    if _commits_cache["rows"] and now - _commits_cache["ts"] < 600:
+        return _commits_cache["rows"]
+    rows = ""
+    if internet_status() and _update_repo():
+        try:
+            out = subprocess.run(["python3", UPDATER, "commits"],
+                                 capture_output=True, text=True,
+                                 timeout=20)
+            commits = json.loads(out.stdout or "[]")
+            limit = int(CONF.get("DV_ROLLBACK_COMMITS_SHOWN", "8"))
+            for c in commits[:limit]:
+                rows += (
+                    '<label><input type="radio" name="sha" value="%s"> '
+                    "<code>%s</code> %s — %s</label><br>"
+                    % (html.escape(c.get("sha", ""), quote=True),
+                       html.escape(c.get("short", "")),
+                       html.escape(c.get("date", "")),
+                       html.escape(c.get("message", ""))))
+        except Exception:
+            rows = ""
+    if rows:
+        _commits_cache.update(ts=now, rows=rows)
+    return rows
 
 
 def update_status():
@@ -928,18 +980,17 @@ jusqu'à l'arrêt manuel ou le redémarrage.</p>
 </details>
 <details class="card"{open_update} style="order:{ord_maj}"><summary id="maj">Mise à jour</summary>
 <p>Version installée : <b>{version}</b></p>
-<p><b>Jamais automatique :</b> rien ne s'installe tout seul, ni au
-démarrage, ni à la connexion. La mise à jour ne part que sur votre
-intention, par le bouton ci-dessous, et seulement quand droneviewer
-est connecté à internet ; sinon les boutons restent grisés.</p>
-<p id="updnet">État internet : vérification…</p>
+<p><b>Jamais automatique :</b> seulement sur votre intention.</p>
+<p id="updnet">Internet : vérification…</p>
 <p id="updpending">Commits en attente de synchro : vérification…</p>
 <p><button type="button" onclick="showTab('news')">Voir les derniers
 commits dans l'onglet News</button></p>
+<p>Dépôt source : <a href="{update_repo_url}" target="_blank"
+rel="noopener">{update_repo_url}</a></p>
 <form method="post" action="/update">
-<label>URL du dépôt source (GitHub en cible)<br>
+<label>URL du dépôt source<br>
 <input type="text" name="source" size="52" value="{update_source}"
-placeholder="OWNER/droneviewer ou https://…/release.json"></label>
+placeholder="{update_repo_url}"></label>
 <button name="action" value="save-source">Enregistrer l'URL source</button>
 </form>
 <p id="updstate">état inconnu</p>
@@ -950,12 +1001,23 @@ placeholder="OWNER/droneviewer ou https://…/release.json"></label>
 onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarreront, ne pas lancer pendant un vol.')">
 <button name="action" value="apply" data-needs="internet">Mettre à jour</button>
 </form>
-<p>Tire la dernière release publiée sur GitHub, vérifie son checksum
-quand il est publié, sauvegarde le code actuel, installe, redémarre
-les services et revient en arrière tout seul si quelque chose casse.
-Configuration, réseaux connus et vidéos ne sont pas touchés.
-Nécessite internet (box en mode client ou Internet Gateway en AP).
-Refusé pendant un flux.</p>
+<p>Tire la dernière release publiée, vérifie son checksum quand il
+est publié, installe, redémarre les services et revient en arrière
+tout seul si quelque chose casse. Configuration, réseaux connus et
+vidéos ne sont pas touchés. Nécessite internet, refusé pendant un
+flux.</p>
+<p>Sauvegarde locale légère : le code actuel est copié sur la carte
+avant installation, les deux dernières copies sont conservées.</p>
+<h3>Retour en arrière</h3>
+<p>Repartir sur un commit précédent du dépôt, non releasé. Même
+sauvegarde locale avant, retour à l'état précédent si le contrôle
+après redémarrage échoue. Jamais automatique, refusé pendant un
+flux.</p>
+<form method="post" action="/update"
+onsubmit="return confirm('Repartir sur ce commit ? Les services redémarreront, ne pas lancer pendant un vol.')">
+{rollback_rows}
+<button name="action" value="rollback" data-needs="internet">Repartir sur ce commit</button>
+</form>
 <script>
 function pollUpd(){{fetch(location.pathname.replace(/\\/$/,"")+"/update.json")
 .then(function(r){{return r.json();}}).then(function(d){{
@@ -963,14 +1025,11 @@ document.getElementById("updstate").textContent=
 (d.message||d.status||"")+(d.latest?" (dernière : "+d.latest+")":"");
 var p=document.getElementById("updpending");
 if(d.pending_commits===null||d.pending_commits===undefined)
-p.textContent="Commits en attente de synchro : inconnu "
-+"(pas d'internet, ou compteur indisponible).";
+p.textContent="Commits en attente de synchro : inconnu.";
 else if(d.pending_commits===0)
-p.textContent="Commits en attente de synchro : 0, "
-+"le dépôt GitHub n'a rien de plus que la version installée.";
+p.textContent="Commits en attente de synchro : 0.";
 else p.textContent="Commits en attente de synchro : "
-+d.pending_commits+" commit(s) sur GitHub au-delà de la version "
-+"installée, pas encore dans une release installée ici.";
++d.pending_commits+".";
 }}).catch(function(){{}});}}
 pollUpd();setInterval(pollUpd,3000);
 </script></details>
@@ -991,14 +1050,9 @@ démo s'arrête toute seule et lui laisse la place.</p>
 Exposer aussi l'admin sur le port {admin_port}</label>
 <button>Enregistrer</button></form>
 <p>Coché (par défaut) : l'admin répond aussi en direct sur le port
-{admin_port} depuis le réseau local ou le point d'accès, protégée par
-son mot de passe. Décoché : elle n'écoute qu'en local sur la carte et
-reste accessible par <code>/admin</code> sur le portail, comme
-maintenant. Dans les deux cas le mot de passe est demandé ; le choix
-est le vôtre, selon votre réseau et vos habitudes. Le service admin
-redémarre quelques secondes à l'enregistrement, le portail et la
-vidéo ne sont pas coupés. Si vous êtes venu par le port {admin_port}
-et que vous décochez, rouvrez ensuite l'admin par <code>/admin</code>.</p>
+{admin_port}, protégée par son mot de passe. Décoché : accès par
+<code>/admin</code> sur le portail seulement. Le service admin
+redémarre quelques secondes à l'enregistrement.</p>
 <p>Change le mot de passe d'accès à cette administration (Basic Auth), qui est aussi le mot de passe de secours SSH. Haché, jamais stocké en clair. À faire de préférence en mode client, pas depuis le point d'accès ouvert.</p>
 <form method="post" action="/password">
 <input name="current" type="password" placeholder="Mot de passe actuel" required>
@@ -1169,10 +1223,7 @@ el.style.opacity=internet?"":"0.45";
 }});
 var net=document.getElementById("updnet");
 if(net)net.textContent=internet
-?"État internet : connecté, mise à jour proposée ci-dessous."
-:"État internet : pas de connexion, boutons de mise à jour "
-+"grisés. Connectez droneviewer à internet (box en mode client "
-+"ou Internet Gateway en AP) pour les activer.";
+?"Internet : connecté.":"Internet : non connecté.";
 }}
 function pollDeps(){{fetch(location.pathname.replace(/\\/$/,"")+"/internet.json")
 .then(function(r){{return r.json();}})
@@ -1591,7 +1642,9 @@ class Handler(BaseHTTPRequestHandler):
             demo_state=html.escape(demo_state),
             demo_options=demo_options,
             version=html.escape(update_status()["current"]),
-            update_source=html.escape(update_status().get("source", ""), quote=True),
+            update_source=html.escape(_update_source_display(), quote=True),
+            update_repo_url=html.escape(_update_repo_url(), quote=True),
+            rollback_rows=rollback_rows_html() or "<p>Liste des commits indisponible.</p>",
             open_engine="",
             open_rec=" open" if state.get("mode") != "ap" else "",
             open_relay=" open" if state.get("mode") == "ap" else "",
@@ -1791,7 +1844,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 subprocess.run(["systemctl", "stop",
                                 "droneviewer-demo.service"], timeout=20)
-        elif path == "/update" and get("action") in ("check", "apply", "save-source"):
+        elif path == "/update" and get("action") in ("check", "apply", "save-source", "rollback"):
             if get("action") == "save-source":
                 src = get("source").strip()
                 if src and not (src.startswith(("https://", "http://"))
@@ -1805,8 +1858,7 @@ class Handler(BaseHTTPRequestHandler):
                     0o644)
             elif not internet_status():
                 # Jamais automatique, et propose seulement en ligne :
-                # les boutons sont grises hors ligne, ce garde-fou
-                # couvre aussi un POST direct.
+                # garde-fou serveur, couvre aussi un POST direct.
                 os.makedirs("/run/droneviewer", exist_ok=True)
                 save(UPDATE_STATE, {
                     "status": "error",
@@ -1816,6 +1868,14 @@ class Handler(BaseHTTPRequestHandler):
             elif get("action") == "check":
                 subprocess.run(["python3", UPDATER, "check"],
                                capture_output=True, timeout=40)
+            elif get("action") == "rollback" and not re.match(
+                    r"^[0-9a-f]{7,40}$", get("sha").strip().lower()):
+                os.makedirs("/run/droneviewer", exist_ok=True)
+                save(UPDATE_STATE, {
+                    "status": "error",
+                    "message": "Retour en arrière refusé : "
+                               "choisissez un commit."},
+                    0o644)
             elif load("/run/droneviewer/state.json", {}).get(
                     "stream_active"):
                 os.makedirs("/run/droneviewer", exist_ok=True)
@@ -1826,12 +1886,15 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 # Transient unit: the updater must survive the restart
                 # of this very admin service during the update.
+                cmd = [UPDATER, "apply"] if get("action") == "apply" \
+                    else [UPDATER, "rollback",
+                          get("sha").strip().lower()]
                 r = subprocess.run(
                     ["systemd-run", "--unit=droneviewer-update",
-                     "--collect", "python3", UPDATER, "apply"],
+                     "--collect", "python3"] + cmd,
                     capture_output=True, timeout=20)
                 if r.returncode != 0:
-                    subprocess.Popen(["python3", UPDATER, "apply"],
+                    subprocess.Popen(["python3"] + cmd,
                                      start_new_session=True)
         elif path == "/admin-port":
             # Case port admin : défaut coché (openbar). Le réglage

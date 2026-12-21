@@ -34,16 +34,15 @@ du code non éprouvé.
    `droneviewer-vX.Y.Z.tar.gz.sha256`.
 6. **Mettre à jour les cartes** : depuis l'admin, bouton
    **Mise à jour** — la carte tire la dernière release publiée,
-   vérifie le checksum, sauvegarde le code actuel, installe,
-   redémarre et revient en arrière toute seule si quelque chose
-   casse. Jamais pendant un flux. Jamais automatique non plus :
-   rien ne s'installe sans intention explicite de l'opérateur, le
-   bouton n'est proposé que lorsque la carte est connectée à
-   internet (grisé sinon, avec l'état affiché), et l'admin montre
-   le compteur de commits en attente de synchro — les commits du
-   dépôt GitHub au-delà de la version installée, pas encore dans
-   une release installée — avec un lien vers l'onglet News qui les
-   liste.
+   vérifie le checksum, installe, redémarre et revient en arrière
+   toute seule si quelque chose casse (copie locale légère du code
+   précédent sur la carte, deux dernières conservées). Jamais
+   pendant un flux, jamais automatique : seulement sur intention
+   explicite, carte connectée à internet. L'admin montre l'URL
+   complète du dépôt, le compteur de commits en attente de synchro
+   et un lien vers l'onglet News. Sous-partie **Retour en arrière** :
+   repartir sur un commit précédent choisi dans la liste, non
+   releasé, mêmes garde-fous.
 
 ## Règles
 
@@ -75,7 +74,7 @@ du code non éprouvé.
   fichiers joints.
 - **Déploiement** : le bouton **Mise à jour** de l'admin de chaque
   carte tire la dernière release publiée, vérifie le checksum,
-  sauvegarde, installe, redémarre, revient en arrière en cas d'échec.
+  installe, redémarre, revient en arrière en cas d'échec.
   Le déploiement reste une décision de l'organisateur, jamais
   automatique pendant un vol.
 - **Modèle de pull request** : la checklist des contextes de test est
