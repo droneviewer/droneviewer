@@ -7,9 +7,10 @@ touched. Semantics (validated by 2026-12-17):
   - short press (< 1 s): unconditional Wi-Fi toggle AP <-> client
     (2026-12-17: a toggle button, no test on AP clients or
     stream activity), via /run/droneviewer/toggle.json.
+  - press between 1 s and 3 s: ignored, nothing happens.
+    Password recovery needs no button press: its page opens
+    the Bluetooth window itself.
   - long press (>= 3 s, triggered while held): clean poweroff.
-  - press between 1 s and 3 s: opens the Bluetooth recovery
-    window (password recovery file, 5 minutes).
 logind is configured HandlePowerKey=ignore so it does not power off
 on the first press; this service owns the key.
 Robust if the input device is absent or named differently: scan
@@ -116,19 +117,6 @@ def toggle_wifi():
     log("short press: Wi-Fi toggle requested (unconditional)")
 
 
-def open_recovery_window():
-    """Presence physique : fenetre d'envoi du fichier de
-    recuperation en Bluetooth : test, puis la carte pousse le temporaire.
-    exige, le bouton seul ne donne aucun acces."""
-    os.makedirs(RUN, exist_ok=True)
-    tmp = os.path.join(RUN, "recovery-window.json.tmp")
-    with open(tmp, "w") as f:
-        json.dump({"until": int(time.time()) + 300, "attempts": 0}, f)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, os.path.join(RUN, "recovery-window.json"))
-    log("press 1-3s: Bluetooth recovery window opened")
-
-
 def poweroff():
     log("long press: clean poweroff")
     subprocess.run(["systemctl", "poweroff"], timeout=15)
@@ -178,8 +166,8 @@ def serve(fd):
                     toggle_wifi()
                 elif dur >= LONG_MIN:
                     poweroff()
-                else:
-                    open_recovery_window()
+                # 1-3 s: ignored on purpose, recovery is a page
+                # button now, no physical press needed.
             # value == 2: autorepeat, ignore
 
 

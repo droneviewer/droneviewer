@@ -117,3 +117,43 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not admin.temp_attempt_allowed(
         admin.load(admin.RECOVERY_OPEN, {}), NOW)
 print("Recuperation refonte carte vers telephone OK.")
+
+# Sans appui PWR : le bouton Test BT MAC ouvre lui-même la
+# fenêtre Bluetooth. Fenêtre déjà ouverte ni prolongée ni
+# remise à zéro (limites d'essais préservées), fenêtre expirée
+# rouverte. Aucun matériel : envoi et balayage simulés.
+with tempfile.TemporaryDirectory() as tmp:
+    admin.RECOVERY_WINDOW = os.path.join(tmp, "window.json")
+    admin.RECOVERY_BT_TEST = os.path.join(tmp, "bt-test.json")
+    admin.CONF = dict(admin.CONF, DV_RUN_DIR=tmp)
+    until = admin.open_recovery_window(NOW)
+    assert until == NOW + 300, until
+    assert admin.open_recovery_window(NOW + 60) == until
+    assert admin.open_recovery_window(until + 1) == until + 301
+    # Test sans fenêtre préalable : il l'ouvre et aboutit.
+    os.unlink(admin.RECOVERY_WINDOW)
+    admin._bt_visible_candidates = lambda: (
+        {BT_MAC: {"bt_discovered"}}, {BT_MAC: "Pixel"}, {BT_MAC: -50})
+    admin._obex_push = lambda mac, text, filename="x": (True, "")
+    ok, _msg = admin.recovery_bt_test("")
+    assert ok
+    for _ in range(50):
+        state = admin.load(admin.RECOVERY_BT_TEST, {})
+        if state.get("state") in ("ok", "err"):
+            break
+        time.sleep(0.1)
+    assert state.get("state") == "ok", state
+    assert state.get("confirmed_mac") == BT_MAC, state
+    assert admin.load(admin.RECOVERY_WINDOW, {}).get("until", 0) \
+        > time.time()
+print("Recuperation sans appui PWR OK.")
+
+# Agent d'association : accepte tout, journal sans MAC complète.
+import bt_agent
+assert bt_agent.answer_for("[agent] Accept pairing (yes/no):") == "yes"
+assert bt_agent.answer_for("Confirm passkey 123456 (yes/no):") == "yes"
+assert bt_agent.answer_for("[agent] Enter PIN code:") == "0000"
+assert bt_agent.answer_for("Device ..:.. found") is None
+assert bt_agent.clean("paired AA:BB:CC:DD:EE:FF ok") \
+    == "paired ..:EE:FF ok"
+print("Agent association Bluetooth OK.")

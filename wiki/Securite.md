@@ -22,8 +22,9 @@ apparente est assumée et nécessaire. Elle est bornée :
 - l'accès système est par clé SSH, le mot de passe de secours
   est haché, jamais en clair ;
 - la récupération du mot de passe admin est accessible depuis
-  la partie publique du portail, sans compte : guidage terrain,
-  appui physique PWR de 1 à 3 s, fenêtre de 5 minutes. Rien à
+  la partie publique du portail, sans compte, sans appui sur la
+  carte : le bouton « Test BT MAC » ouvre la fenêtre Bluetooth
+  de 5 minutes. Rien à
   préparer à l'avance : d'abord « Test BT MAC », fichier de test
   sans secret poussé par la carte vers l'appareil candidat du
   scoring, MAC tronquée et raisons affichées, rien envoyé en cas
@@ -40,9 +41,24 @@ apparente est assumée et nécessaire. Elle est bornée :
   aucun fichier de récupération. Aucune MAC n'est saisie : le
   scoring local et auditable est un signal, pas une preuve, une
   MAC se falsifie et les téléphones en randomisent. Le risque
-  est borné par la proximité directe, l'appui physique, la
-  courte fenêtre et la confirmation de l'appareil par le test
-  reçu. iOS ne reçoit pas de fichier Bluetooth : secours SSH
+  est borné par la proximité directe, la courte fenêtre et la
+  confirmation de l'appareil par le test reçu. Sans appui
+  physique, toute personne à portée Bluetooth et sur la page
+  peut déclencher un test, et si son appareil est le candidat
+  confirmé et qu'elle accepte le fichier, recevoir le
+  temporaire, qui ne sert qu'au changement forcé : c'est le
+  prix assumé du parcours facile, à ne pas laisser traîner
+  une carte allumée sans surveillance au milieu d'inconnus.
+  L'association Bluetooth est acceptée automatiquement en
+  permanence, sans code : la carte n'a ni écran ni clavier, et
+  l'opérateur veut que ça marche du premier coup. Associer un
+  téléphone ne donne accès à rien : aucun service Bluetooth de
+  la carte ne lit ni n'écrit quoi que ce soit, les fichiers de
+  récupération sont poussés par la carte après confirmation
+  par le test, jamais reçus. Le vrai envoi reste vérifié par
+  Test BT MAC avant, appareil confirmé et acceptation du
+  fichier sur ce téléphone.
+  iOS ne reçoit pas de fichier Bluetooth : secours SSH
   par clé ou téléphone Android.
   Réinitialisation SSH par clé déjà installée :
   `sudo droneviewer-set-password`, invite masquée deux fois,

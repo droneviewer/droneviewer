@@ -737,29 +737,42 @@ def _bt_test_state(state, message):
     save(RECOVERY_BT_TEST, current, 0o600)
 
 
+def open_recovery_window(now=None):
+    """Ouvre la courte fenêtre Bluetooth, sans appui physique :
+    le bouton Test BT MAC suffit. Une fenêtre déjà ouverte n'est
+    ni prolongée ni remise à zéro, pour garder les limites
+    d'essais. Retourne la fin de fenêtre."""
+    now = int(time.time() if now is None else now)
+    until = load(RECOVERY_WINDOW, {}).get("until", 0)
+    if until > now:
+        return until
+    until = now + dvconfig.get_int("DV_RECOVERY_WINDOW_SEC", 300)
+    os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
+    save(RECOVERY_WINDOW, {"until": until}, 0o644)
+    _recovery_journal("fenetre Bluetooth ouverte par la page")
+    return until
+
+
 def recovery_bt_test(requester_mac=""):
-    """Test BT MAC : désigne l'appareil candidat du scoring et
-    lui pousse un fichier de test sans secret, pour que
-    l'opérateur voie la demande arriver sur son téléphone avant
-    le vrai envoi. Fenêtre PWR ouverte exigée, comme le vrai
-    parcours ; aucun mot de passe créé ni consommé, fichier de
-    récupération intact. Asynchrone : le balayage et l'envoi
-    prennent plus que le délai du proxy du portail."""
-    if not _recovery_window_open():
-        return False, ("Fenêtre fermée : appui PWR de 1 à 3 s "
-                       "sur la carte, puis Test BT MAC.")
+    """Test BT MAC : ouvre la fenêtre Bluetooth, désigne
+    l'appareil candidat du scoring et lui pousse un fichier de
+    test sans secret, pour que l'opérateur voie la demande
+    arriver sur son téléphone avant le vrai envoi. Aucun appui
+    sur la carte, aucun mot de passe créé ni consommé.
+    Asynchrone : le balayage et l'envoi prennent plus que le
+    délai du proxy du portail."""
+    window_until = open_recovery_window()
     current = load(RECOVERY_BT_TEST, {})
     if current.get("state") == "running" and \
             time.time() - current.get("at", 0) < 120:
         return False, "Test déjà en cours, patientez."
     # Au plus 3 tests par fenêtre : borne l'usage depuis la page
-    # publique sans compte, l'appui physique reste la porte.
-    window_until = load(RECOVERY_WINDOW, {}).get("until", 0)
+    # publique sans compte, sans exiger d'appui sur la carte.
     count = current.get("count", 0) \
         if current.get("window_until") == window_until else 0
     if count >= 3:
-        return False, ("3 tests déjà faits dans cette fenêtre. "
-                       "Nouvel appui PWR pour rouvrir.")
+        return False, ("3 tests déjà faits. Réessayez dans "
+                       "quelques minutes.")
     _bt_test_state("running", "Test en cours : balayage "
                               "Bluetooth…")
     save(RECOVERY_BT_TEST,
@@ -820,9 +833,14 @@ def recovery_bt_test(requester_mac=""):
                       "message": message, "at": int(time.time())})
         if ok:
             # Appareil confirmé par l'arrivée du test : seul
-            # destinataire possible du vrai fichier, même fenêtre.
+            # destinataire possible du vrai fichier. Fenêtre
+            # prolongée à partir de maintenant : le temps
+            # d'accepter le test puis de toucher l'envoi.
+            until = int(time.time()) + dvconfig.get_int(
+                "DV_RECOVERY_WINDOW_SEC", 300)
+            save(RECOVERY_WINDOW, {"until": until}, 0o644)
             state.update({"confirmed_mac": mac, "score": score,
-                          "label": label,
+                          "label": label, "window_until": until,
                           "reasons": reason_labels(reasons)})
         else:
             state.pop("confirmed_mac", None)
@@ -884,22 +902,20 @@ def _recovery_send_state(state, message):
 
 def recovery_send_temp():
     """Vrai envoi : la carte génère le temporaire et pousse le
-    fichier vers l'appareil confirmé par Test BT MAC, même
-    fenêtre PWR. Activation seulement après transfert confirmé
-    complet ; échec ou refus = temporaire jeté, non activé."""
-    if not _recovery_window_open():
-        return False, ("Fenêtre fermée : appui PWR de 1 à 3 s, "
-                       "Test BT MAC, puis envoi.")
+    fichier vers l'appareil confirmé par Test BT MAC dans la
+    fenêtre ouverte par le test. Aucun appui sur la carte.
+    Activation seulement après transfert confirmé complet ;
+    échec ou refus = temporaire jeté, non activé."""
     test = load(RECOVERY_BT_TEST, {})
     window_until = load(RECOVERY_WINDOW, {}).get("until", 0)
     mac = _mac_norm(test.get("confirmed_mac", ""))
     if (test.get("state") != "ok" or not mac
             or test.get("window_until") != window_until):
-        return False, ("Appareil non confirmé : faites d'abord "
-                       "Test BT MAC dans cette fenêtre et "
-                       "vérifiez l'arrivée sur votre téléphone.")
+        return False, ("Appareil non confirmé ou test trop "
+                       "ancien : faites Test BT MAC et vérifiez "
+                       "l'arrivée sur votre téléphone.")
     # Historique admin assez riche : le score doit aussi passer.
-    # Sinon appui physique + test reçu portent la décision.
+    # Sinon le test reçu sur l'appareil porte la décision.
     history = _mac_history_load()
     admin_total = sum(item.get("admin", 0)
                       for item in history.values()
@@ -918,8 +934,8 @@ def recovery_send_temp():
         if current.get("window_until") == window_until else 0
     max_sends = dvconfig.get_int("DV_RECOVERY_SEND_MAX", 2)
     if count >= max_sends:
-        return False, ("%d envois déjà faits dans cette fenêtre. "
-                       "Nouvel appui PWR pour rouvrir."
+        return False, ("%d envois déjà faits. Réessayez dans "
+                       "quelques minutes, Test BT MAC d'abord."
                        % max_sends)
     label = test.get("label") or ("..%s" % mac[-5:])
     save(RECOVERY_SEND,
@@ -1018,9 +1034,10 @@ def recovery_consume():
 
 
 def _recovery_watcher():
-    """Surveille la fenêtre ouverte par l'appui PWR de 1 à 3 s :
-    Bluetooth visible et pairable seulement pendant la fenêtre.
-    La carte pousse les fichiers, elle n'en reçoit plus aucun."""
+    """Surveille la fenêtre ouverte par le bouton Test BT MAC.
+    L'association Bluetooth est acceptée en permanence par le
+    service bt-agent ; la fenêtre borne tests et envois. La
+    carte pousse les fichiers, elle n'en reçoit plus aucun."""
     was_open = False
     last_observe = 0
     while True:
@@ -1043,12 +1060,6 @@ def _recovery_watcher():
                         pass
             if was_open and not is_open:
                 _recovery_journal("fenetre Bluetooth fermee")
-                try:
-                    subprocess.run(["bluetoothctl", "pairable",
-                                    "off"], capture_output=True,
-                                   timeout=5)
-                except Exception:
-                    pass
             was_open = is_open
         except Exception as exc:
             _recovery_journal("erreur surveillance : %s" % exc)
@@ -1907,11 +1918,14 @@ deux cas.</p>
 <input name="confirm" type="password" placeholder="Confirmer" required>
 <button>Changer le mot de passe</button></form>
 </fieldset>
-<p>Récupération : rien à préparer. À côté de la carte, page
-publique « Récupération » : appui PWR de 1 à 3 s, Test BT MAC,
-puis la carte génère un temporaire robuste et pousse le fichier
-vers votre téléphone confirmé. Actif seulement après transfert
-confirmé, 10 minutes, changement forcé.</p>
+<p>Récupération : rien à préparer, aucun appui sur la carte.
+Écran Bluetooth du téléphone ouvert, associez droneviewer si
+demandé (accepté automatiquement, sans code), Test BT MAC, puis la carte
+génère un temporaire robuste et pousse le fichier vers votre
+téléphone confirmé. Actif seulement après transfert confirmé,
+10 minutes, changement forcé. Sans appui physique, toute
+personne à portée Bluetooth et sur la page peut lancer un test ;
+le vrai fichier exige l'appareil confirmé et son acceptation.</p>
 <form method="post" action="/recovery/bt-test">
 <button>Test BT MAC</button></form>
 <p id="bttest">{bt_test_result}</p>
@@ -2434,11 +2448,9 @@ class Handler(BaseHTTPRequestHandler):
             state = ("Appareil confirmé %s : envoyez le mot de "
                      "passe temporaire à cet appareil."
                      % status["confirmed_label"])
-        elif status["window_open"]:
-            state = ("Fenêtre ouverte : écran Bluetooth du "
-                     "téléphone ouvert, puis Test BT MAC.")
         else:
-            state = "Fenêtre fermée : appui PWR de 1 à 3 s sur la carte."
+            state = ("Prêt : écran Bluetooth du téléphone ouvert, "
+                     "puis Test BT MAC.")
         self._send(200, "<!doctype html><html lang=\"fr\"><meta "
                    "charset=\"utf-8\"><meta name=\"viewport\" "
                    "content=\"width=device-width,initial-scale=1\">"
@@ -2446,29 +2458,24 @@ class Handler(BaseHTTPRequestHandler):
                    "<body style=\"font-family:system-ui,sans-serif;"
                    "margin:1rem;max-width:26rem;line-height:1.5\">"
                    "<h1>Mot de passe admin perdu</h1>"
-                   "<p>À faire à côté de la carte.</p>"
-                   "<ol><li>Appui <b>PWR de 1 à 3 s</b> sur la carte, "
-                   "écran Bluetooth du téléphone ouvert.</li>"
-                   "<li><b>Test BT MAC</b> : vérifiez que le fichier "
-                   "de test arrive sur votre téléphone, acceptez-le."
+                   "<p>À côté de la carte, aucun appui sur la carte.</p>"
+                   "<ol><li>Écran Bluetooth du téléphone ouvert, "
+                   "<b>Test BT MAC</b>, acceptez le fichier de test."
                    "</li><li><b>Envoyer le mot de passe temporaire"
-                   "</b> : la carte le génère et pousse le fichier "
-                   "vers ce téléphone. Acceptez-le.</li>"
+                   "</b>, acceptez le fichier reçu.</li>"
                    "<li>Connectez-vous à l'admin avec le <b>temporaire"
-                   "</b> du fichier reçu. Changement demandé "
+                   "</b> du fichier. Changement demandé "
                    "aussitôt.</li></ol>"
+                   "<p>Sans appui sur la carte, toute personne à "
+                   "portée Bluetooth et sur cette page peut lancer "
+                   "un test. Le vrai fichier exige l'appareil "
+                   "confirmé par le test et son acceptation ; le "
+                   "temporaire ne sert qu'au changement forcé.</p>"
                    "<p>Rien à préparer à l'avance. iOS ne reçoit pas "
                    "de fichier Bluetooth : secours par SSH avec clé, "
                    "ou téléphone Android à côté de la carte.</p>"
                    "<p id=\"state\"><b>" + html.escape(state) +
                    "</b></p>"
-                   "<form method=\"post\" "
-                   "action=\"recovery/presence\" "
-                   "onsubmit=\"var b=this.querySelector('button');"
-                   "if(b.disabled)return false;b.disabled=true;"
-                   "b.textContent='En cours…';return true;\">"
-                   "<button>Je suis à côté de la carte</button>"
-                   "</form>"
                    "<p>1. Vérifiez l'appareil visé, fichier de test "
                    "sans secret :</p>"
                    "<form method=\"post\" "
@@ -2504,8 +2511,7 @@ class Handler(BaseHTTPRequestHandler):
                    "avec celui du fichier.':"
                    "d.confirmed?'Appareil confirmé : envoyez le "
                    "temporaire à cet appareil.':"
-                   "d.window_open?'Fenêtre ouverte : Test BT MAC.':"
-                   "'Fenêtre fermée : appui PWR de 1 à 3 s.';"
+                   "'Prêt : écran Bluetooth ouvert, Test BT MAC.';"
                    "document.getElementById('state').innerHTML="
                    "'<b>'+t+'</b>';"
                    "if(d.bt_test&&d.bt_test.message)"
@@ -2913,8 +2919,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/recovery/bt-test" and \
                 not self.headers.get("Authorization"):
-            # Test public : fenetre PWR ouverte exigee, fichier
-            # sans secret, 3 tests par fenetre au plus.
+            # Test public : le bouton ouvre la fenetre Bluetooth,
+            # fichier sans secret, 3 tests par fenetre au plus.
             mac = self._record_requester()
             ok, message = recovery_bt_test(mac)
             if not ok:
@@ -2923,8 +2929,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/recovery/send-temp" and \
                 not self.headers.get("Authorization"):
-            # Envoi public : fenêtre PWR + appareil confirmé par
-            # le test exigés, activation après transfert confirmé.
+            # Envoi public : appareil confirmé par le test exigé,
+            # activation après transfert confirmé.
             self._record_requester()
             ok, message = recovery_send_temp()
             if not ok:

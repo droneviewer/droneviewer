@@ -6,8 +6,8 @@
   elle s'y connecte en cliente ; sinon elle émet son point d'accès ouvert
   `droneviewer` (192.168.4.1).
 - **Bouton PWR** de la carte : appui court = bascule AP ↔ client, sans
-  condition ; appui de 1 à 3 s = fenêtre de récupération Bluetooth ;
-  appui long (≥ 3 s) = arrêt propre. Le bouton RST est un
+  condition ; appui de 1 à 3 s = rien ; appui long (≥ 3 s) =
+  arrêt propre. Le bouton RST est un
   reset matériel, ne pas y toucher.
 - **LED** : fixe en mode client, clignotante en mode point d'accès.
 - **Bluetooth** : en début de session, l'annonce indique le mode et
@@ -75,8 +75,12 @@ jour ; le service admin redémarre quelques secondes à l'enregistrement.
 Mot de passe oublié : rien à préparer à l'avance. En terrain,
 depuis la partie publique du portail, bouton « Organisateur » en
 coin, puis « Récupération mot de passe » : à côté de la carte,
-appui PWR de 1 à 3 s, écran Bluetooth du téléphone ouvert, bouton
-« Test BT MAC ». La carte désigne l'appareil candidat du scoring
+aucun appui sur la carte, écran Bluetooth du téléphone ouvert,
+bouton « Test BT MAC », qui ouvre lui-même la fenêtre Bluetooth.
+Si le téléphone propose d'associer `droneviewer`, acceptez :
+la carte accepte automatiquement toute demande d'association,
+sans code ni confirmation de son côté.
+La carte désigne l'appareil candidat du scoring
 (MAC tronquée, score et raisons affichés) et lui pousse un fichier
 de test sans secret, `droneviewer-test.txt` : vérifiez qu'il arrive
 bien sur votre téléphone et acceptez-le. Aucun mot de passe n'est

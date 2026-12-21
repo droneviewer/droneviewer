@@ -1,0 +1,17 @@
+[Unit]
+Description={{ droneviewer_user }} Bluetooth pairing agent (auto-accept, no code)
+After=bluetooth.service
+Wants=bluetooth.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/bt_agent.py
+Restart=always
+RestartSec=3
+Nice=5
+CPUWeight=50
+CPUAffinity=2 3
+OOMScoreAdjust=500
+MemoryMax=32M
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

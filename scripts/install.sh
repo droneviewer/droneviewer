@@ -94,7 +94,7 @@ ln -sf "/usr/share/zoneinfo/$DV_TIMEZONE" /etc/localtime
 printf '%s\n' "$DV_TIMEZONE" > /etc/timezone
 
 # ------------------------------------------------------------- code applicatif
-for f in dvconfig.py manager.py button.py admin.py portal.py recorder.py relay.py \
+for f in dvconfig.py manager.py button.py bt_agent.py admin.py portal.py recorder.py relay.py \
          demo.py analytics.py dlna.py silence_aac.py updater.py video.sh; do
   install -m 0755 "$APP_FILES/$f" "/usr/local/lib/droneviewer/$f"
 done
@@ -172,7 +172,7 @@ fi
 install -m 0755 "$TMP_BIN" /usr/local/bin/go2rtc
 
 # -------------------------------------------------------------------- systemd
-for unit in net portal admin video dlna analytics recorder relay demo hostkeys; do
+for unit in net portal admin video dlna analytics recorder relay demo hostkeys bt-agent; do
   render "$TEMPLATES/app/templates/droneviewer-$unit.service.j2" \
     > "/etc/systemd/system/droneviewer-$unit.service"
   chmod 0644 "/etc/systemd/system/droneviewer-$unit.service"
@@ -193,7 +193,7 @@ else
 fi
 
 systemctl daemon-reload
-for unit in net portal admin video analytics recorder relay hostkeys; do
+for unit in net portal admin video analytics recorder relay hostkeys bt-agent; do
   systemctl enable "droneviewer-$unit.service" >/dev/null
 done
 if [ "$DV_ENABLE_BUTTON" = "1" ]; then
@@ -201,7 +201,7 @@ if [ "$DV_ENABLE_BUTTON" = "1" ]; then
 fi
 
 if [ "$DV_START_SERVICES" = "1" ]; then
-  for unit in net portal admin video analytics recorder relay; do
+  for unit in net portal admin video analytics recorder relay bt-agent; do
     systemctl restart "droneviewer-$unit.service" || \
       echo "Service droneviewer-$unit non démarré : voir journalctl -u droneviewer-$unit" >&2
   done
