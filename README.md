@@ -17,6 +17,13 @@ d’une immersion monoculaire, pas d’une vraie stéréoscopie.
 
 ![Les mêmes personnages devant un téléviseur montrant la vue aérienne du village, la carte droneviewer sur la table](docs/salon.jpg)
 
+## Actualités
+
+**21 décembre 2026 — droneviewer est en développement actif, à environ
+70 % du chemin avant la publication de ses premiers builds release.**
+La première release build publique est en préparation, sans date annoncée.
+Page publique du projet : https://droneviewer.alwaysdata.net/
+
 ## Respect du matériel et des garanties
 
 droneviewer a été pensé dans le plus strict respect de l'intégrité du
@@ -124,6 +131,26 @@ Le prototype de référence sait notamment :
 
 ![Page d'accueil captive](wiki/images/captive.png)
 *Page d'accueil du portail captif : bienvenue, bouton vidéo, mode d'emploi express.*
+
+## Configuration unique
+
+Toutes les URL appelées ou affichées par droneviewer — admin, portail
+captif, page publique du serveur social, scripts, installation — et les
+paramètres partagés (ports, adresses locales, emplacements, limites du
+serveur) vivent dans un **unique fichier de référence** :
+[`config/droneviewer.conf`](config/droneviewer.conf), une clé par ligne,
+avec un commentaire léger disant à quoi elle sert. **Aucune URL en dur
+ailleurs dans le code** : c'est une règle du projet, contrôlée
+automatiquement par `scripts/check.sh` (exceptions assumées et
+commentées dans `scripts/url-exceptions.txt` ; la documentation cite
+les adresses à titre d'exemple pour l'humain).
+
+Sur la carte, le fichier de la version est installé à côté du code ;
+l'opérateur peut surcharger n'importe quelle clé dans
+`/etc/droneviewer/droneviewer.conf`, jamais écrasé par une mise à jour,
+pas plus que les réglages enregistrés dans l'admin. Le serveur social
+déploie ce même fichier à côté de `server.py`. Aucun secret n'y figure :
+seuls les emplacements des secrets sont nommés, jamais leurs valeurs.
 
 ## Documentation
 
