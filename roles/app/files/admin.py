@@ -1180,6 +1180,12 @@ padding:.6rem 1.2rem;font-weight:700;cursor:pointer;margin:.2rem .15rem}}
 button:active{{background:#1c6dd9}}
 table{{border-collapse:collapse;width:100%}}
 td,th{{border-bottom:1px solid #22344a;padding:.45rem .5rem;text-align:left}}
+button.dv-busy{{opacity:.55;pointer-events:none}}
+#dvtoast{{position:fixed;left:50%;transform:translateX(-50%);
+bottom:1rem;z-index:50;max-width:min(92vw,34rem);padding:.7rem 1rem;
+border-radius:.8rem;font-weight:700;color:#fff;cursor:pointer;
+box-shadow:0 4px 18px rgba(0,0,0,.55);text-align:center}}
+#dvtoast.ok{{background:#15803d}}#dvtoast.err{{background:#b91c1c}}
 </style></head><body>
 <h1>droneviewer — administration
 <span id="inet" title="Accès internet de droneviewer" style="float:right;color:#888"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><span id="temp" style="float:right;margin-right:.5rem;font-size:1.1rem">n/a</span></h1>
@@ -1329,11 +1335,18 @@ if(isFinite(la)&&isFinite(lo)){{center={{lat:la,lon:lo}};placed=true;draw();}}}}
 latEl.addEventListener("change",fromFields);
 lonEl.addEventListener("change",fromFields);
 document.getElementById("socialgps").onclick=function(){{
-if(!navigator.geolocation){{alert("GPS non disponible.");return;}}
+var b=this,old=b.textContent;
+if(!navigator.geolocation){{if(window.dvToast)dvToast(false,
+"GPS non disponible.");return;}}
+b.textContent="Position en cours…";b.classList.add("dv-busy");
 navigator.geolocation.getCurrentPosition(function(pos){{
 center={{lat:pos.coords.latitude,lon:pos.coords.longitude}};
-zoom=16;placed=true;draw();}},function(){{
-alert("Position GPS refusée ou indisponible.");}});}};
+zoom=16;placed=true;draw();b.textContent=old;
+b.classList.remove("dv-busy");
+if(window.dvToast)dvToast(true,"Position GPS placée sur la carte.");
+}},function(){{b.textContent=old;b.classList.remove("dv-busy");
+if(window.dvToast)dvToast(false,
+"Position GPS refusée ou indisponible.");}});}};
 // Position de depart : champs, sinon GPS si autorise, sinon defaut.
 window.socialMapDraw=draw;
 if(latEl.value&&lonEl.value)fromFields();else draw();
@@ -1348,6 +1361,8 @@ if(!navigator.geolocation){{alert("GPS non disponible sur ce navigateur.");retur
 navigator.geolocation.getCurrentPosition(function(pos){{
 document.getElementById("sociallat").value=pos.coords.latitude;
 document.getElementById("sociallon").value=pos.coords.longitude;
+if(window.dvMarkPending)dvMarkPending(e.target,
+document.getElementById("socialpublish"));
 e.target.submit();
 }},function(){{alert("Position GPS refusée ou indisponible : invitation non publiée.");}});
 }});
@@ -1561,10 +1576,11 @@ var wikiListLoaded=false;
 function meteoManual(){{
 var lat=parseFloat(document.getElementById("meteo-lat").value),
 lon=parseFloat(document.getElementById("meteo-lon").value);
-if(isNaN(lat)||isNaN(lon)){{alert("Coordonnées invalides.");return;}}
+if(isNaN(lat)||isNaN(lon)){{dvToast(false,"Coordonnées invalides.");return;}}
 try{{localStorage.setItem("dv-position",
 JSON.stringify({{lat:lat,lon:lon}}));}}catch(e){{}}
 meteoLoaded=false;loadMeteo();
+dvToast(true,"Position utilisée, météo en chargement.");
 }}
 function loadWikiList(){{
 if(wikiListLoaded)return;wikiListLoaded=true;
@@ -1577,11 +1593,12 @@ if(d.pages.length)loadWiki(d.pages.indexOf("Home")>=0?"Home":d.pages[0]);
 }}).catch(function(){{wikiListLoaded=false;}});
 }}
 function loadWiki(page){{
+var body=document.getElementById("wiki-body");
+body.innerHTML="<p>Chargement…</p>";
 fetch(location.pathname.replace(/\\/$/,"")+"/wiki/"+page)
 .then(function(r){{return r.text();}}).then(function(html){{
-document.getElementById("wiki-body").innerHTML=html;
-window.scrollTo(0,0);
-}});
+body.innerHTML=html;
+}}).catch(function(){{body.innerHTML="<p>Page indisponible.</p>";}});
 }}
 var newsLoaded=false;
 function newsItems(items){{
@@ -1703,6 +1720,104 @@ function pollDeps(){{fetch(location.pathname.replace(/\\/$/,"")+"/internet.json"
 .then(function(d){{applyDeps(!!d.internet);}})
 .catch(function(){{applyDeps(false);}});}}
 pollDeps();setInterval(pollDeps,5000);
+// Retour d'action : chaque formulaire memorise onglet, rubriques
+// ouvertes et position de scroll avant l'envoi ; au retour, la page
+// se rouvre exactement la, avec un bandeau de resultat. Le serveur
+// renvoie le message (flash=ok/err, msg=...) dans la redirection.
+if("scrollRestoration" in history)history.scrollRestoration="manual";
+function dvToast(ok,msg){{
+var old=document.getElementById("dvtoast");if(old)old.remove();
+var d=document.createElement("div");d.id="dvtoast";
+d.className=ok?"ok":"err";d.setAttribute("role","status");
+var now=new Date(),hh=("0"+now.getHours()).slice(-2),
+mm=("0"+now.getMinutes()).slice(-2),ss=("0"+now.getSeconds()).slice(-2);
+d.textContent=(ok?"✓ ":"⚠ ")+msg+" — "+hh+":"+mm+":"+ss;
+d.onclick=function(){{d.remove();}};
+document.body.appendChild(d);
+setTimeout(function(){{if(d.parentNode)d.remove();}},8000);
+}}
+window.dvToast=dvToast;
+function dvCurrentTab(){{
+var t=["admin","meteo","wiki","news","social"];
+for(var i=0;i<t.length;i++)
+if(document.getElementById("btn-"+t[i])
+.getAttribute("aria-selected")==="true")return t[i];
+return "admin";
+}}
+function dvAnchorFor(form){{
+var det=form.closest("details");
+if(det){{var sum=det.querySelector("summary[id]");
+if(sum)return sum.id;}}
+var panel=form.closest(".tabpanel");
+if(panel)return panel.id.replace("tab-","");
+return dvCurrentTab();
+}}
+window.dvMarkPending=function(form,btn){{
+var open=[];
+document.querySelectorAll("details.card").forEach(function(det){{
+var sum=det.querySelector("summary[id]");
+if(sum&&det.open)open.push(sum.id);}});
+try{{sessionStorage.setItem("dv-pending",JSON.stringify({{
+t:Date.now(),tab:dvCurrentTab(),scroll:window.scrollY,
+anchor:dvAnchorFor(form),open:open,
+label:btn?btn.textContent.trim():""}}));}}catch(e){{}}
+[["_anchor",dvAnchorFor(form)],["_tab",dvCurrentTab()]]
+.forEach(function(pair){{
+var h=form.querySelector('input[name="'+pair[0]+'"]');
+if(!h){{h=document.createElement("input");h.type="hidden";
+h.name=pair[0];form.appendChild(h);}}
+h.value=pair[1];}});
+if(btn&&!btn.dataset.dvOld){{
+btn.dataset.dvOld=btn.textContent;
+btn.textContent="En cours…";btn.classList.add("dv-busy");}}
+}};
+document.querySelectorAll('form[method="post"]').forEach(
+function(form){{
+form.addEventListener("submit",function(e){{
+if(e.defaultPrevented)return;
+if(form.dataset.dvSubmitted){{e.preventDefault();return;}}
+form.dataset.dvSubmitted="1";
+var btn=e.submitter||form.querySelector("button");
+dvMarkPending(form,btn);
+// Telechargement (fichier de recuperation) : pas de rechargement,
+// le retour se fait ici et le bouton se reactive.
+if((form.getAttribute("action")||"").indexOf("/recovery/enroll")>=0){{
+setTimeout(function(){{
+delete form.dataset.dvSubmitted;
+try{{sessionStorage.removeItem("dv-pending");}}catch(err){{}}
+if(btn&&btn.dataset.dvOld){{btn.textContent=btn.dataset.dvOld;
+delete btn.dataset.dvOld;btn.classList.remove("dv-busy");}}
+dvToast(true,"Fichier de récupération généré : "
++"vérifiez le téléchargement.");
+}},1500);}}
+}});
+}});
+(function dvRestore(){{
+var q=new URLSearchParams(location.search);
+var flash=q.get("flash"),msg=q.get("msg"),tab=q.get("tab");
+var pending=null;
+try{{pending=JSON.parse(sessionStorage.getItem("dv-pending")||"null");
+sessionStorage.removeItem("dv-pending");}}catch(e){{}}
+if(pending&&Date.now()-pending.t>180000)pending=null;
+if(pending||tab){{
+showTab((pending&&pending.tab)||tab||"admin");
+if(pending&&pending.open)
+document.querySelectorAll("details.card").forEach(function(det){{
+var sum=det.querySelector("summary[id]");
+if(sum)det.open=pending.open.indexOf(sum.id)>=0;}});
+if(pending&&typeof pending.scroll==="number"){{
+var y=pending.scroll;
+requestAnimationFrame(function(){{window.scrollTo(0,y);}});
+setTimeout(function(){{window.scrollTo(0,y);}},120);
+setTimeout(function(){{window.scrollTo(0,y);}},400);}}
+}}
+if(flash){{
+dvToast(flash==="ok",msg||(flash==="ok"
+?"Action effectuée.":"Action refusée."));
+try{{history.replaceState(null,"",
+location.pathname+location.hash);}}catch(e){{}}
+}}
+}})();
 // Un lien vers une ancre de section ouvre la section visee.
 function openAnchor(){{var id=location.hash.slice(1);if(!id)return;
 if(id==="social"){{showTab("social");return;}}
@@ -1813,7 +1928,10 @@ class Handler(BaseHTTPRequestHandler):
                    + ("<p><b>%s</b></p>" % html.escape(message)
                       if message else "")
                    + "<form method=\"post\" "
-                   "action=\"/password/forced\">"
+                   "action=\"/password/forced\" "
+                   "onsubmit=\"var b=this.querySelector('button');"
+                   "if(b.disabled)return false;b.disabled=true;"
+                   "b.textContent='En cours…';return true;\">"
                    "<p><input name=\"new\" type=\"password\" "
                    "placeholder=\"Nouveau mot de passe (8+)\" "
                    "required style=\"width:100%\"></p>"
@@ -1844,9 +1962,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _redirect(self):
+    def _redirect(self, ok=None, message=None):
+        # Retour apres action : meme onglet/rubrique (ancre), message
+        # de resultat affiche en bandeau par la page. Le scroll est
+        # restaure cote navigateur (sessionStorage).
+        if ok is None:
+            ok = getattr(self, "_flash_ok", True)
+        if message is None:
+            message = getattr(self, "_flash_msg", None) \
+                or "Action effectuée."
+        get = getattr(self, "_form_get", lambda k: "")
+        anchor = get("_anchor")
+        if not re.fullmatch(r"[\w-]{1,40}", anchor or ""):
+            anchor = ""
+        tab = get("_tab")
+        if tab not in ("admin", "meteo", "wiki", "news", "social"):
+            tab = ""
+        loc = "/?flash=%s&msg=%s" % (
+            "ok" if ok else "err", urllib.parse.quote(message))
+        if tab:
+            loc += "&tab=" + tab
+        if anchor:
+            loc += "#" + anchor
         self.send_response(303)
-        self.send_header("Location", "/")
+        self.send_header("Location", loc)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -1949,7 +2088,10 @@ class Handler(BaseHTTPRequestHandler):
                    "<p id=\"state\"><b>" + html.escape(state) +
                    "</b></p>"
                    "<form method=\"post\" "
-                   "action=\"recovery/presence\">"
+                   "action=\"recovery/presence\" "
+                   "onsubmit=\"var b=this.querySelector('button');"
+                   "if(b.disabled)return false;b.disabled=true;"
+                   "b.textContent='En cours…';return true;\">"
                    "<button>Je suis à côté de la carte</button>"
                    "</form>"
                    "<p><a id=\"adminlink\" href=\"/admin\">Ouvrir "
@@ -2033,9 +2175,48 @@ class Handler(BaseHTTPRequestHandler):
                        ".card video{width:100%;aspect-ratio:16/9;"
                        "object-fit:cover;background:#000;border-radius:"
                        ".5rem}.card div{margin-top:.35rem;font-size:"
-                       ".9rem;word-break:break-all}</style></head><body>"
+                       ".9rem;word-break:break-all}"
+                       "#dvtoast{position:fixed;left:50%;"
+                       "transform:translateX(-50%);bottom:1rem;z-index:50;"
+                       "padding:.7rem 1rem;border-radius:.8rem;"
+                       "font-weight:700;color:#fff;background:#15803d;"
+                       "box-shadow:0 4px 18px rgba(0,0,0,.4)}"
+                       "#dvtoast.err{background:#b91c1c}"
+                       "button.dv-busy{opacity:.55;pointer-events:none}"
+                       "</style></head><body>"
                        "<h1>Galerie vidéos</h1><p><a href='/'>← Admin</a></p>"
-                       "<ul>" + rows + "</ul></body></html>")
+                       "<ul>" + rows + "</ul><script>"
+                       "if('scrollRestoration' in history)"
+                       "history.scrollRestoration='manual';"
+                       "document.querySelectorAll('form').forEach("
+                       "function(f){f.addEventListener('submit',"
+                       "function(e){if(f.dataset.done){"
+                       "e.preventDefault();return;}f.dataset.done=1;"
+                       "try{sessionStorage.setItem('dv-media-scroll',"
+                       "window.scrollY);}catch(err){}"
+                       "var b=e.submitter||f.querySelector('button');"
+                       "if(b){b.textContent='En cours…';"
+                       "b.classList.add('dv-busy');}});});"
+                       "(function(){var q=new URLSearchParams("
+                       "location.search);"
+                       "var y=null;try{y=sessionStorage.getItem("
+                       "'dv-media-scroll');sessionStorage.removeItem("
+                       "'dv-media-scroll');}catch(e){}"
+                       "if(y!==null)setTimeout(function(){"
+                       "window.scrollTo(0,parseInt(y,10)||0);},50);"
+                       "if(q.get('flash')){var d=document.createElement("
+                       "'div');d.id='dvtoast';"
+                       "d.className=q.get('flash')==='ok'?'':'err';"
+                       "var n=new Date();"
+                       "d.textContent=(q.get('flash')==='ok'?'✓ ':'⚠ ')"
+                       "+(q.get('msg')||'Action effectuée.')+' — '"
+                       "+n.toLocaleTimeString('fr-FR');"
+                       "d.onclick=function(){d.remove();};"
+                       "document.body.appendChild(d);"
+                       "setTimeout(function(){d.remove();},8000);"
+                       "history.replaceState(null,'',location.pathname);}"
+                       "})();"
+                       "</script></body></html>")
             return
         if path.startswith("/media/view/") or \
                 path.startswith("/media/download/") or \
@@ -2300,6 +2481,9 @@ class Handler(BaseHTTPRequestHandler):
         form = urllib.parse.parse_qs(self.rfile.read(length).decode())
         get = lambda k: form.get(k, [""])[0]  # noqa: E731
         path = self.path.split("?")[0]
+        self._form_get = get
+        self._flash_ok = True
+        self._flash_msg = "Action effectuée."
         if path == "/recovery/presence":
             # Bouton public « je suis a cote de la carte » :
             # l'appareil est determine par la carte, sans saisie.
@@ -2348,7 +2532,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._forced_change_page(message)
             return
-        if path == "/networks/add" and get("ssid"):
+        if path == "/networks/add":
+            if not get("ssid"):
+                self._flash_ok = False
+                self._flash_msg = "SSID manquant, rien ajouté."
+                self._redirect()
+                return
             old = load(KNOWN, [])
             was_ig = any(n.get("ssid") == get("ssid") and n.get("ig")
                          for n in old)
@@ -2358,6 +2547,7 @@ class Handler(BaseHTTPRequestHandler):
                 entry["ig"] = True
             nets.append(entry)
             save(KNOWN, nets)
+            self._flash_msg = "Wi-Fi connu enregistré : " + get("ssid")
         elif path == "/networks/ig":
             nets = load(KNOWN, [])
             for n in nets:
@@ -2366,21 +2556,36 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     n.pop("ig", None)
             save(KNOWN, nets)
+            self._flash_msg = "Internet gateway enregistré."
         elif path == "/networks/delete":
             save(KNOWN, [n for n in load(KNOWN, [])
                          if n.get("ssid") != get("ssid")])
+            self._flash_msg = "Wi-Fi supprimé : " + get("ssid")
         elif path == "/toggle":
             os.makedirs("/run/droneviewer", exist_ok=True)
             save(TOGGLE, {"cause": "admin", "at": int(time.time())}, 0o644)
-        elif path == "/engine" and get("engine") in ("mediamtx", "go2rtc"):
+            self._flash_msg = "Bascule Wi-Fi demandée."
+        elif path == "/engine":
+            if get("engine") not in ("mediamtx", "go2rtc"):
+                self._flash_ok = False
+                self._flash_msg = "Moteur inconnu, rien changé."
+                self._redirect()
+                return
             cfg = load(CONFIG, {})
             cfg["video_engine"] = get("engine")
             save(CONFIG, cfg, 0o644)
             subprocess.run(["systemctl", "restart",
                             "droneviewer-video.service"])
-        elif path == "/service" and get("service") in (
-                "dlna", "bluetooth", "analytics", "recorder", "relay") and get("action") in (
-                "start", "stop"):
+            self._flash_msg = ("Moteur vidéo basculé : "
+                               + get("engine"))
+        elif path == "/service":
+            if get("service") not in (
+                    "dlna", "bluetooth", "analytics", "recorder",
+                    "relay") or get("action") not in ("start", "stop"):
+                self._flash_ok = False
+                self._flash_msg = "Service inconnu, rien changé."
+                self._redirect()
+                return
             units = {"dlna": "droneviewer-dlna.service",
                      "bluetooth": "bluetooth.service",
                      "analytics": "droneviewer-analytics.service",
@@ -2395,6 +2600,9 @@ class Handler(BaseHTTPRequestHandler):
             save("/run/droneviewer/manual-services.json", manual, 0o644)
             subprocess.run(["systemctl", get("action"),
                             units[get("service")]], timeout=20)
+            self._flash_msg = "Service %s : %s." % (
+                get("service"),
+                "démarré" if get("action") == "start" else "arrêté")
         elif path == "/recording":
             try:
                 quota = max(0.0, float(get("quota_gb") or 0))
@@ -2407,19 +2615,29 @@ class Handler(BaseHTTPRequestHandler):
                 "segment_sec": max(15, min(300,
                                            int(get("segment_sec") or 120))),
             }, 0o644)
+            self._flash_msg = "Réglages d'enregistrement enregistrés."
         elif path == "/relay":
             silent = get("silent_audio") == "1"
             if get("action") == "clear":
                 save(RELAY, {"url": "", "silent_audio": silent}, 0o600)
+                self._flash_msg = "Destination du relais effacée."
             elif get("url").strip().startswith(("rtmp://", "rtmps://")):
                 save(RELAY, {"url": get("url").strip(),
                              "silent_audio": silent}, 0o600)
+                self._flash_msg = "Destination du relais enregistrée."
+            elif get("url").strip():
+                self._flash_ok = False
+                self._flash_msg = ("URL de relais invalide "
+                                   "(adresse RTMP attendue), "
+                                   "destination inchangée.")
             else:
                 # Empty URL field: keep the stored destination (never
                 # shown), only update the silent-audio checkbox.
                 cfg = load(RELAY, {})
                 save(RELAY, {"url": cfg.get("url", ""),
                              "silent_audio": silent}, 0o600)
+                self._flash_msg = ("Réglage du relais enregistré, "
+                                   "destination conservée.")
         elif path == "/social":
             # Publication sociale : la position vient du navigateur
             # de l'operateur (GPS du telephone), l'admin relaie au
@@ -2460,8 +2678,11 @@ class Handler(BaseHTTPRequestHandler):
                     "expires": int(time.time()) + 60 * max(15, min(
                         240, int(get("duration_min") or 120))),
                 }, 0o600)
+                self._flash_msg = "Invitation publiée."
             except Exception:
-                pass  # l'etat affiche dira qu'aucune session n'est publiee
+                self._flash_ok = False
+                self._flash_msg = ("Publication échouée : vérifiez "
+                                   "serveur, email et position.")
         elif path == "/social/server":
             cfg = load(SOCIAL, {})
             cfg["server"] = (get("server").strip().rstrip("/")
@@ -2477,22 +2698,40 @@ class Handler(BaseHTTPRequestHandler):
                         headers={"Authorization":
                                  "Bearer " + str(cfg.get("token", ""))})
                     urllib.request.urlopen(req, timeout=15).read()
+                    self._flash_msg = "Session terminée."
                 except Exception:
-                    pass
+                    self._flash_ok = False
+                    self._flash_msg = ("Session fermée ici, serveur "
+                                       "injoignable.")
+            else:
+                self._flash_msg = "Session terminée."
             save(SOCIAL, {"server": cfg.get("server", "")}, 0o600)
+            self._flash_msg = "Serveur d'invitations enregistré."
         elif path == "/media/delete":
             name = os.path.basename(get("name"))
+            done = False
             if name.endswith(".mp4"):
                 try:
                     os.unlink(os.path.join(MEDIA, name))
+                    done = True
                 except OSError:
                     pass
+            loc = "/media?flash=%s&msg=%s" % (
+                "ok" if done else "err",
+                urllib.parse.quote(
+                    "Vidéo supprimée : " + name if done
+                    else "Suppression impossible : " + name))
             self.send_response(303)
-            self.send_header("Location", "/media")
+            self.send_header("Location", loc)
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        elif path == "/demo" and get("action") in ("start", "stop"):
+        elif path == "/demo":
+            if get("action") not in ("start", "stop"):
+                self._flash_ok = False
+                self._flash_msg = "Action démo inconnue."
+                self._redirect()
+                return
             if get("action") == "start":
                 name = os.path.basename(get("file"))
                 if name.endswith(".mp4") and os.path.isfile(
@@ -2502,10 +2741,21 @@ class Handler(BaseHTTPRequestHandler):
                     subprocess.run(["systemctl", "restart",
                                     "droneviewer-demo.service"],
                                    timeout=20)
+                    self._flash_msg = "Démo lancée : " + name
+                else:
+                    self._flash_ok = False
+                    self._flash_msg = "Vidéo de démo introuvable."
             else:
                 subprocess.run(["systemctl", "stop",
                                 "droneviewer-demo.service"], timeout=20)
-        elif path == "/update" and get("action") in ("check", "apply", "save-source", "rollback"):
+                self._flash_msg = "Démo arrêtée."
+        elif path == "/update":
+            if get("action") not in ("check", "apply", "save-source",
+                                     "rollback"):
+                self._flash_ok = False
+                self._flash_msg = "Action de mise à jour inconnue."
+                self._redirect()
+                return
             if get("action") == "save-source":
                 src = get("source").strip()
                 if src and not (src.startswith(("https://", "http://"))
@@ -2517,6 +2767,7 @@ class Handler(BaseHTTPRequestHandler):
                     "status": "unknown",
                     "message": "Source enregistrée : " + (src or "(vide)")},
                     0o644)
+                self._flash_msg = "URL source enregistrée."
             elif not internet_status():
                 # Jamais automatique, et propose seulement en ligne :
                 # garde-fou serveur, couvre aussi un POST direct.
@@ -2526,9 +2777,14 @@ class Handler(BaseHTTPRequestHandler):
                     "message": "Mise à jour refusée : droneviewer "
                                "n'est pas connecté à internet."},
                     0o644)
+                self._flash_ok = False
+                self._flash_msg = ("Refusé : pas de connexion "
+                                   "internet.")
             elif get("action") == "check":
                 subprocess.run(["python3", UPDATER, "check"],
                                capture_output=True, timeout=40)
+                self._flash_msg = ("Vérification faite : voir "
+                                   "l'état ci-dessous.")
             elif get("action") == "rollback" and not re.match(
                     r"^[0-9a-f]{7,40}$", get("sha").strip().lower()):
                 os.makedirs("/run/droneviewer", exist_ok=True)
@@ -2537,6 +2793,8 @@ class Handler(BaseHTTPRequestHandler):
                     "message": "Retour en arrière refusé : "
                                "choisissez un commit."},
                     0o644)
+                self._flash_ok = False
+                self._flash_msg = "Choisissez un commit d'abord."
             elif load("/run/droneviewer/state.json", {}).get(
                     "stream_active"):
                 os.makedirs("/run/droneviewer", exist_ok=True)
@@ -2544,6 +2802,8 @@ class Handler(BaseHTTPRequestHandler):
                     "status": "error",
                     "message": "Mise à jour refusée : flux en cours."},
                     0o644)
+                self._flash_ok = False
+                self._flash_msg = "Refusé : flux en cours."
             else:
                 # Transient unit: the updater must survive the restart
                 # of this very admin service during the update.
@@ -2557,16 +2817,23 @@ class Handler(BaseHTTPRequestHandler):
                 if r.returncode != 0:
                     subprocess.Popen(["python3"] + cmd,
                                      start_new_session=True)
+                self._flash_msg = (
+                    "Mise à jour lancée : voir l'état ci-dessous."
+                    if get("action") == "apply" else
+                    "Retour en arrière lancé : voir l'état "
+                    "ci-dessous.")
         elif path == "/admin-port":
             # Case port admin : défaut coché (openbar). Le réglage
             # persiste dans la surcharge opérateur, puis le service
             # redémarre pour appliquer la nouvelle écoute.
             save_admin_expose_port(get("expose") == "1")
             restart_admin_soon()
+            self._flash_msg = ("Accès admin enregistré, "
+                               "redémarrage de l'admin…")
         elif path == "/recovery/enroll":
             if current_mode() == "ap":
-                self._send(403, "<p>Indisponible en mode point "
-                                "d'accès.</p>")
+                self._redirect(False, "Indisponible en mode point "
+                                      "d'accès.")
                 return
             self._send_download(
                 "droneviewer-recuperation.txt",
@@ -2574,8 +2841,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         elif path == "/password":
             if current_mode() == "ap":
-                self._send(403, "<p>Indisponible en mode point "
-                                "d'accès.</p>")
+                self._redirect(False, "Indisponible en mode point "
+                                      "d'accès.")
                 return
             ok, message = change_password(
                 get("current"), get("new"), get("confirm"))
@@ -2583,12 +2850,30 @@ class Handler(BaseHTTPRequestHandler):
                 # L'ancien fichier de recuperation ne doit pas
                 # survivre a un changement volontaire.
                 recovery_consume()
-            self._send(200 if ok else 400, message)
+            self._redirect(ok, message)
             return
         elif path == "/power" and get("action") in ("reboot", "poweroff"):
-            self._send(200, "OK")
+            label = ("Redémarrage" if get("action") == "reboot"
+                     else "Arrêt")
+            self._send(200, "<!doctype html><html lang=\"fr\">"
+                            "<meta charset=\"utf-8\"><meta "
+                            "name=\"viewport\" content=\"width="
+                            "device-width,initial-scale=1\">"
+                            "<body style=\"font-family:system-ui,"
+                            "sans-serif;margin:1rem\"><h1>✓ "
+                            + label + " demandé</h1><p>"
+                            + time.strftime("%H:%M:%S")
+                            + " — la carte va "
+                            + ("redémarrer, rouvrez l'admin dans "
+                               "une minute.</p>" if label ==
+                               "Redémarrage" else
+                               "s'éteindre.</p>")
+                            + "</body></html>")
             subprocess.Popen(["systemctl", get("action")])
             return
+        else:
+            self._flash_ok = False
+            self._flash_msg = "Action inconnue, rien effectué."
         self._redirect()
 
 
