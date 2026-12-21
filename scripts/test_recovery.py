@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Tests recuperation : scoring MAC et mot de passe temporaire.
+Donnees simulees seulement, aucun materiel, aucun secret reel."""
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
+                                "roles", "app", "files"))
+import admin  # noqa: E402
+
+NOW = int(time.time())
+ADMIN_MAC = "AA:BB:CC:DD:EE:10"
+BT_MAC = "AA:BB:CC:DD:EE:11"       # voisine, meme telephone
+STRANGER = "11:22:33:44:55:66"
+
+history = {
+    ADMIN_MAC: {"seen": 120, "admin": 8, "last": NOW - 600,
+                "last_admin": NOW - 600, "sources": {"admin": 8}},
+    BT_MAC: {"seen": 40, "admin": 0, "last": NOW - 600,
+             "last_admin": 0, "sources": {"bt_connected": 40}},
+    STRANGER: {"seen": 2, "admin": 0, "last": NOW - 80000,
+               "last_admin": 0, "sources": {"wifi_station": 2}},
+}
+
+# L'appareil operateur, Bluetooth connecte et page publique :
+# score nettement au-dessus du seuil prudent de 50.
+score, reasons = admin.score_mac_candidate(
+    BT_MAC, history, {"bt_connected", "wifi_station"}, BT_MAC, NOW)
+assert score >= 50, (score, reasons)
+assert "mac-proche-admin" in reasons, reasons
+
+# Un spectateur inconnu, present mais sans historique ni
+# proximite : sous le seuil, meme en ouvrant la page publique.
+score, reasons = admin.score_mac_candidate(
+    STRANGER, history, {"wifi_station", "neighbor"}, STRANGER, NOW)
+assert score < 50, (score, reasons)
+
+# La MAC admin exacte, vue souvent : meilleur score.
+exact, _ = admin.score_mac_candidate(
+    ADMIN_MAC, history, {"wifi_station"}, ADMIN_MAC, NOW)
+assert exact > 80, exact
+
+# Mot de passe temporaire : robuste, alphabet sur, groupes de 4,
+# aucun caractere ambigu ni penible au clavier telephone.
+for _ in range(200):
+    temp = admin.generate_temp_password()
+    assert re.fullmatch(r"[A-Za-z2-9]{4}(?:-[A-Za-z2-9]{4}){4}", temp), temp
+    assert not set(temp) & set("0O1lI"), temp
+    assert set(temp.replace("-", "")) <= set(admin.TEMP_ALPHABET), temp
+assert admin._temp_normalize(" abcd-efgh ") == "ABCDEFGH"
+
+print("Recuperation : scoring MAC et mot de passe temporaire OK.")

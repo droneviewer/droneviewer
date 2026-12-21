@@ -21,16 +21,24 @@ apparente est assumée et nécessaire. Elle est bornée :
   à jour ;
 - l'accès système est par clé SSH, le mot de passe de secours
   est haché, jamais en clair ;
-- la récupération du mot de passe admin repose sur un fichier
-  en clair à jeton à usage unique, généré au calme, expirant,
-  envoyé en Bluetooth seulement pendant la fenêtre ouverte par
-  un appui physique sur la carte ; la carte ne garde que le
-  hash du jeton, le jeton est consommé au premier usage, les
-  essais sont limités et journalisés sans la valeur. La
-  comparaison des adresses MAC Wi-Fi et Bluetooth de
-  l'appareil enrôlé est un signal complémentaire, pas une
-  preuve : une MAC se falsifie et les téléphones en
-  randomisent.
+- la récupération du mot de passe admin est accessible depuis
+  la partie publique du portail, sans compte : guidage terrain,
+  appui physique PWR de 1 à 3 s, envoi Bluetooth du fichier de
+  récupération en clair pendant la fenêtre de 5 minutes. Le
+  fichier porte un mot de passe temporaire robuste, alphabet
+  sans caractères ambigus, à usage unique ; la carte ne garde
+  que ses hash, les essais sont limités et journalisés sans la
+  valeur. Après validation, le temporaire n'ouvre que le
+  changement forcé de mot de passe, avant tout autre accès
+  admin, puis il est refusé. Aucune adresse MAC n'est saisie :
+  la carte détermine l'appareil de l'opérateur par scoring
+  local et auditable, fréquence d'apparition, accès admin
+  passés, proximité des MAC Wi-Fi et Bluetooth, présence
+  actuelle. Ce scoring est un signal, pas une preuve : une MAC
+  se falsifie et les téléphones en randomisent. Le risque de
+  cette approche ouverte est borné par la proximité directe de
+  l'opérateur avec sa carte, l'appui physique et la courte
+  fenêtre.
 
 ## Risques connus et acceptés
 

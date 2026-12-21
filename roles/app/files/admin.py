@@ -50,6 +50,11 @@ RECOVERY_FILE = CONF["DV_RECOVERY_FILE"]
 RECOVERY_INBOX = CONF["DV_RECOVERY_INBOX"]
 RECOVERY_WINDOW = CONF["DV_RUN_DIR"] + "/recovery-window.json"
 RECOVERY_OPEN = CONF["DV_RUN_DIR"] + "/recovery-open.json"
+RECOVERY_REQUESTER = CONF["DV_RUN_DIR"] + "/recovery-requester.json"
+MAC_HISTORY = CONF.get("DV_MAC_HISTORY_FILE",
+                       CONF["DV_DATA_DIR"] + "/mac-history.json")
+_mac_lock = threading.Lock()
+_admin_mac_last_record = {}
 
 
 _internet_cache = {"ts": 0, "ok": False}
@@ -170,6 +175,27 @@ def now_playing():
     return out
 
 
+def _crypt_hash(password):
+    """Hash SHA-512-crypt, ou chaine vide si openssl echoue."""
+    salt = "".join(c for c in base64.b64encode(os.urandom(12)).decode()
+                   if c.isalnum() or c in "./")[:16]
+    r = subprocess.run(["openssl", "passwd", "-6", "-salt", salt,
+                        "-stdin"], input=password.encode(),
+                       capture_output=True)
+    hashed = r.stdout.decode().strip()
+    return hashed if r.returncode == 0 and hashed.startswith("$6$") else ""
+
+
+def _check_crypt(password, stored):
+    parts = (stored or "").split("$")
+    if len(parts) < 4 or parts[1] != "6":
+        return False
+    r = subprocess.run(["openssl", "passwd", "-6", "-salt", parts[2],
+                        "-stdin"], input=(password or "").encode(),
+                       capture_output=True)
+    return secrets.compare_digest(r.stdout.decode().strip(), stored)
+
+
 def check_password(user, password):
     if user != "droneviewer":
         return False
@@ -177,13 +203,25 @@ def check_password(user, password):
         stored = open(HASH_FILE).read().strip()
     except OSError:
         return False
-    parts = stored.split("$")
-    if len(parts) < 4 or parts[1] != "6":
+    return _check_crypt(password, stored)
+
+
+def _temp_normalize(value):
+    """Mot de passe temporaire saisi avec ou sans tirets/espaces."""
+    return re.sub(r"[^A-Za-z0-9]", "", value or "").upper()
+
+
+def check_temp_password(user, password):
+    """Mot de passe temporaire de recuperation, seulement pendant
+    sa courte fenetre d'activation. Il ne donne acces qu'au
+    changement force, voir Handler._auth et les routes."""
+    if user != "droneviewer":
         return False
-    salt = parts[2]
-    r = subprocess.run(["openssl", "passwd", "-6", "-salt", salt, "-stdin"],
-                       input=password.encode(), capture_output=True)
-    return r.stdout.decode().strip() == stored
+    opened = load(RECOVERY_OPEN, {})
+    if opened.get("until", 0) <= time.time():
+        return False
+    return _check_crypt(_temp_normalize(password),
+                        opened.get("temp_crypt", ""))
 
 
 def change_password(current, new, confirm):
@@ -205,14 +243,8 @@ def change_password(current, new, confirm):
 
 def set_password(new):
     """Pose un nouveau mot de passe admin et secours SSH, hash seul."""
-    import base64 as _b64
-    salt = "".join(c for c in _b64.b64encode(os.urandom(12)).decode()
-                   if c.isalnum() or c in "./")[:16]
-    r = subprocess.run(["openssl", "passwd", "-6", "-salt", salt,
-                        "-stdin"], input=new.encode(),
-                       capture_output=True)
-    hashed = r.stdout.decode().strip()
-    if r.returncode != 0 or not hashed.startswith("$6$"):
+    hashed = _crypt_hash(new)
+    if not hashed:
         return False, "Echec du hachage."
     tmp = HASH_FILE + ".tmp"
     with open(tmp, "w") as f:
@@ -257,54 +289,310 @@ def _mac_close(a, b):
     return pa[:5] == pb[:5] and abs(pa[5] - pb[5]) <= 2
 
 
-def _seen_macs():
-    """MAC Bluetooth connectees et stations Wi-Fi associees, vues
-    par la carte a l'instant de la reception du fichier."""
-    seen = set()
-    for cmd in (["bluetoothctl", "devices", "Connected"],
-                ["iw", "dev", CONF["DV_AP_IFACE"], "station", "dump"]):
+def _macs_in(text):
+    return {_mac_norm(m) for m in re.findall(
+        r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", text or "")} - {""}
+
+
+def _neighbor_macs():
+    """MAC du voisinage IP : table ARP et baux DHCP du point
+    d'acces. En mode client, c'est la source qui relie l'adresse
+    IP d'un acces admin a l'appareil de l'operateur."""
+    found = {}
+    try:
+        lines = open("/proc/net/arp").read().splitlines()[1:]
+    except OSError:
+        lines = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 4 and _mac_norm(parts[3]):
+            found[parts[0]] = _mac_norm(parts[3])
+    try:
+        lines = open("/var/lib/misc/dnsmasq.leases").read().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 3 and _mac_norm(parts[1]):
+            found[parts[2]] = _mac_norm(parts[1])
+    try:
+        out = subprocess.run(["ip", "neigh", "show"], capture_output=True,
+                             text=True, timeout=5).stdout
+    except Exception:
+        out = ""
+    for line in out.splitlines():
+        parts = line.split()
+        macs = _macs_in(line)
+        if parts and macs:
+            found[parts[0]] = sorted(macs)[0]
+    return found
+
+
+def _client_mac(ip):
+    return _neighbor_macs().get(ip, "")
+
+
+def _seen_macs_by_source():
+    """Tout ce que la carte voit a l'instant present, par source :
+    Bluetooth connecte ou appaire, stations Wi-Fi associees au
+    point d'acces, voisinage IP. Aucune saisie manuelle."""
+    by_source = {}
+    commands = (
+        ("bt_connected", ["bluetoothctl", "devices", "Connected"]),
+        ("bt_paired", ["bluetoothctl", "devices", "Paired"]),
+        ("wifi_station", ["iw", "dev", CONF["DV_AP_IFACE"],
+                          "station", "dump"]),
+    )
+    for source, cmd in commands:
         try:
             out = subprocess.run(cmd, capture_output=True, text=True,
                                  timeout=5).stdout
         except Exception:
             out = ""
-        seen.update(m.upper() for m in re.findall(
-            r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", out))
+        by_source[source] = _macs_in(out)
+    by_source["neighbor"] = set(_neighbor_macs().values())
+    return by_source
+
+
+def _seen_macs():
+    seen = set()
+    for macs in _seen_macs_by_source().values():
+        seen.update(macs)
     return seen
 
 
-def recovery_enroll(macs):
+def _mac_history_load():
+    history = load(MAC_HISTORY, {})
+    return history if isinstance(history, dict) else {}
+
+
+def _mac_history_save(history):
+    # Borne simple : 90 jours, 200 appareils les plus recents.
+    cutoff = time.time() - 90 * 86400
+    items = [(mac, rec) for mac, rec in history.items()
+             if isinstance(rec, dict) and rec.get("last", 0) >= cutoff]
+    items.sort(key=lambda item: item[1].get("last", 0), reverse=True)
+    os.makedirs(os.path.dirname(MAC_HISTORY), exist_ok=True)
+    save(MAC_HISTORY, dict(items[:200]), 0o600)
+
+
+def record_mac(mac, source, admin=False, now=None):
+    """Note une observation. Historique local seulement, jamais
+    publie. Les acces admin reussis sont la reference du scoring."""
+    mac = _mac_norm(mac)
+    if not mac:
+        return
+    now = int(now or time.time())
+    with _mac_lock:
+        history = _mac_history_load()
+        rec = history.get(mac) or {"seen": 0, "admin": 0, "last": 0,
+                                   "last_admin": 0, "sources": {}}
+        rec["seen"] = rec.get("seen", 0) + 1
+        rec["last"] = now
+        sources = rec.get("sources") or {}
+        sources[source] = sources.get(source, 0) + 1
+        rec["sources"] = sources
+        if admin:
+            rec["admin"] = rec.get("admin", 0) + 1
+            rec["last_admin"] = now
+        history[mac] = rec
+        _mac_history_save(history)
+
+
+def record_admin_mac(ip):
+    """Acces admin reussi : relier l'IP a sa MAC, au plus une
+    fois par appareil et par 10 minutes pour ne pas gonfler le
+    compteur a chaque page."""
+    mac = _client_mac(ip)
+    if not mac:
+        return
+    now = time.time()
+    if now - _admin_mac_last_record.get(mac, 0) < 600:
+        return
+    _admin_mac_last_record[mac] = now
+    record_mac(mac, "admin", admin=True)
+
+
+def _observe_macs():
+    for source, macs in _seen_macs_by_source().items():
+        for mac in macs:
+            record_mac(mac, source)
+
+
+def _mac_proximity_points(candidate, admin_macs):
+    """Proximite avec une MAC ayant deja obtenu l'admin. Les MAC
+    Wi-Fi et Bluetooth d'un meme telephone sont souvent voisines,
+    mais une MAC se falsifie : signal, jamais preuve seule."""
+    best = 0
+    reason = ""
+    pa = [int(x, 16) for x in candidate.split(":")]
+    for mac in admin_macs:
+        pb = [int(x, 16) for x in mac.split(":")]
+        if candidate == mac:
+            points, label = 50, "mac-admin-exacte"
+        elif pa[:5] == pb[:5] and abs(pa[5] - pb[5]) <= 2:
+            points, label = 38, "mac-proche-admin"
+        elif pa[:5] == pb[:5] and abs(pa[5] - pb[5]) <= 16:
+            points, label = 28, "mac-voisine-admin"
+        elif pa[:3] == pb[:3]:
+            points, label = 14, "meme-constructeur"
+        else:
+            continue
+        if points > best:
+            best, reason = points, label
+    return best, reason
+
+
+def score_mac_candidate(candidate, history, present_sources,
+                        requester_mac="", now=None):
+    """Score auditable d'une MAC candidate, 0 a environ 120.
+
+    Frequence d'apparition, acces admin passes, recence,
+    proximite avec une MAC admin connue, presence actuelle
+    (Bluetooth connecte, station Wi-Fi, voisinage, page publique
+    de recuperation). Fonction pure : testee sur donnees simulees.
+    """
+    now = int(now or time.time())
+    candidate = _mac_norm(candidate)
+    if not candidate:
+        return 0, []
+    rec = history.get(candidate) or {}
+    admin_macs = [mac for mac, item in history.items()
+                  if isinstance(item, dict) and item.get("admin", 0) > 0]
+    score, reason = _mac_proximity_points(candidate, admin_macs)
+    reasons = [reason] if reason else []
+    admin_count = rec.get("admin", 0)
+    if admin_count:
+        score += min(20, 5 * admin_count)
+        reasons.append("acces-admin-x%d" % admin_count)
+    seen = rec.get("seen", 0)
+    if seen:
+        # Paliers simples, lisibles : la frequence compte, sans
+        # ecraser le reste quand un appareil est toujours la.
+        score += 20 if seen >= 100 else 16 if seen >= 30 else \
+            12 if seen >= 10 else 8 if seen >= 3 else 4
+        reasons.append("vue-x%d" % seen)
+    age = now - rec.get("last", 0)
+    if rec.get("last") and age < 3600:
+        score += 10
+        reasons.append("vue-recente")
+    elif rec.get("last") and age < 86400:
+        score += 6
+        reasons.append("vue-aujourdhui")
+    elif rec.get("last") and age < 30 * 86400:
+        score += 3
+        reasons.append("vue-ce-mois")
+    present_points = {"bt_connected": 20, "wifi_station": 10,
+                      "neighbor": 5, "bt_paired": 4}
+    for source in present_sources:
+        if source in present_points:
+            score += present_points[source]
+            reasons.append(source)
+    if requester_mac and candidate == _mac_norm(requester_mac):
+        score += 10
+        reasons.append("page-recuperation")
+    return score, reasons
+
+
+def recovery_mac_gate(requester_mac=""):
+    """Determine l'appareil operateur sans saisie manuelle.
+
+    Candidats : tout ce que la carte voit maintenant, plus
+    l'appareil qui a ouvert la page publique de recuperation.
+    Tant que l'historique admin est trop pauvre pour juger
+    (moins de 3 acces admin notes), le score est journalise mais
+    ne bloque pas : l'appui physique et le fichier a usage
+    unique portent la decision. Ensuite, seuil prudent.
+    Retourne (accepte, score, raisons).
+    """
+    history = _mac_history_load()
+    by_source = _seen_macs_by_source()
+    candidates = {}
+    for source, macs in by_source.items():
+        for mac in macs:
+            candidates.setdefault(mac, set()).add(source)
+    requester_mac = _mac_norm(requester_mac)
+    if requester_mac:
+        candidates.setdefault(requester_mac, set())
+    scored = []
+    for mac, sources in candidates.items():
+        score, reasons = score_mac_candidate(
+            mac, history, sources, requester_mac)
+        scored.append((score, mac, reasons))
+    scored.sort(reverse=True)
+    admin_total = sum(item.get("admin", 0) for item in history.values()
+                      if isinstance(item, dict))
+    mature = admin_total >= 3
+    threshold = dvconfig.get_int("DV_RECOVERY_SCORE_MIN", 50)
+    if scored:
+        score, mac, reasons = scored[0]
+    else:
+        score, mac, reasons = 0, "", ["aucune-mac-vue"]
+    accepted = (not mature) or score >= threshold
+    _recovery_journal(
+        "scoring MAC : meilleur score %d, seuil %d, historique %s, "
+        "appareil ..%s, raisons %s, decision %s" % (
+            score, threshold, "mature" if mature else "pauvre",
+            mac[-5:] if mac else "?", ",".join(reasons) or "-",
+            "accepte" if accepted else "refuse"))
+    # Observations notees apres le jugement, pour ne pas gonfler
+    # le score du moment avec la presence du moment.
+    for source, macs in by_source.items():
+        for mac_seen in macs:
+            record_mac(mac_seen, source)
+    if requester_mac:
+        record_mac(requester_mac, "recovery_page")
+    return accepted, score, reasons
+
+
+# Alphabet sur : ni caracteres ambigus (0/O, 1/l/I), ni symboles
+# penibles au clavier telephone, en URL ou dans un shell.
+TEMP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+
+
+def generate_temp_password():
+    """Mot de passe temporaire robuste, groupes de 4 lisibles.
+    20 caracteres sur 57 symboles : environ 117 bits."""
+    raw = "".join(secrets.choice(TEMP_ALPHABET) for _ in range(20))
+    return "-".join(raw[i:i + 4] for i in range(0, 20, 4))
+
+
+def recovery_enroll():
     """Genere le fichier de recuperation en clair, a usage unique.
 
-    Le fichier est lisible par l'humain, sans chiffrement : il porte
-    un jeton aleatoire, pas le mot de passe. La carte ne garde que
-    son hash. Regenerer invalide le precedent. Duree de vie courte,
-    invalide apres premier usage reussi ou expiration."""
-    token = secrets.token_hex(16)
-    grouped = "-".join(token[i:i + 4] for i in range(0, 32, 4))
+    Le fichier porte un mot de passe temporaire robuste, pas le
+    mot de passe permanent. La carte ne garde que ses hash.
+    Regenerer invalide le precedent. Aucune MAC a saisir :
+    l'appareil est determine par scoring au moment de l'usage.
+    """
+    temp = generate_temp_password()
+    normalized = _temp_normalize(temp)
     days = dvconfig.get_int("DV_RECOVERY_TOKEN_DAYS", 30)
     expires = int(time.time()) + days * 86400
     save(RECOVERY_FILE, {
-        "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+        "password_sha256": hashlib.sha256(
+            normalized.encode()).hexdigest(),
+        "temp_crypt": _crypt_hash(normalized),
         "expires": expires,
-        "macs": [m for m in (_mac_norm(x) for x in macs) if m],
+        "created": int(time.time()),
     }, 0o600)
     date = time.strftime("%Y-%m-%d", time.localtime(expires))
     return ("droneviewer - recuperation du mot de passe admin\n"
             "Fichier en clair, a usage unique. Gardez-le sur votre "
-            "telephone,\nsupprimez-le apres usage. Il ne contient "
-            "pas votre mot de passe.\n\n"
-            "jeton: %s\n"
+            "telephone,\nsupprimez-le apres usage.\n\n"
+            "mot de passe temporaire: %s\n"
             "expire le: %s\n\n"
-            "Usage, en terrain : appui PWR de 1 a 3 secondes sur la "
-            "carte,\nenvoyez ce fichier en Bluetooth a droneviewer "
-            "dans les 5 minutes,\npuis ouvrez /admin/recovery et "
-            "choisissez un nouveau mot de passe.\n"
-            % (grouped, date))
+            "Usage, a cote de la carte : ouvrez la page publique "
+            "Recuperation\ndu portail, appui PWR de 1 a 3 secondes, "
+            "envoyez ce fichier en\nBluetooth a droneviewer dans "
+            "les 5 minutes, puis connectez-vous\na l'admin avec le "
+            "mot de passe temporaire ci-dessus.\n"
+            "Le changement de mot de passe sera demande aussitot.\n"
+            % (temp, date))
 
 
 def _recovery_journal(message):
-    # Journal systemd du service admin, jamais la valeur du jeton.
+    # Journal systemd du service admin, jamais de valeur secrete.
     print("droneviewer-recovery:", message, flush=True)
 
 
@@ -312,47 +600,82 @@ def _recovery_window_open():
     return load(RECOVERY_WINDOW, {}).get("until", 0) > time.time()
 
 
+def recovery_status():
+    opened = load(RECOVERY_OPEN, {})
+    return {
+        "window_open": _recovery_window_open(),
+        "active": opened.get("until", 0) > time.time(),
+        "enrolled": os.path.exists(RECOVERY_FILE),
+    }
+
+
 def _recovery_process_file(path):
-    """Valide un fichier recu en Bluetooth. Retourne True si le
-    jeton est accepte et consomme."""
+    """Valide un fichier recu en Bluetooth et active le mot de
+    passe temporaire. Le fichier n'est consomme qu'apres le
+    changement force reussi : si la courte fenetre expire avant
+    la connexion, un nouvel appui PWR permet de le representer.
+    """
     try:
         text = open(path, errors="replace").read(65536)
     except OSError:
         return False
-    m = re.search(r"[0-9a-fA-F]{4}(?:-[0-9a-fA-F]{4}){7}", text)
     enroll = load(RECOVERY_FILE, {})
-    if not m or not enroll:
-        _recovery_journal("fichier refuse : jeton absent ou aucun "
-                          "enrolement")
-        return False
-    token = m.group(0).replace("-", "").lower()
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    if not secrets.compare_digest(digest,
-                                  enroll.get("token_sha256", "")):
-        _recovery_journal("fichier refuse : jeton invalide")
+    # Nouveau format, puis ancien jeton hexadecimal deja distribue.
+    m = re.search(r"[A-Za-z2-9]{4}(?:-[A-Za-z2-9]{4}){4}", text)
+    old = re.search(r"[0-9a-fA-F]{4}(?:-[0-9a-fA-F]{4}){7}", text)
+    if not enroll or not (m or old):
+        _recovery_journal("fichier refuse : mot de passe temporaire "
+                          "absent ou aucun enrolement")
         return False
     if enroll.get("expires", 0) < time.time():
-        _recovery_journal("fichier refuse : jeton expire")
+        _recovery_journal("fichier refuse : fichier expire")
         return False
-    enrolled = enroll.get("macs") or []
-    if enrolled:
-        seen = _seen_macs()
-        if not any(_mac_close(mac, s) for mac in enrolled
-                   for s in seen):
-            _recovery_journal("fichier refuse : aucune MAC vue "
-                              "proche de l'appareil enrole")
-            return False
-    # Usage unique : consommer avant d'ouvrir la fenetre.
-    try:
-        os.unlink(RECOVERY_FILE)
-    except OSError:
-        pass
+    temp_crypt = enroll.get("temp_crypt", "")
+    if m and enroll.get("password_sha256"):
+        normalized = _temp_normalize(m.group(0))
+        digest = hashlib.sha256(normalized.encode()).hexdigest()
+        valid = secrets.compare_digest(
+            digest, enroll.get("password_sha256", ""))
+    elif old and enroll.get("token_sha256"):
+        # Ancien fichier : son jeton devient le mot de passe
+        # temporaire, tape tel quel, tirets compris ou non.
+        normalized = _temp_normalize(old.group(0))
+        digest = hashlib.sha256(
+            old.group(0).replace("-", "").lower().encode()).hexdigest()
+        valid = secrets.compare_digest(
+            digest, enroll.get("token_sha256", ""))
+        temp_crypt = _crypt_hash(normalized) if valid else ""
+    else:
+        valid = False
+    if not valid or not temp_crypt:
+        _recovery_journal("fichier refuse : mot de passe temporaire "
+                          "invalide")
+        return False
+    requester = load(RECOVERY_REQUESTER, {})
+    requester_mac = requester.get("mac", "") \
+        if requester.get("until", 0) > time.time() else ""
+    accepted, _score, _reasons = recovery_mac_gate(requester_mac)
+    if not accepted:
+        _recovery_journal("fichier refuse : score MAC insuffisant")
+        return False
     until = int(time.time()) + dvconfig.get_int(
         "DV_RECOVERY_RESET_SEC", 600)
-    save(RECOVERY_OPEN, {"until": until}, 0o644)
-    _recovery_journal("jeton accepte et consomme, fenetre de "
-                      "nouveau mot de passe ouverte")
+    save(RECOVERY_OPEN, {"until": until, "temp_crypt": temp_crypt,
+                         "must_change": True}, 0o600)
+    _recovery_journal("mot de passe temporaire active, changement "
+                      "force au premier acces admin")
     return True
+
+
+def recovery_consume():
+    """Apres changement force reussi : tout est invalide."""
+    for path in (RECOVERY_FILE, RECOVERY_OPEN, RECOVERY_REQUESTER):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    save(RECOVERY_OPEN, {"until": 0}, 0o644)
+
 
 
 def _recovery_watcher():
@@ -360,8 +683,15 @@ def _recovery_watcher():
     Bluetooth pairable et reception OBEX seulement pendant la
     fenetre, fichiers valides puis effaces, 5 essais maximum."""
     was_open = False
+    last_observe = 0
     while True:
         try:
+            # Historique MAC pour le scoring : observation legere
+            # et reguliere, frequence d'apparition comprise.
+            if time.time() - last_observe >= dvconfig.get_int(
+                    "DV_RECOVERY_OBSERVE_SEC", 30):
+                last_observe = time.time()
+                _observe_macs()
             window = load(RECOVERY_WINDOW, {})
             is_open = window.get("until", 0) > time.time()
             if is_open and not was_open:
@@ -1201,12 +1531,11 @@ deux cas.</p>
 <input name="new" type="password" placeholder="Nouveau mot de passe (8+)" required>
 <input name="confirm" type="password" placeholder="Confirmer" required>
 <button>Changer le mot de passe</button></form>
-<p>Récupération Bluetooth : fichier en clair, jeton à usage
-unique, 30 jours. À garder sur le téléphone, supprimer après
-usage.</p>
+<p>Récupération Bluetooth : fichier en clair, mot de passe
+temporaire robuste à usage unique, 30 jours. À garder sur le
+téléphone, supprimer après usage. En terrain, entrée publique
+« Récupération » du portail, à côté de la carte.</p>
 <form method="post" action="/recovery/enroll">
-<input name="mac_wifi" placeholder="MAC Wi-Fi du téléphone (optionnel)">
-<input name="mac_bt" placeholder="MAC Bluetooth du téléphone (optionnel)">
 <button>Générer le fichier de récupération</button></form>
 </fieldset>{cert_info}</details>
 <details class="card danger" style="order:{ord_systeme}"><summary id="systeme">Système — redémarrage / arrêt</summary>
@@ -1443,6 +1772,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _auth(self):
+        """Authentification admin. Deux sortes de mot de passe :
+        permanent, acces complet ; temporaire de recuperation,
+        acces au seul changement force, voir _temp_gate."""
+        self._auth_kind = ""
         if not os.path.exists(HASH_FILE):
             self._send(503, "Admin verrouillée : mot de passe de secours "
                             "non défini. Connectez-vous en SSH par clé puis "
@@ -1455,12 +1788,50 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 user, pw = "", ""
             if check_password(user, pw):
+                self._auth_kind = "permanent"
+                record_admin_mac(self.client_address[0])
+                return True
+            if check_temp_password(user, pw):
+                self._auth_kind = "temporary"
                 return True
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="droneviewer"')
         self.send_header("Content-Length", "0")
         self.end_headers()
         return False
+
+    def _forced_change_page(self, message=""):
+        self._send(200, "<!doctype html><html lang=\"fr\"><meta "
+                   "charset=\"utf-8\"><meta name=\"viewport\" "
+                   "content=\"width=device-width,initial-scale=1\">"
+                   "<title>droneviewer — nouveau mot de passe</title>"
+                   "<body style=\"font-family:system-ui,sans-serif;"
+                   "margin:1rem;max-width:26rem\">"
+                   "<h1>Nouveau mot de passe</h1>"
+                   "<p>Mot de passe temporaire accepté. Choisissez "
+                   "maintenant votre mot de passe admin définitif.</p>"
+                   + ("<p><b>%s</b></p>" % html.escape(message)
+                      if message else "")
+                   + "<form method=\"post\" "
+                   "action=\"/password/forced\">"
+                   "<p><input name=\"new\" type=\"password\" "
+                   "placeholder=\"Nouveau mot de passe (8+)\" "
+                   "required style=\"width:100%\"></p>"
+                   "<p><input name=\"confirm\" type=\"password\" "
+                   "placeholder=\"Confirmer\" required "
+                   "style=\"width:100%\"></p>"
+                   "<button>Enregistrer</button></form></body></html>")
+
+    def _temp_gate(self, path):
+        """True si la requete doit etre bloquee : un mot de passe
+        temporaire ne sert qu'a poser le nouveau mot de passe,
+        avant tout autre acces admin, meme en mode point d'acces."""
+        if getattr(self, "_auth_kind", "") != "temporary":
+            return False
+        if path in ("/", "/password/forced"):
+            return False
+        self._send(403, "<p>Changement de mot de passe d'abord.</p>")
+        return True
 
     def _send(self, code, body, ctype="text/html; charset=utf-8"):
         data = body.encode()
@@ -1526,29 +1897,97 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _record_requester(self):
+        """Appareil qui demande la recuperation depuis la page
+        publique : IP reliee a sa MAC par la carte, sans saisie.
+        Signal du scoring, valable le temps de la fenetre."""
+        mac = _client_mac(self.client_address[0])
+        os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
+        save(RECOVERY_REQUESTER, {
+            "mac": mac, "ip": self.client_address[0],
+            "until": int(time.time()) + dvconfig.get_int(
+                "DV_RECOVERY_WINDOW_SEC", 300) + 600}, 0o644)
+        if mac:
+            record_mac(mac, "recovery_page")
+        return mac
+
     def _recovery_page(self):
-        if load(RECOVERY_OPEN, {}).get("until", 0) <= time.time():
-            self._send(404, "<p>Récupération fermée.</p>")
-            return
+        """Page publique de recuperation, entree depuis le portail
+        captif : ce n'est pas dans l'admin qu'on en a besoin.
+        Lignes courtes, terrain, a cote de la carte."""
+        self._record_requester()
+        status = recovery_status()
+        if status["active"]:
+            state = ("Mot de passe temporaire actif : connectez-vous "
+                     "à l'admin avec celui du fichier. Changement "
+                     "demandé aussitôt.")
+        elif status["window_open"]:
+            state = ("Fenêtre Bluetooth ouverte : envoyez le fichier "
+                     "de récupération à droneviewer maintenant.")
+        elif not status["enrolled"]:
+            state = ("Aucun fichier de récupération généré. Au calme, "
+                     "dans l'admin, rubrique Accès à "
+                     "l'administration, générez-en un et gardez-le "
+                     "sur le téléphone.")
+        else:
+            state = "Fenêtre fermée : appui PWR de 1 à 3 s sur la carte."
         self._send(200, "<!doctype html><html lang=\"fr\"><meta "
                    "charset=\"utf-8\"><meta name=\"viewport\" "
                    "content=\"width=device-width,initial-scale=1\">"
-                   "<title>droneviewer — nouveau mot de passe</title>"
-                   "<form method=\"post\" action=\"/recovery\">"
-                   "<p>Nouveau mot de passe admin</p>"
-                   "<input name=\"new\" type=\"password\" "
-                   "placeholder=\"Nouveau mot de passe (8+)\" required>"
-                   "<input name=\"confirm\" type=\"password\" "
-                   "placeholder=\"Confirmer\" required>"
-                   "<button>Enregistrer</button></form>")
+                   "<title>droneviewer — récupération</title>"
+                   "<body style=\"font-family:system-ui,sans-serif;"
+                   "margin:1rem;max-width:26rem;line-height:1.5\">"
+                   "<h1>Mot de passe admin perdu</h1>"
+                   "<p>À faire à côté de la carte.</p>"
+                   "<ol><li>Appui <b>PWR de 1 à 3 s</b> sur la carte."
+                   "</li><li>Envoyez <b>droneviewer-recuperation.txt"
+                   "</b> en Bluetooth à <b>droneviewer</b>, dans les "
+                   "5 minutes.</li>"
+                   "<li>Connectez-vous à l'admin avec le <b>mot de "
+                   "passe temporaire</b> du fichier. Le changement "
+                   "sera demandé aussitôt.</li></ol>"
+                   "<p id=\"state\"><b>" + html.escape(state) +
+                   "</b></p>"
+                   "<form method=\"post\" "
+                   "action=\"recovery/presence\">"
+                   "<button>Je suis à côté de la carte</button>"
+                   "</form>"
+                   "<p><a id=\"adminlink\" href=\"/admin\">Ouvrir "
+                   "l'admin</a> · <a href=\"/\">Retour à la vidéo</a>"
+                   "</p>"
+                   "<script>"
+                   "if(location.port)document.getElementById("
+                   "'adminlink').href='/';"
+                   "function poll(){fetch('recovery/status.json')"
+                   ".then(function(r){return r.json();})"
+                   ".then(function(d){var t=d.active?"
+                   "'Mot de passe temporaire actif : connectez-vous "
+                   "avec celui du fichier.':"
+                   "d.window_open?'Fenêtre Bluetooth ouverte : "
+                   "envoyez le fichier maintenant.':"
+                   "'Fenêtre fermée : appui PWR de 1 à 3 s.';"
+                   "document.getElementById('state').innerHTML="
+                   "'<b>'+t+'</b>';}).catch(function(){});}"
+                   "setInterval(poll,3000);"
+                   "</script></body></html>")
+
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/recovery":
+        path = self.path.split("?")[0]
+        if path == "/recovery":
             self._recovery_page()
+            return
+        if path == "/recovery/status.json":
+            self._send(200, json.dumps(recovery_status()),
+                       "application/json")
             return
         if not self._auth():
             return
-        path = self.path.split("?")[0]
+        if self._temp_gate(path):
+            return
+        if self._auth_kind == "temporary":
+            self._forced_change_page()
+            return
         query = urllib.parse.parse_qs(
             urllib.parse.urlparse(self.path).query)
         try:
@@ -1861,24 +2300,53 @@ class Handler(BaseHTTPRequestHandler):
         form = urllib.parse.parse_qs(self.rfile.read(length).decode())
         get = lambda k: form.get(k, [""])[0]  # noqa: E731
         path = self.path.split("?")[0]
-        if path == "/recovery":
-            if load(RECOVERY_OPEN, {}).get("until", 0) <= time.time():
-                self._send(404, "<p>Récupération fermée.</p>")
+        if path == "/recovery/presence":
+            # Bouton public « je suis a cote de la carte » :
+            # l'appareil est determine par la carte, sans saisie.
+            self._record_requester()
+            self._recovery_page()
+            return
+        if not self._auth():
+            return
+        if self._temp_gate(path):
+            return
+        if path == "/password/forced":
+            if self._auth_kind != "temporary":
+                self._send(403, "<p>Réservé à la récupération.</p>")
                 return
+            # Changement force, meme en mode point d'acces : c'est
+            # la sortie de recuperation, pas un reglage au calme.
             if not get("new") or len(get("new")) < 8:
-                self._send(400, "<p>Mot de passe trop court (8+).</p>")
+                self._forced_change_page(
+                    "Mot de passe trop court (8+).")
                 return
             if get("new") != get("confirm"):
-                self._send(400, "<p>Confirmation différente.</p>")
+                self._forced_change_page("Confirmation différente.")
+                return
+            hdr = self.headers.get("Authorization", "")
+            try:
+                _user, _, temp_pw = base64.b64decode(
+                    hdr[6:]).decode().partition(":")
+            except Exception:
+                temp_pw = ""
+            if _temp_normalize(get("new")) == _temp_normalize(temp_pw):
+                self._forced_change_page(
+                    "Choisissez un mot de passe différent du "
+                    "temporaire.")
                 return
             ok, message = set_password(get("new"))
             if ok:
-                save(RECOVERY_OPEN, {"until": 0}, 0o644)
-                _recovery_journal("nouveau mot de passe pose par "
-                                  "recuperation Bluetooth")
-            self._send(200 if ok else 400, "<p>%s</p>" % message)
-            return
-        if not self._auth():
+                recovery_consume()
+                record_admin_mac(self.client_address[0])
+                _recovery_journal("nouveau mot de passe pose apres "
+                                  "recuperation, temporaire invalide")
+                self._send(200, "<p>Mot de passe changé. "
+                                "Reconnectez-vous à l'admin avec le "
+                                "nouveau, supprimez le fichier de "
+                                "récupération et régénérez-en un au "
+                                "calme.</p>")
+            else:
+                self._forced_change_page(message)
             return
         if path == "/networks/add" and get("ssid"):
             old = load(KNOWN, [])
@@ -2102,7 +2570,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_download(
                 "droneviewer-recuperation.txt",
-                recovery_enroll([get("mac_wifi"), get("mac_bt")]))
+                recovery_enroll())
             return
         elif path == "/password":
             if current_mode() == "ap":
@@ -2111,6 +2579,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             ok, message = change_password(
                 get("current"), get("new"), get("confirm"))
+            if ok:
+                # L'ancien fichier de recuperation ne doit pas
+                # survivre a un changement volontaire.
+                recovery_consume()
             self._send(200 if ok else 400, message)
             return
         elif path == "/power" and get("action") in ("reboot", "poweroff"):

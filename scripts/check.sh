@@ -12,6 +12,8 @@ python3 -W error::SyntaxWarning -m py_compile \
 
 echo "== JavaScript admin =="
 python3 scripts/check-js.py
+echo "== Récupération mot de passe =="
+python3 scripts/test_recovery.py
 
 echo "== Shell =="
 for f in scripts/*.sh roles/app/files/video.sh; do

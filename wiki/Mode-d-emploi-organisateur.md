@@ -59,12 +59,18 @@ jour ; le service admin redémarre quelques secondes à l'enregistrement.
 
 Mot de passe oublié : au calme, en mode client, générez le fichier de
 récupération dans cette rubrique et gardez-le sur le téléphone. Fichier
-en clair, jeton à usage unique, 30 jours, sans le mot de passe. En
-terrain : appui PWR de 1 à 3 s, envoyez le fichier en Bluetooth à
-droneviewer dans les 5 minutes, puis `/admin/recovery` pour choisir un
-nouveau mot de passe. Supprimez le fichier après usage, régénérez-en un
-au calme. Le changement de mot de passe est indisponible en mode point
-d'accès.
+en clair, mot de passe temporaire robuste à usage unique, 30 jours.
+En terrain, depuis la partie publique du portail, lien
+« Récupération » : à côté de la carte, appui PWR de 1 à 3 s, envoyez le
+fichier en Bluetooth à droneviewer dans les 5 minutes, puis
+connectez-vous à l'admin avec le mot de passe temporaire du fichier.
+Le changement de mot de passe est demandé aussitôt, avant tout autre
+accès, et le temporaire est ensuite refusé. Supprimez le fichier après
+usage, régénérez-en un au calme. Aucune adresse MAC à saisir : la carte
+détermine l'appareil de l'opérateur par scoring (fréquence
+d'apparition, proximité avec les appareils ayant déjà ouvert l'admin,
+présence Bluetooth/Wi-Fi). Le changement volontaire de mot de passe
+reste indisponible en mode point d'accès.
 
 Réglages principaux : réseaux Wi-Fi connus et colonne Internet Gateway
 (radio exclusif, « Aucun » possible, hotspot téléphone en 2,4 GHz),
