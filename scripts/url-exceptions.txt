@@ -1,0 +1,16 @@
+# Exceptions assumees a la regle « aucune URL en dur hors de
+# config/droneviewer.conf », verifiee par scripts/check.sh.
+# Chaque ligne : motif a ignorer, puis raison. Tout le reste du
+# code (admin, portail, serveur, scripts, Ansible) doit lire ses
+# URL dans le fichier unique. La documentation (README, wiki,
+# server/README, android/README) cite les adresses a titre
+# d'exemple pour l'humain : elle est hors perimetre du controle.
+www.w3.org/2005/Atom # espace de noms XML Atom, identifiant, jamais appele
+schemas.xmlsoap.org # espace de noms XML SOAP/DLNA, identifiant, jamais appele
+purl.org/dc/elements # espace de noms XML Dublin Core, identifiant, jamais appele
+https://… # texte d'exemple affiche dans un champ de l'admin
+startswith # verification de schema d'une URL saisie par l'operateur
+http://%s # URL locale construite depuis l'hote courant, port du fichier unique
+"http://" + host # URL locale construite depuis l'hote courant, port du fichier unique
+"rtmp://" + host # URL locale construite depuis l'hote courant, port du fichier unique
+github\.com # reconnaissance d'une source GitHub saisie par l'operateur

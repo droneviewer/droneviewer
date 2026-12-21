@@ -32,18 +32,27 @@
 </div>
 <script>
 (function(){
-  var host = location.hostname || "192.168.4.1";
-  document.getElementById("rtmp").textContent = "rtmp://" + host + ":1935/dji";
-  function setSrc(engine){
+  // Ports/nom de flux : config/droneviewer.conf, servis par
+  // /api/state.json (public_config), jamais en dur ici.
+  var host = location.hostname;
+  function setSrc(engine, cfg){
+    cfg = cfg || {};
+    var stream = cfg.DV_STREAM_NAME || "dji";
+    host = host || cfg.DV_AP_IP || "";
+    document.getElementById("rtmp").textContent =
+      "rtmp://" + host + ":" + (cfg.DV_RTMP_PORT || "") + "/" + stream;
     var url = (engine === "go2rtc")
-      ? "http://" + host + ":1984/stream.html?src=dji&mode=webrtc,mse,hls"
-      : "http://" + host + ":8889/dji/";
+      ? "http://" + host + ":" + cfg.DV_GO2RTC_PORT
+        + "/stream.html?src=" + stream + "&mode=webrtc,mse,hls"
+      : "http://" + host + ":" + cfg.DV_MEDIAMTX_WHEP_PORT
+        + "/" + stream + "/";
     document.getElementById("v1").src = url;
     document.getElementById("v2").src = url;
   }
   fetch("/api/state.json").then(function(r){return r.json();})
-    .then(function(s){ setSrc((s.config||{}).video_engine || s.video_engine); })
-    .catch(function(){ setSrc("go2rtc"); });
+    .then(function(s){ setSrc((s.config||{}).video_engine
+      || s.video_engine, s.public_config); })
+    .catch(function(){ setSrc("go2rtc", {}); });
   var sbs = document.getElementById("sbs");
   sbs.onclick = function(){
     var on = document.body.classList.toggle("sbs");

@@ -20,7 +20,7 @@ Principes :
 
 Lancement local pour tester :
 
-    python3 server.py            # http://127.0.0.1:8899/
+    python3 server.py            # port local : DV_SERVER_PORT
 
 En hébergement WSGI (type alwaysdata), exposer `application`.
 Variables d'environnement :
@@ -47,18 +47,22 @@ import uuid
 from datetime import datetime, timezone
 from email.message import EmailMessage
 
+import dvconfig
+
+CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
+
 # ---------------------------------------------------------------- constantes
 
-MAX_BODY_BYTES = 4096       # corps de requête borné
-MIN_DURATION_MIN = 15
-MAX_DURATION_MIN = 480
-DEFAULT_DURATION_MIN = 120
-MAX_FUTURE_DAYS = 90        # on peut planifier 3 mois à l'avance
-RATE_LIMIT_PER_HOUR = 10    # créations par adresse IP et par heure
-APPROX_STEP_DEG = 0.005     # ~500 m : arrondi en précision approchée
-DEFAULT_REMINDER_MIN = 30   # rappel agenda avant la session
-LIST_DEFAULT_LIMIT = 100
-LIST_MAX_LIMIT = 500
+MAX_BODY_BYTES = dvconfig.get_int("DV_SERVER_MAX_BODY_BYTES", 4096)
+MIN_DURATION_MIN = dvconfig.get_int("DV_SERVER_MIN_DURATION_MIN", 15)
+MAX_DURATION_MIN = dvconfig.get_int("DV_SERVER_MAX_DURATION_MIN", 480)
+DEFAULT_DURATION_MIN = dvconfig.get_int("DV_SERVER_DEFAULT_DURATION_MIN", 120)
+MAX_FUTURE_DAYS = dvconfig.get_int("DV_SERVER_MAX_FUTURE_DAYS", 90)
+RATE_LIMIT_PER_HOUR = dvconfig.get_int("DV_SERVER_RATE_LIMIT_PER_HOUR", 10)
+APPROX_STEP_DEG = float(CONF.get("DV_SERVER_APPROX_STEP_DEG", "0.005"))
+DEFAULT_REMINDER_MIN = dvconfig.get_int("DV_SERVER_DEFAULT_REMINDER_MIN", 30)
+LIST_DEFAULT_LIMIT = dvconfig.get_int("DV_SERVER_LIST_DEFAULT_LIMIT", 100)
+LIST_MAX_LIMIT = dvconfig.get_int("DV_SERVER_LIST_MAX_LIMIT", 500)
 
 WARNING = (
     "En publiant, votre pseudo et votre position deviennent publics : "
@@ -469,13 +473,12 @@ def ics_fold(line):
 
 
 def map_links(lat, lon):
+    lat_s, lon_s = "%.6f" % lat, "%.6f" % lon
     return {
-        "osm": ("https://www.openstreetmap.org/?mlat=%.6f&mlon=%.6f"
-                "#map=15/%.6f/%.6f" % (lat, lon, lat, lon)),
-        "google": "https://www.google.com/maps?q=%.6f,%.6f"
-                  % (lat, lon),
-        "waze": "https://waze.com/ul?ll=%.6f,%.6f&navigate=yes"
-                % (lat, lon),
+        "osm": dvconfig.fill("DV_OSM_LINK", lat=lat_s, lon=lon_s),
+        "google": dvconfig.fill("DV_GOOGLE_MAPS_LINK",
+                                lat=lat_s, lon=lon_s),
+        "waze": dvconfig.fill("DV_WAZE_LINK", lat=lat_s, lon=lon_s),
     }
 
 
@@ -619,7 +622,7 @@ def verify_captcha(token):
         {"secret": secret, "response": token}).encode()
     try:
         with urllib.request.urlopen(
-                "https://api.hcaptcha.com/siteverify",
+                CONF["DV_HCAPTCHA_VERIFY_URL"],
                 data=data, timeout=10) as response:
             return bool(json.load(response).get("success"))
     except Exception:
@@ -1839,10 +1842,12 @@ def render_invite(session):
     captcha = ""
     if sitekey:
         captcha = (
-            '<div class="h-captcha" data-sitekey="%s"></div>'
-            '<script src="https://js.hcaptcha.com/1/api.js" '
-            'async defer></script>' % html.escape(sitekey))
-    return """<!doctype html>
+            '<div class="h-captcha" data-sitekey="'
+            + html.escape(sitekey, quote=True) + '"></div>'
+            '<script src="' + html.escape(
+                CONF["DV_HCAPTCHA_SCRIPT_URL"], quote=True)
+            + '" async defer></script>')
+    return ("""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.ico">
@@ -1868,7 +1873,7 @@ de ce téléchargement, avec votre email. Votre email sert à
 cette invitation et au retour d'expérience après la session,
 puis il est supprimé par la purge (30 jours après la fin) :
 jamais de liste de diffusion. Détail :
-Traduire cette page : <a href="https://translate.google.com/translate?sl=fr&tl=en&u=">English</a> · <a href="https://www.deepl.com/translator">DeepL</a><br>
+Traduire cette page : <a href="__DV_TRANSLATE_EN_URL__">English</a> · <a href="__DV_DEEPL_URL__">DeepL</a><br>
 <a href="/confidentialite">confidentialité et droit à
 l'image</a>.</p>
 <p>%s</p>
@@ -1904,7 +1909,9 @@ document.getElementById('invite').addEventListener(
         format_time(session["starts_at"]),
         format_time(session["ends_at"]),
         html.escape(IMAGE_NOTICE),
-        captcha)
+        captcha)).replace(
+        '__DV_TRANSLATE_EN_URL__', CONF['DV_TRANSLATE_EN_URL']).replace(
+        '__DV_DEEPL_URL__', CONF['DV_DEEPL_URL'])
 
 
 def render_admin_login(message=""):
@@ -2343,8 +2350,7 @@ def render_page(sessions, contact_email=""):
     # sessions. L'URL du dépôt est surchargeable par
     # DRONEVIEWER_REPO_URL pour les déploiements tiers.
     repo_url = os.environ.get(
-        "DRONEVIEWER_REPO_URL",
-        "https://github.com/droneviewer/droneviewer")
+        "DRONEVIEWER_REPO_URL", CONF["DV_GITHUB_REPO_URL"])
     contact = ""
     if contact_email:
         contact = (' · Contact : <a href="mailto:%s">%s</a>'
@@ -2485,7 +2491,8 @@ application = Server(default_db_path())
 
 if __name__ == "__main__":
     from wsgiref.simple_server import make_server
-    port = int(os.environ.get("DRONEVIEWER_SERVER_PORT", "8899"))
-    print("droneviewer-server sur http://127.0.0.1:%d/ "
+    port = int(os.environ.get("DRONEVIEWER_SERVER_PORT",
+                              CONF.get("DV_SERVER_PORT", "8899")))
+    print("droneviewer-server sur le port %d "
           "(Ctrl-C pour arrêter)" % port)
     make_server("127.0.0.1", port, application).serve_forever()

@@ -12,7 +12,7 @@ secret. Config is 600 root, the URL is never logged, never shown in
 the admin, only its host and the relay state are.
 
 Publishing uses go2rtc's native publish API (POST /api/streams?
-src=dji&dst=rtmp://...), H.264 copy, no ffmpeg, no transcoding.
+src=dji, dst=<destination>), H.264 copy, no ffmpeg, no transcoding.
 This supervisor only decides when: destination configured AND a DJI
 producer is present AND internet is reachable. Local viewers and
 the SD recorder are never in this path; if the uplink dies, the
@@ -27,9 +27,13 @@ import subprocess
 import time
 import urllib.parse
 
-CONFIG = "/etc/droneviewer/relay.json"
-STATE = "/run/droneviewer/relay-state.json"
-GO2RTC = ("127.0.0.1", 1984)
+import dvconfig
+
+CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
+
+CONFIG = CONF["DV_RELAY_FILE"]
+STATE = CONF["DV_RUN_DIR"] + "/relay-state.json"
+GO2RTC = ("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984))
 
 
 def log(*a):

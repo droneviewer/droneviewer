@@ -27,12 +27,13 @@ set -eu
 # ---------------------------------------------------------------- variables
 DV_USER="${DV_USER:-droneviewer}"
 DV_TIMEZONE="${DV_TIMEZONE:-Europe/Paris}"
-DV_WIFI_IFACE="${DV_WIFI_IFACE:-wlan0}"
-DV_AP_SSID="${DV_AP_SSID:-droneviewer}"
-DV_AP_IP="${DV_AP_IP:-192.168.4.1}"
+# URL et parametres partages : fichier unique config/droneviewer.conf
+# (surchageable par variables d'environnement DV_* avant lancement).
+REPO_DIR_EARLY=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# shellcheck disable=SC1091
+. "$REPO_DIR_EARLY/config/droneviewer.conf"
 DV_AP_CHANNEL="${DV_AP_CHANNEL:-6}"
 DV_COUNTRY="${DV_COUNTRY:-FR}"
-DV_STREAM_NAME="${DV_STREAM_NAME:-dji}"
 DV_VIDEO_ENGINE="${DV_VIDEO_ENGINE:-go2rtc}"   # go2rtc uniquement ici
 DV_GO2RTC_VERSION="${DV_GO2RTC_VERSION:-1.11.0}"
 DV_GO2RTC_SHA256="${DV_GO2RTC_SHA256:-}"       # à épingler, recommandé
@@ -93,10 +94,14 @@ ln -sf "/usr/share/zoneinfo/$DV_TIMEZONE" /etc/localtime
 printf '%s\n' "$DV_TIMEZONE" > /etc/timezone
 
 # ------------------------------------------------------------- code applicatif
-for f in manager.py button.py admin.py portal.py recorder.py relay.py \
+for f in dvconfig.py manager.py button.py admin.py portal.py recorder.py relay.py \
          demo.py analytics.py dlna.py silence_aac.py updater.py video.sh; do
   install -m 0755 "$APP_FILES/$f" "/usr/local/lib/droneviewer/$f"
 done
+# Configuration unique de la version ; surcharges operateur possibles
+# dans /etc/droneviewer/droneviewer.conf, jamais ecrasees ici.
+install -m 0644 "$REPO_DIR/config/droneviewer.conf" \
+  /usr/local/lib/droneviewer/droneviewer.conf
 for f in index.html index-minimal.html style.css config.js; do
   install -m 0644 "$APP_FILES/portal/$f" "/usr/local/share/droneviewer/portal/$f"
 done
@@ -147,7 +152,8 @@ chown root /etc/droneviewer/known-networks.json
 chmod 0600 /etc/droneviewer/known-networks.json
 
 # --------------------------------------------------------------------- go2rtc
-GO2RTC_URL="https://github.com/AlexxIT/go2rtc/releases/download/v${DV_GO2RTC_VERSION}/go2rtc_linux_${DV_ARCH}"
+GO2RTC_URL=$(printf '%s' "$DV_GO2RTC_DOWNLOAD_URL" | sed \
+  -e "s|{version}|$DV_GO2RTC_VERSION|g" -e "s|{arch}|$DV_ARCH|g")
 TMP_BIN=$(mktemp)
 trap 'rm -f "$TMP_BIN"' EXIT INT TERM
 curl -fsSL "$GO2RTC_URL" -o "$TMP_BIN"
@@ -200,10 +206,10 @@ fi
 cat <<EOF
 
 Installation terminée.
-- Portail : http://$DV_AP_IP/ en mode point d'accès, ou l'adresse obtenue en mode client.
+- Portail : $DV_PORTAL_AP_URL en mode point d'accès, ou l'adresse obtenue en mode client.
 - Admin : /admin sur la même adresse. Définissez le mot de passe avec :
     sudo droneviewer-set-password
-- Flux entrant : rtmp://$DV_AP_IP:1935/$DV_STREAM_NAME
+- Flux entrant : $DV_RTMP_AP_URL
 - Journaux : journalctl -u droneviewer-net -u droneviewer-video -u droneviewer-portal
 
 Rappel : projet personnel, aucun support, aucune maintenance, aucune

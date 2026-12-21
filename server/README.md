@@ -40,16 +40,20 @@ Sur alwaysdata : créer un site de type Python WSGI pointant sur
 `server.py`, variable d'environnement `DRONEVIEWER_SERVER_DB`
 vers un chemin inscriptible hors du répertoire servi si possible.
 Aucune dépendance à installer, aucun démon permanent.
+Déployer avec `server.py` : `dvconfig.py` et le fichier unique
+`config/droneviewer.conf` du dépôt, copié à côté de `server.py`
+(toutes les URL et limites du serveur y vivent, aucune en dur).
 
 Variables d'environnement :
 
 - `DRONEVIEWER_SERVER_DB` : chemin du fichier SQLite
   (défaut : `sessions.sqlite3` à côté de `server.py`) ;
-- `DRONEVIEWER_SERVER_PORT` : port du lancement local (défaut 8899) ;
+- `DRONEVIEWER_SERVER_PORT` : port du lancement local
+  (défaut : `DV_SERVER_PORT` de `config/droneviewer.conf`) ;
 - `DRONEVIEWER_SERVER_URL` : URL publique de base pour les liens
   dans les `.ics` (sinon déduite de la requête) ;
 - `DRONEVIEWER_REPO_URL` : dépôt de code lié depuis la page
-  publique (défaut : github.com/droneviewer/droneviewer) ;
+  publique (défaut : `DV_GITHUB_REPO_URL` du fichier unique) ;
 - `DRONEVIEWER_ADMIN_TOKEN` : jeton d'accès à `/admin`
   (sans lui, `/admin` répond 503).
 

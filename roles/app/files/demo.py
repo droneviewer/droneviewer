@@ -15,9 +15,13 @@ import threading
 import time
 import urllib.request
 
-MEDIA = "/var/lib/droneviewer/media"
-CONFIG = "/etc/droneviewer/demo.json"
-STATE = "/run/droneviewer/demo-state.json"
+import dvconfig
+
+CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
+
+MEDIA = CONF["DV_MEDIA_DIR"]
+CONFIG = CONF["DV_ETC_DIR"] + "/demo.json"
+STATE = CONF["DV_RUN_DIR"] + "/demo-state.json"
 
 
 def log(*a):
@@ -159,7 +163,7 @@ def write_state(state, name):
 def real_producer_present():
     try:
         with urllib.request.urlopen(
-                "http://127.0.0.1:1984/api/streams", timeout=3) as r:
+                CONF["DV_GO2RTC_API_STREAMS_URL"], timeout=3) as r:
             d = json.load(r)
         prods = (d.get("dji") or {}).get("producers") or []
         return len(prods) > 1
@@ -182,7 +186,7 @@ def main():
     # Do not fight a real DJI stream already present.
     try:
         with urllib.request.urlopen(
-                "http://127.0.0.1:1984/api/streams", timeout=3) as r:
+                CONF["DV_GO2RTC_API_STREAMS_URL"], timeout=3) as r:
             d = json.load(r)
         if (d.get("dji") or {}).get("producers"):
             log("real stream present, demo not started")
@@ -203,7 +207,7 @@ def main():
                 os._exit(0)
     threading.Thread(target=watchdog, daemon=True).start()
 
-    sock = socket.create_connection(("127.0.0.1", 1984), timeout=5)
+    sock = socket.create_connection(("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984)), timeout=5)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     sock.sendall(b"POST /api/stream.flv?dst=dji HTTP/1.1\r\n"
                  b"Host: 127.0.0.1\r\nContent-Type: video/x-flv\r\n"

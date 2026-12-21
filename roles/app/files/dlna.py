@@ -29,7 +29,11 @@ import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape
 
-CONFIG = "/etc/droneviewer/dlna.json"
+import dvconfig
+
+CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
+
+CONFIG = CONF["DV_ETC_DIR"] + "/dlna.json"
 MEDIA_EXT = {".mp4", ".m4v", ".mov", ".mkv", ".avi", ".webm", ".mp3",
              ".m4a", ".aac", ".ogg", ".flac", ".jpg", ".jpeg", ".png"}
 SSDP_ADDR = "239.255.255.250"
@@ -37,7 +41,8 @@ SSDP_PORT = 1900
 
 cfg = {"friendly_name": "droneviewer",
        "media_dir": "/var/lib/droneviewer/media",
-       "port": 8200, "iface": "wlan0"}
+       "port": dvconfig.get_int("DV_DLNA_PORT", 8200),
+       "iface": CONF["DV_WIFI_IFACE"]}
 try:
     with open(CONFIG) as f:
         cfg.update(json.load(f))

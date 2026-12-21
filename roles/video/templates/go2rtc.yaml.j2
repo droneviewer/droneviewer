@@ -1,9 +1,11 @@
-api: {listen: ":1984"}
-rtsp: {listen: ":8554"}
+# Ports : config/droneviewer.conf (DV_GO2RTC_PORT, DV_RTSP_PORT,
+# DV_RTMP_PORT), rendus ici par Ansible.
+api: {listen: ":{{ droneviewer_go2rtc_port | default(1984) }}"}
+rtsp: {listen: ":{{ droneviewer_rtsp_port | default(8554) }}"}
 webrtc: {listen: ":8555"}
-rtmp: {listen: ":1935"}
+rtmp: {listen: ":{{ droneviewer_rtmp_port | default(1935) }}"}
 streams:
   {{ droneviewer_stream_name }}:
   {{ droneviewer_stream_name }}_relay:
-    - rtsp://127.0.0.1:8554/{{ droneviewer_stream_name }}
+    - rtsp://127.0.0.1:{{ droneviewer_rtsp_port | default(8554) }}/{{ droneviewer_stream_name }}
     - exec:python3 /usr/local/lib/droneviewer/silence_aac.py

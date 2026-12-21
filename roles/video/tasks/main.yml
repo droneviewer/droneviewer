@@ -4,7 +4,12 @@
     dv_arch: "{{ {'armv7l':'arm','aarch64':'arm64','x86_64':'amd64'}.get(ansible_facts.architecture, ansible_facts.architecture) }}"
 - name: go2rtc
   ansible.builtin.get_url:
-    url: "https://github.com/AlexxIT/go2rtc/releases/download/v{{ droneviewer_go2rtc_version }}/go2rtc_linux_{{ dv_arch }}"
+    # URL lue du fichier unique config/droneviewer.conf
+    url: >-
+      {{ lookup('file', playbook_dir + '/config/droneviewer.conf')
+      | regex_search('DV_GO2RTC_DOWNLOAD_URL="([^"]+)"', '\\1')
+      | first | replace('{version}', droneviewer_go2rtc_version)
+      | replace('{arch}', dv_arch) }}
     dest: /usr/local/bin/go2rtc
     mode: "0755"
     checksum: "{{ droneviewer_binary_checksums.get('go2rtc_' ~ dv_arch, omit) }}"

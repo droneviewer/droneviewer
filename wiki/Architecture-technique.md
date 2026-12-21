@@ -22,6 +22,17 @@ Bluetooth, antenne, stockage, thermique, LED et bouton : voir la
 de référence par rapport à d'autres classes de petites cartes Linux, et
 liste ce qui n'a pas été mis en œuvre faute de matériel embarqué.
 
+## Configuration unique
+
+Toutes les URL appelées ou affichées (admin, portail captif, page
+publique du serveur social, scripts, installation) et les paramètres
+partagés vivent dans `config/droneviewer.conf`, une clé par ligne
+commentée. Aucune URL en dur ailleurs dans le code, contrôle
+automatique dans `scripts/check.sh`, exceptions commentées dans
+`scripts/url-exceptions.txt`. Sur la carte, surcharges opérateur
+possibles dans `/etc/droneviewer/droneviewer.conf`, jamais écrasées
+par une mise à jour. Aucun secret dans ce fichier.
+
 ## Limites connues
 
 - Le prototype de référence est validé sur Banana Pi M2 Zero / Armbian.

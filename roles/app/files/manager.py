@@ -50,18 +50,21 @@ import sys
 import threading
 import time
 
-IFACE = "wlan0"
-AP_IFACE = "wlan0ap"  # virtual AP iface, created before hostapd
+import dvconfig
+
+CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
+IFACE = CONF["DV_WIFI_IFACE"]
+AP_IFACE = CONF["DV_AP_IFACE"]  # virtual AP iface, created before hostapd
 UPLINK = IFACE        # managed iface: box client and IG uplink
 # AP+STA order matters on brcmfmac (tested 2026-12-17): AP on the
 # virtual iface created first, STA on wlan0; the reverse kills
 # hostapd. This hostapd build also rejects ap_isolation.
-RUN = "/run/droneviewer"
+RUN = CONF["DV_RUN_DIR"]
 STATE = os.path.join(RUN, "state.json")
 URLS_ENV = os.path.join(RUN, "urls.env")  # source unique des URL
 TOGGLE = os.path.join(RUN, "toggle.json")
-CONFIG = "/etc/droneviewer/config.json"
-KNOWN = "/etc/droneviewer/known-networks.json"
+CONFIG = CONF["DV_ETC_DIR"] + "/config.json"
+KNOWN = CONF["DV_KNOWN_NETWORKS_FILE"]
 
 procs = {}          # name -> Popen
 mode = "transition"
@@ -79,7 +82,7 @@ ig_lost_since = None
 last_ig_scan = 0.0
 IG_SCAN_EVERY = 30      # s, off-channel scan while AP is up
 IG_LOST_AFTER = 30      # s hysteresis before uplink teardown
-IG_CHANNEL_FILE = "/var/lib/droneviewer/ig-channel.json"
+IG_CHANNEL_FILE = CONF["DV_DATA_DIR"] + "/ig-channel.json"
 
 
 def log(*a):
@@ -174,7 +177,7 @@ def write_state(extra=None):
     st = {"mode": mode, "since": int(mode_since), "iface": IFACE,
           "ip": ip, "fqdn": fqdn,
           "url": ("http://%s/" % fqdn) if fqdn else None,
-          "admin_url": ("http://%s:8080/" % fqdn) if fqdn else None,
+          "admin_url": ("http://%s:%s/" % (fqdn, CONF["DV_ADMIN_PORT"])) if fqdn else None,
           "ap_ssid": cfg()["ap_ssid"],
           "video_engine": cfg()["video_engine"],
           "stream_active": stream_active(), "ap_clients": ap_clients(),
@@ -200,7 +203,7 @@ def write_state(extra=None):
            "DV_FQDN": fqdn or "",
            "DV_URL": st["url"] or "http://%s/" % cfg()["ap_ip"],
            "DV_ADMIN_URL": st["admin_url"]
-           or "http://%s:8080/" % cfg()["ap_ip"]}
+           or "http://%s:%s/" % (cfg()["ap_ip"], CONF["DV_ADMIN_PORT"])}
     tmp = URLS_ENV + ".tmp"
     with open(tmp, "w") as f:
         for k in sorted(env):

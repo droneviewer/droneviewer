@@ -17,9 +17,13 @@ import shutil
 import subprocess
 import time
 
-MEDIA = "/var/lib/droneviewer/media"
-CONFIG = "/etc/droneviewer/recording.json"
-GO2RTC = ("127.0.0.1", 1984)
+import dvconfig
+
+CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
+
+MEDIA = CONF["DV_MEDIA_DIR"]
+CONFIG = CONF["DV_ETC_DIR"] + "/recording.json"
+GO2RTC = ("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984))
 RESERVE = 512 * 1024 * 1024  # system reserve, never touched
 
 

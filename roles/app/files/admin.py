@@ -21,22 +21,28 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-HASH_FILE = "/etc/droneviewer/admin.hash"
-KNOWN = "/etc/droneviewer/known-networks.json"
-CONFIG = "/etc/droneviewer/config.json"
-TOGGLE = "/run/droneviewer/toggle.json"
-ANALYTICS = "/var/lib/droneviewer/analytics.jsonl"
-DASHBOARD = "/usr/local/share/droneviewer/admin/analytics.html"
-MEDIA = "/var/lib/droneviewer/media"
-RECORDING = "/etc/droneviewer/recording.json"
-RELAY = "/etc/droneviewer/relay.json"
-VERSION_FILE = "/etc/droneviewer/version"
-UPDATE_CONFIG = "/etc/droneviewer/update.json"
-SOCIAL = "/etc/droneviewer/social.json"
-DEFAULT_SOCIAL_SERVER = "https://droneviewer.alwaysdata.net"
-WIKI_DIR = "/usr/local/share/droneviewer/wiki"
-UPDATE_STATE = "/run/droneviewer/update-state.json"
-UPDATER = "/usr/local/lib/droneviewer/updater.py"
+import dvconfig
+
+# URL et parametres partages : config/droneviewer.conf, lu par
+# dvconfig. Aucune URL en dur dans ce fichier.
+CONF = dvconfig.CONF
+
+HASH_FILE = CONF["DV_ADMIN_HASH_FILE"]
+KNOWN = CONF["DV_KNOWN_NETWORKS_FILE"]
+CONFIG = CONF["DV_ETC_DIR"] + "/config.json"
+TOGGLE = CONF["DV_RUN_DIR"] + "/toggle.json"
+ANALYTICS = CONF["DV_DATA_DIR"] + "/analytics.jsonl"
+DASHBOARD = CONF["DV_DASHBOARD_FILE"]
+MEDIA = CONF["DV_MEDIA_DIR"]
+RECORDING = CONF["DV_ETC_DIR"] + "/recording.json"
+RELAY = CONF["DV_RELAY_FILE"]
+VERSION_FILE = CONF["DV_VERSION_FILE"]
+UPDATE_CONFIG = CONF["DV_UPDATE_FILE"]
+SOCIAL = CONF["DV_SOCIAL_FILE"]
+DEFAULT_SOCIAL_SERVER = CONF["DV_SOCIAL_SERVER_DEFAULT"]
+WIKI_DIR = CONF["DV_WIKI_DIR"]
+UPDATE_STATE = CONF["DV_RUN_DIR"] + "/update-state.json"
+UPDATER = CONF["DV_LIB_DIR"] + "/updater.py"
 
 
 _internet_cache = {"ts": 0, "ok": False}
@@ -51,8 +57,9 @@ def internet_status():
     ok = False
     # Several probes: some mobile hotspots filter TCP/53 to public
     # resolvers while normal web traffic works fine.
-    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53),
-                       ("connectivitycheck.gstatic.com", 80)):
+    probes = [p.rsplit(":", 1) for p in
+              CONF["DV_INTERNET_PROBES"].split(",") if ":" in p]
+    for host, port in [(h, int(p)) for h, p in probes]:
         try:
             with socket.create_connection((host, port), timeout=2):
                 ok = True
@@ -69,18 +76,18 @@ _weather_cache = {"ts": 0, "temp": None}
 def weather_status():
     """Outside temperature from the board's public IP location
     (phone hotspot geolocation when IG is attached), via free
-    ip-api.com + Open-Meteo. None when offline. Cached 30 min."""
+    geolocation + meteo (URL dans droneviewer.conf). None when
+    offline. Cached 30 min."""
     now = time.time()
     if now - _weather_cache["ts"] < 1800:
         return _weather_cache["temp"]
     temp = None
     try:
         with urllib.request.urlopen(
-                "http://ip-api.com/json/?fields=lat,lon", timeout=4) as r:
+                CONF["DV_IP_LOCATION_URL"], timeout=4) as r:
             loc = json.load(r)
-        url = ("https://api.open-meteo.com/v1/forecast?latitude=%s"
-               "&longitude=%s&current=temperature_2m"
-               % (loc["lat"], loc["lon"]))
+        url = dvconfig.fill("DV_OPEN_METEO_TEMP_URL",
+                            lat=loc["lat"], lon=loc["lon"])
         with urllib.request.urlopen(url, timeout=4) as r:
             temp = json.load(r)["current"]["temperature_2m"]
     except Exception:
@@ -115,7 +122,7 @@ def now_playing():
            "relay_host": relay.get("host")}
     try:
         with urllib.request.urlopen(
-                "http://127.0.0.1:1984/api/streams", timeout=2) as r:
+                CONF["DV_GO2RTC_API_STREAMS_URL"], timeout=2) as r:
             streams = json.load(r)
     except Exception:
         streams = {}
@@ -269,7 +276,7 @@ def ip_location():
     geolocalisation qu'en contexte securise."""
     try:
         with urllib.request.urlopen(
-                "http://ip-api.com/json/?fields=lat,lon,city",
+                CONF["DV_IP_LOCATION_URL"],
                 timeout=4) as r:
             loc = json.load(r)
         return float(loc["lat"]), float(loc["lon"]), loc.get("city")
@@ -319,7 +326,7 @@ def _atom_items(url, limit=10):
 def _github_commits(limit=10):
     """Derniers commits du projet : flux Atom GitHub du depot
     configure comme source de mise a jour (defaut droneviewer)."""
-    repo = "droneviewer/droneviewer"
+    repo = CONF["DV_GITHUB_REPO"]
     try:
         with open(UPDATE_CONFIG) as fh:
             source = json.load(fh).get("source", "")
@@ -329,7 +336,7 @@ def _github_commits(limit=10):
     except Exception:
         pass
     return _atom_items(
-        "https://github.com/%s/commits/main.atom" % repo, limit)
+        dvconfig.fill("DV_GITHUB_COMMITS_ATOM", repo=repo), limit)
 
 
 def news_payload():
@@ -358,19 +365,13 @@ def meteo_payload(lat, lon):
         return cached["data"]
     out = {"lat": lat, "lon": lon, "weather": None, "kp": None}
     try:
-        url = ("https://api.open-meteo.com/v1/forecast?latitude=%s"
-               "&longitude=%s&current=temperature_2m,wind_speed_10m,"
-               "wind_gusts_10m,wind_direction_10m,precipitation,"
-               "weather_code&hourly=wind_speed_10m,wind_gusts_10m,"
-               "precipitation_probability,visibility"
-               "&forecast_hours=6&timezone=auto" % (lat, lon))
+        url = dvconfig.fill("DV_OPEN_METEO_URL", lat=lat, lon=lon)
         with urllib.request.urlopen(url, timeout=6) as r:
             out["weather"] = json.load(r)
     except Exception:
         pass
     try:
-        url = ("https://services.swpc.noaa.gov/products/"
-               "noaa-planetary-k-index.json")
+        url = CONF["DV_NOAA_KP_URL"]
         with urllib.request.urlopen(url, timeout=6) as r:
             rows = json.load(r)
         out["kp"] = [{"time": row["time_tag"], "kp": float(row["Kp"])}
@@ -481,8 +482,8 @@ def pending_commits(current):
     if repo and current and current != "inconnue" \
             and internet_status():
         try:
-            url = ("https://api.github.com/repos/%s/compare/v%s...main"
-                   % (repo, current.lstrip("v")))
+            url = dvconfig.fill("DV_GITHUB_COMPARE_API", repo=repo,
+                                version=current.lstrip("v"))
             req = urllib.request.Request(url, headers={
                 "User-Agent": "droneviewer-admin",
                 "Accept": "application/vnd.github+json"})
@@ -660,7 +661,7 @@ touch-action:none;cursor:grab;background:#1c2a38"></div>
 <button type="button" id="socialzoomout">－</button>
 <small>© contributeurs OpenStreetMap</small></div>
 <label><input type="checkbox" name="drone_spot" value="1">
-Contribuer à <a href="https://www.drone-spot.tech/" target="_blank"
+Contribuer à <a href="{drone_spot_url}" target="_blank"
 rel="noopener">drone-spot.tech</a> (ouvrir leur site sur la zone)</label><br>
 <p>En publiant, votre pseudo et votre position deviennent publics :
 des spectateurs pourront venir vous rejoindre pour assister au
@@ -684,7 +685,7 @@ Gateway en mode AP, box en mode client
 var map=document.getElementById("socialmap");if(!map)return;
 var latEl=document.getElementById("sociallat"),
 lonEl=document.getElementById("sociallon");
-var center={{lat:48.58,lon:2.25}},zoom=14,placed=false;
+var center={{lat:{map_lat},lon:{map_lon}}},zoom=14,placed=false;
 function project(lat,lon){{var s=256*Math.pow(2,zoom);
 var x=(lon+180)/360*s;
 var r=lat*Math.PI/180;
@@ -702,7 +703,7 @@ for(var tx=Math.floor((c.x-w/2)/256);tx<=Math.floor((c.x+w/2)/256);tx++)
 for(var ty=Math.floor((c.y-h/2)/256);ty<=Math.floor((c.y+h/2)/256);ty++){{
 var n=Math.pow(2,zoom),wx=((tx%n)+n)%n;
 if(ty<0||ty>=n)continue;
-html+='<img draggable="false" src="https://tile.openstreetmap.org/'
+html+='<img draggable="false" src="{osm_tile_base}'
 +zoom+"/"+wx+"/"+ty+'.png" style="position:absolute;left:'
 +(tx*256-(c.x-w/2))+'px;top:'+(ty*256-(c.y-h/2))
 +'px;width:256px;height:256px">';}}
@@ -843,8 +844,8 @@ avec des clients connectés ou un flux en cours.</p></details>
 <select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
 <option value="mediamtx"{sel_mediamtx}>MediaMTX (test comparatif)</option></select>
 <button title="Redémarre le serveur vidéo : à éviter pendant un flux, les spectateurs perdront l'image quelques secondes">Basculer (redémarre le serveur vidéo)</button></form>
-<p>Flux DJI Fly (RTMP personnalisé) : <code>rtmp://192.168.4.1:1935/dji</code>
-(en mode AP) ou <code>rtmp://droneviewer.local:1935/dji</code>.</p></details>
+<p>Flux DJI Fly (RTMP personnalisé) : <code>{rtmp_ap_url}</code>
+(en mode AP) ou <code>{rtmp_local_url}</code>.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD</summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
@@ -858,7 +859,7 @@ avec des clients connectés ou un flux en cours.</p></details>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
 <form method="post" action="/relay">
 <input name="url" type="password" size="52" autocomplete="off"
-placeholder="rtmp://a.rtmp.youtube.com/live2/CLE-DE-STREAM">
+placeholder="{relay_placeholder}">
 <br><label title="Ne sert que si une destination de relais est enregistrée ci-dessus"><input type="checkbox" name="silent_audio" value="1"{relay_silent_checked}>
 Piste audio silencieuse (YouTube)</label><br>
 <button>Enregistrer la destination</button>
@@ -1022,11 +1023,9 @@ for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){{
 var x=c[0]+dx,y=c[1]+dy,
 left=(dx+1)*33.34,top=(dy+1)*33.34;
 html+='<img alt="" style="left:'+left+'%;top:'+top+'%" src="'
-+'https://tile.openstreetmap.org/'+z+'/'+x+'/'+y+'.png">';
++'{osm_tile_base}'+z+'/'+x+'/'+y+'.png">';
 html+='<img alt="" style="left:'+left+'%;top:'+top+'%" src="'
-+'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile'
-+'&VERSION=1.0.0&LAYER=TRANSPORTS.DRONES.RESTRICTIONS&STYLE=normal'
-+'&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX='+z
++'{geopf_wmts_base}&TILEMATRIX='+z
 +'&TILEROW='+y+'&TILECOL='+x+'">';
 }}
 return html+'<div class="pin"></div></div>'
@@ -1034,7 +1033,7 @@ return html+'<div class="pin"></div></div>'
 +'votre position. Rouge : vol interdit ; couleurs : hauteur '
 +'maximale limitée. Aide à préparer le vol, ne remplace pas la '
 +'vérification officielle : '
-+'<a href="https://cartes.gouv.fr/catalogue/dataset/DGAC_RESTRICTIONS-UAS" '
++'<a href="{dgac_link}" '
 +'target="_blank" rel="noopener">cartes.gouv.fr</a>.</p>';
 }}
 function kpHtml(kp){{
@@ -1047,7 +1046,7 @@ return "<p><b>Indice K planétaire : "+last.kp.toFixed(1)
 +'<div class="kpbar"><div class="kpmark" style="left:'+pct+'%"></div></div>'
 +"<p>Activité géomagnétique (orage solaire) : à partir de 5, la "
 +"précision des récepteurs GPS du drone peut se dégrader. "
-+'Source : <a href="https://www.spaceweather.gov/products/planetary-k-index" '
++'Source : <a href="{spaceweather_link}" '
 +'target="_blank" rel="noopener">NOAA Space Weather</a>.</p>';
 }}
 function loadMeteo(){{
@@ -1518,8 +1517,8 @@ class Handler(BaseHTTPRequestHandler):
                       % (state["url"], state["url"],
                          state["admin_url"], state["admin_url"]))
             if state.get("url") else
-            "mode AP : <code>http://192.168.4.1/</code> · "
-            "<code>http://droneviewer.local/</code>",
+            "mode AP : <code>%s</code> · <code>%s</code>"
+            % (CONF["DV_PORTAL_AP_URL"], CONF["DV_PORTAL_LOCAL_URL"]),
             ip=html.escape(str(state.get("ip", "?"))),
             engine=html.escape(str(cfg.get("video_engine", "go2rtc"))),
             sel_go2rtc=(" selected" if cfg.get("video_engine", "go2rtc") != "mediamtx" else ""),
@@ -1554,6 +1553,17 @@ class Handler(BaseHTTPRequestHandler):
                 "ord_demo": 7, "ord_mode": 8,
                 "ord_systeme": 9, "cert_info": cert_info_html()}),
             social_state=html.escape(social_state_text()),
+            drone_spot_url=html.escape(CONF["DV_DRONE_SPOT_URL"], quote=True),
+            osm_tile_base=CONF["DV_OSM_TILE_BASE"],
+            geopf_wmts_base=CONF["DV_GEOPF_WMTS_BASE"],
+            dgac_link=html.escape(CONF["DV_DGAC_RESTRICTIONS_LINK"], quote=True),
+            spaceweather_link=html.escape(CONF["DV_SPACEWEATHER_LINK"], quote=True),
+            map_lat=CONF["DV_SOCIAL_MAP_DEFAULT_LAT"],
+            map_lon=CONF["DV_SOCIAL_MAP_DEFAULT_LON"],
+            rtmp_ap_url=html.escape(CONF["DV_RTMP_AP_URL"]),
+            rtmp_local_url=html.escape(CONF["DV_RTMP_LOCAL_URL"]),
+            relay_placeholder=html.escape(
+                CONF["DV_YOUTUBE_RTMP_PLACEHOLDER"], quote=True),
             social_server=html.escape(
                 load(SOCIAL, {}).get("server") or DEFAULT_SOCIAL_SERVER, quote=True)))
 
@@ -1776,4 +1786,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", dvconfig.get_int("DV_ADMIN_PORT", 8080)), Handler).serve_forever()

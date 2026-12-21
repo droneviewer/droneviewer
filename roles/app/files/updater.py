@@ -15,8 +15,8 @@ served by any HTTPS host -- the form used to test the update flow
 before the public repository exists. The target form is the GitHub
 repository.
 The repository is fixed by configuration, never by the web request.
-Only https://github.com / api.github.com / codeload.github.com are
-contacted. A release asset named droneviewer-<tag>.tar.gz with a
+Only the hosts listed in DV_GITHUB_ALLOWED_HOSTS
+(config/droneviewer.conf) are contacted. A release asset named droneviewer-<tag>.tar.gz with a
 matching .sha256 asset is preferred and checksum-verified; otherwise
 the GitHub source tarball is used and the absence of checksum is
 reported in the status.
@@ -46,6 +46,10 @@ import tempfile
 import time
 import urllib.request
 
+import dvconfig
+
+CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
+
 PREFIX = os.environ.get("DV_UPDATE_PREFIX", "")
 CONFIG = PREFIX + "/etc/droneviewer/update.json"
 VERSION_FILE = PREFIX + "/etc/droneviewer/version"
@@ -56,7 +60,7 @@ WIKI_DIR = PREFIX + "/usr/local/share/droneviewer/wiki"
 ADMIN_ASSETS = PREFIX + "/usr/local/share/droneviewer/admin"
 SBIN = PREFIX + "/usr/local/sbin"
 BACKUP_ROOT = PREFIX + "/var/lib/droneviewer"
-APP_FILES = ["manager.py", "button.py", "admin.py", "portal.py",
+APP_FILES = ["dvconfig.py", "manager.py", "button.py", "admin.py", "portal.py",
              "recorder.py", "relay.py", "demo.py", "analytics.py",
              "dlna.py", "silence_aac.py", "updater.py", "video.sh"]
 PORTAL_FILES = ["index.html", "index-minimal.html", "style.css",
@@ -119,7 +123,7 @@ def repo():
 
 def http_get(url, timeout=20):
     req = urllib.request.Request(
-        url, headers={"User-Agent": "droneviewer-updater",
+        url, headers={"User-Agent": CONF["DV_USER_AGENT"] + "-updater",
                       "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
@@ -138,7 +142,7 @@ def check():
     try:
         if r:
             rel = json.loads(http_get(
-                "https://api.github.com/repos/%s/releases/latest" % r))
+                dvconfig.fill("DV_GITHUB_RELEASE_API", repo=r)))
             tag = rel.get("tag_name") or ""
             latest = tag.lstrip("v")
             assets = {a.get("name"): a.get("browser_download_url")
@@ -215,6 +219,13 @@ def _install(src_files, version):
             if name.endswith(".md"):
                 shutil.copy2(os.path.join(wiki_src, name),
                              os.path.join(WIKI_DIR, name))
+    # Configuration unique de la version : installee a cote du code.
+    # Les surcharges operateur /etc/droneviewer/droneviewer.conf et
+    # les reglages enregistres (social.json...) ne sont pas touches.
+    conf_src = os.path.join(repo_root, "config", "droneviewer.conf")
+    if os.path.isfile(conf_src):
+        shutil.copy2(conf_src, os.path.join(APP_DIR, "droneviewer.conf"))
+        os.chmod(os.path.join(APP_DIR, "droneviewer.conf"), 0o644)
     src = os.path.join(src_files, "droneviewer-set-password")
     if os.path.isfile(src):
         shutil.copy2(src, os.path.join(SBIN, "droneviewer-set-password"))

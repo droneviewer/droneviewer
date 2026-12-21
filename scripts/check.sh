@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 echo "== Python =="
 python3 -W error::SyntaxWarning -m py_compile \
     roles/app/files/*.py tools/serve_docs.py \
-    server/server.py server/test_server.py
+    server/server.py server/dvconfig.py server/test_server.py
 
 echo "== JavaScript admin =="
 python3 scripts/check-js.py
@@ -39,4 +39,58 @@ if grep -rniE "BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[A-Za-z0-9]{20,}|github
     exit 1
 fi
 echo "Aucun secret évident."
+echo "== Configuration unique =="
+# Le lecteur dvconfig existe en deux copies (carte et serveur
+# social deploye seul) : elles doivent rester identiques.
+cmp roles/app/files/dvconfig.py server/dvconfig.py
+python3 - <<'PYEOF'
+import sys
+sys.path.insert(0, "roles/app/files")
+import dvconfig
+assert len(dvconfig.CONF) >= 50, dvconfig.CONF
+for key in ("DV_GITHUB_REPO_URL", "DV_SOCIAL_SERVER_DEFAULT",
+            "DV_OSM_TILE_BASE", "DV_ADMIN_PORT", "DV_RTMP_AP_URL"):
+    assert dvconfig.CONF.get(key), key
+print("droneviewer.conf :", len(dvconfig.CONF), "cles")
+PYEOF
+
+echo "== Aucune URL en dur hors config/droneviewer.conf =="
+# Perimetre : code executable. Documentation exclue (voir
+# scripts/url-exceptions.txt pour les exceptions assumees).
+hits=$(grep -rnE 'https?://|rtmps?://' \
+    roles/app/files roles/video server/server.py server/dvconfig.py \
+    scripts/install.sh scripts/make-release.sh \
+    --include='*.py' --include='*.js' --include='*.html' \
+    --include='*.sh' --include='*.yml' --include='*.j2' \
+    | grep -v __pycache__ || true)
+if [ -n "$hits" ]; then
+  while IFS= read -r line; do
+    skip=0
+    while IFS= read -r exc; do
+      case "$exc" in ''|'#'*) continue;; esac
+      pat=${exc%% #*}
+      case "$line" in *"$pat"*) skip=1;; esac
+    done < scripts/url-exceptions.txt
+    [ "$skip" = 1 ] || echo "URL en dur : $line"
+  done <<EOF
+$hits
+EOF
+fi
+# Echec si une ligne non exceptee subsiste.
+bad=$(printf '%s\n' "$hits" | while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  skip=0
+  while IFS= read -r exc; do
+    case "$exc" in ''|'#'*) continue;; esac
+    pat=${exc%% #*}
+    case "$line" in *"$pat"*) skip=1;; esac
+  done < scripts/url-exceptions.txt
+  [ "$skip" = 1 ] || echo "$line"
+done)
+if [ -n "$bad" ]; then
+  echo "URL en dur hors config/droneviewer.conf, controle refuse." >&2
+  exit 1
+fi
+echo "Aucune URL en dur hors du fichier unique."
+
 echo "Contrôles OK."
