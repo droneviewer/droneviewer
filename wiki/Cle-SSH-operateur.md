@@ -35,7 +35,13 @@ quitte jamais l'ordinateur de l'opérateur.
 5. Définir ensuite le mot de passe de secours, qui sert aussi
    d'accès à l'administration web :
    `sudo droneviewer-set-password`, ou le formulaire
-   « Mot de passe admin » de l'administration.
+   « Mot de passe admin » de l'administration. La commande
+   demande le mot de passe deux fois sans affichage,
+   8 caractères minimum, ne conserve que son hash, prend effet
+   aussitôt et invalide un temporaire de récupération actif.
+   C'est aussi la voie de réinitialisation si le mot de passe
+   admin est perdu et que le Bluetooth ne peut pas servir,
+   à condition que la clé SSH soit déjà installée.
 
 Plusieurs clés publiques peuvent coexister, une par ligne :
 celle de l'opérateur, et si souhaité celle d'un assistant de

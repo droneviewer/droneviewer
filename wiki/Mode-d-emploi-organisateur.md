@@ -100,6 +100,26 @@ Bluetooth : secours par SSH avec clé, ou téléphone Android à côté
 de la carte. Le changement volontaire de mot de passe reste
 indisponible en mode point d'accès.
 
+Réinitialisation par SSH, si votre clé est déjà installée sur la
+carte : connectez-vous par clé, `ssh droneviewer@192.168.4.1` en
+mode point d'accès, ou `ssh droneviewer@droneviewer.local` en mode
+client sur le réseau domestique, puis :
+
+```sh
+sudo droneviewer-set-password
+```
+
+La commande demande le nouveau mot de passe deux fois, sans
+affichage, 8 caractères minimum. Elle pose le même mot de passe
+pour l'admin web et le secours SSH, hash seul conservé, effet
+immédiat, aucun redémarrage, et invalide un temporaire de
+récupération encore actif. À utiliser quand le Bluetooth ne peut
+pas servir, téléphone iOS par exemple, ou au calme depuis un
+ordinateur. Limite : il faut la clé SSH déjà installée et sudo ;
+sans clé ni mot de passe, cette voie est fermée. Ne tapez jamais
+le mot de passe dans la commande elle-même, seulement à l'invite
+masquée.
+
 
 Réglages principaux : réseaux Wi-Fi connus et colonne Internet Gateway
 (radio exclusif, « Aucun » possible, hotspot téléphone en 2,4 GHz),

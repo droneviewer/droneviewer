@@ -44,6 +44,11 @@ apparente est assumée et nécessaire. Elle est bornée :
   courte fenêtre et la confirmation de l'appareil par le test
   reçu. iOS ne reçoit pas de fichier Bluetooth : secours SSH
   par clé ou téléphone Android.
+  Réinitialisation SSH par clé déjà installée :
+  `sudo droneviewer-set-password`, invite masquée deux fois,
+  8 caractères minimum, même mot de passe admin et secours SSH,
+  hash seul, effet immédiat, temporaire actif invalidé. Sans
+  clé ni mot de passe, cette voie est fermée.
 
 ## Risques connus et acceptés
 
