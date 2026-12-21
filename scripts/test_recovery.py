@@ -372,10 +372,13 @@ ok, message, winner = admin._push_with_pairing(
     messages.append)
 assert not ok and message == "Annulé. Rien activé.", message
 admin._recovery_cancel["test"].clear()
-# Association résiduelle : le téléphone a oublié la carte, la
-# carte le croit encore appairé, l'envoi est refusé. La carte
-# oublie l'ancien lien une fois, redemande l'association, puis
-# l'envoi passe, sans attendre dans le vide.
+# Association résiduelle, cas réel 2026-12-21 23 h 58 :
+# téléphone connu, déjà associé par le passé, désassocié côté
+# Android, encore appairé côté carte, connexion fichier
+# refusée avant transfert. La carte oublie l'ancien lien une
+# fois, redemande l'association, puis l'envoi passe dans le
+# même camembert, candidat verrouillé, aucun inconnu sollicité
+# même si la réévaluation en propose un.
 admin.dvconfig.get_int = lambda key, default=0: (
     5 if key == "DV_RECOVERY_RETRY_SEC" else
     1 if key == "DV_RECOVERY_RETRY_INTERVAL_SEC" else
@@ -389,20 +392,34 @@ def fake_forget(mac):
     paired["ok"] = False
     return True
 admin._bt_forget = fake_forget
-admin._bt_pair = fake_pair
+pair_calls = {"n": 0}
+def stale_pair(mac):
+    pair_calls["n"] += 1
+    assert mac == BT_MAC, mac
+    paired["ok"] = True
+    return True, False, "association reussie"
+admin._bt_pair = stale_pair
+admin._mac_history_load = lambda: {
+    BT_MAC: {"bt_pair_count": 3, "bt_name": "Pixel"}}
+pushed_macs = []
 def stale_push(mac, text, filename="x"):
     pushes["n"] += 1
+    pushed_macs.append(mac)
     if pushes["n"] == 1:
-        return False, ("Connexion Bluetooth impossible. "
-                       "Ouvrez l'écran Bluetooth du téléphone.")
+        return False, ("Connexion Bluetooth refusee avant "
+                       "transfert. [ConnectionRefusedError]")
     return True, ""
 admin._obex_push = stale_push
 messages.clear()
 ok, message, winner = admin._push_with_pairing(
-    BT_MAC, "test", "droneviewer-test.txt", "test",
-    messages.append)
+    [BT_MAC, STRANGER], "test", "droneviewer-test.txt",
+    "test", messages.append,
+    refresh_candidates=lambda: [STRANGER, BT_MAC])
 assert ok and winner == BT_MAC, (ok, message, winner)
 assert forgets["n"] == 1 and pushes["n"] == 2, (forgets, pushes)
+assert pair_calls["n"] == 1, pair_calls
+assert pushed_macs == [BT_MAC, BT_MAC], pushed_macs
+admin._mac_history_load = lambda: {}
 assert any("Association à refaire" in m for m in messages), messages
 assert not any("score" in m or ".." in m for m in messages), messages
 admin.dvconfig.get_int = orig_get_int

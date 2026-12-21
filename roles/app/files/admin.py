@@ -1308,7 +1308,17 @@ def _obex_push(mac, text, filename=TEST_FILE):
     # 45 s : le temps d'accepter le fichier sur le telephone.
     sock.settimeout(45)
     try:
-        sock.connect((mac, channel))
+        try:
+            sock.connect((mac, channel))
+        except ConnectionRefusedError:
+            # Refus avant tout transfert : signature du cas
+            # residuel du 2026-12-21 a 23 h 58, telephone
+            # desassocie cote Android mais encore appaire cote
+            # carte. A distinguer d'un refus OBEX apres
+            # connexion, qui ne doit pas faire oublier un
+            # telephone deja associe.
+            return False, ("Connexion Bluetooth refusee avant "
+                           "transfert. [ConnectionRefusedError]")
         sock.sendall(packet(
             0x80, bytes([0x10, 0]) + struct.pack(">H", 4096)))
         resp = read_packet(sock)
@@ -1545,11 +1555,13 @@ def _push_with_pairing(candidates, text, filename, kind,
     attempts = 0
     refusals = set()
     stale_reset = set()
+    stale_locked = ""
     last_detail = ""
     cycle = 0
     while time.time() < deadline and not cancel.is_set():
         cycle += 1
-        if cycle > 1 and refresh_candidates is not None:
+        if cycle > 1 and refresh_candidates is not None \
+                and not stale_locked:
             try:
                 refreshed = refresh_candidates() or []
             except Exception:
@@ -1565,9 +1577,11 @@ def _push_with_pairing(candidates, text, filename, kind,
                         % (kind, reordered[0][-5:]))
                     candidates = reordered
         active = [mac for mac in candidates
-                  if mac not in refusals]
+                  if mac not in refusals
+                  and (not stale_locked or mac == stale_locked)]
         if not active:
             break
+        skip_wait = False
         for mac in active:
             if cancel.is_set() or time.time() >= deadline:
                 break
@@ -1603,6 +1617,7 @@ def _push_with_pairing(candidates, text, filename, kind,
                 on_message("En attente de réponse sur votre "
                            "téléphone : acceptez le fichier…")
                 _bt_prepare(mac)
+                was_paired = _bt_is_paired(mac)
                 sent, detail = _obex_push(mac, text, filename)
                 _recovery_journal(
                     "%s envoi tentative %d, appareil ..%s : %s"
@@ -1611,24 +1626,31 @@ def _push_with_pairing(candidates, text, filename, kind,
                 if sent:
                     return True, "", mac
                 last_detail = detail
-                history_rec = _mac_history_load().get(mac) or {}
-                known_phone = bool(history_rec.get("bt_pair_count"))
-                if mac not in stale_reset and not known_phone \
+                if mac not in stale_reset and was_paired \
                         and detail.startswith(
-                            "Connexion Bluetooth impossible"):
-                    # Association résiduelle probable : le
-                    # téléphone a oublié la carte, la carte le
-                    # croit encore appairé et ne demande rien.
-                    # On oublie l'ancien lien côté carte, une
-                    # seule fois, et le tour suivant redemande
-                    # l'association au téléphone au lieu
-                    # d'attendre dans le vide. Historique passé
-                    # et nom connu conservés. Jamais pour un
-                    # téléphone déjà associé : cas réel du
-                    # 2026-12-21, l'oubli du Pixel après un refus
-                    # OBEX a cassé l'association et les réessais
-                    # sont partis vers des inconnus.
+                            "Connexion Bluetooth refusee avant "
+                            "transfert"):
+                    # Association residuelle : le telephone a
+                    # oublie la carte, la carte le croit encore
+                    # appaire, elle envoie sans rien demander et
+                    # la connexion fichier est refusee avant
+                    # tout transfert, cas reel du 2026-12-21 a
+                    # 23 h 58, candidat connu score 179, six
+                    # refus, aucune demande. On oublie l'ancien
+                    # lien cote carte, une seule fois, meme pour
+                    # un telephone deja associe par le passe :
+                    # c'est precisement son cas. Le tour suivant,
+                    # sans pause, redemande l'association puis
+                    # reessaie le fichier dans le meme camembert.
+                    # Candidat verrouille ensuite : les reessais
+                    # ne s'elargissent pas aux inconnus.
+                    # Historique passe et nom connu conserves.
+                    # Un refus OBEX apres connexion ne declenche
+                    # pas cet oubli : cas reel du 2026-12-21,
+                    # l'oubli apres un tel refus avait casse
+                    # l'association du Pixel.
                     stale_reset.add(mac)
+                    stale_locked = mac
                     _bt_forget(mac)
                     _recovery_journal(
                         "%s ancienne association oubliee, "
@@ -1637,6 +1659,10 @@ def _push_with_pairing(candidates, text, filename, kind,
                     on_message(
                         "Association à refaire : acceptez la "
                         "demande sur votre téléphone…")
+                    skip_wait = True
+                    break
+        if skip_wait:
+            continue
         # Pause bornée entre deux tours, réveil si annulation.
         wait_until = min(deadline, time.time() + interval)
         while time.time() < wait_until and not cancel.is_set():
