@@ -1451,30 +1451,23 @@ def _recovery_watcher():
 
 
 def cert_info_html():
-    """Residence et etat de synchro du certificat HTTPS."""
+    """Mention HTTPS simple, seulement si elle sert a l'operateur.
+
+    Le detail technique, residence, source et synchronisation,
+    reste dans le journal local et la documentation du projet.
+    Sans certificat, aucun geste operateur : rien a afficher.
+    """
     state = load("/run/droneviewer/cert-state.json", {})
-    if not state:
-        return ("<p>Certificat HTTPS : pas encore synchronise. "
-                "Residence prevue : /var/lib/droneviewer/cert.pem, "
-                "synchro quotidienne et au demarrage des qu'internet "
-                "est disponible, meme si le certificat local est "
-                "perime.</p>")
-    return ("<p>Certificat HTTPS : <b>%s</b><br>"
-            "Residence : %s<br>Source : %s<br>"
-            "Expire le : %s<br>Derniere verification : %s<br>"
-            "Domaine du projet : %s<br>"
-            "Hostname : %s · couvert par le certificat : %s</p>" % (
-                state.get("status", "inconnu"),
-                state.get("residence", "-"),
-                state.get("source") or "non configuree",
-                state.get("expires_at") or "-",
-                state.get("checked_at") or "-",
-                state.get("domain") or
-                os.environ.get("DRONEVIEWER_DOMAIN") or
-                "non defini (DRONEVIEWER_DOMAIN)",
-                state.get("hostname") or "-",
-                {True: "oui", False: "NON"}.get(
-                    state.get("hostname_coherent"), "inconnu")))
+    status = str(state.get("status") or "")
+    expires = str(state.get("expires_at") or "")[:10]
+    if status.startswith("perime"):
+        return "<p>HTTPS : certificat périmé.</p>"
+    if status.startswith(("valide", "a jour", "synchronise")):
+        if expires:
+            return "<p>HTTPS : actif jusqu'au %s.</p>" % html.escape(
+                expires)
+        return "<p>HTTPS : actif.</p>"
+    return ""
 
 
 def load(path, default):
