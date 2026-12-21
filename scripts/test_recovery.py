@@ -241,6 +241,8 @@ with tempfile.TemporaryDirectory() as tmp:
     admin._bt_visible_candidates = lambda scan=True: (
         {BT_MAC: {"bt_discovered"}}, {BT_MAC: "Pixel"}, {BT_MAC: -50})
     admin._bt_is_paired = lambda mac: True
+    admin._bt_prepare = lambda mac: None
+    admin.operator_share_signals = lambda: {}
     admin._obex_push = lambda mac, text, filename="x": (True, "")
     ok, _msg = admin.recovery_bt_test("")
     assert ok
@@ -290,6 +292,8 @@ admin.dvconfig.get_int = lambda key, default=0: (
     1 if key == "DV_RECOVERY_RETRY_INTERVAL_SEC" else
     orig_get_int(key, default))
 admin._bt_has_file_service = lambda mac: True
+admin._bt_prepare = lambda mac: None
+admin._mac_history_load = lambda: {}
 paired = {"ok": False}
 pushes = {"n": 0}
 messages = []
@@ -422,3 +426,61 @@ assert bt_agent.answer_for("Device ..:.. found") is None
 assert bt_agent.clean("paired AA:BB:CC:DD:EE:FF ok") \
     == "paired ..:EE:FF ok"
 print("Agent association Bluetooth OK.")
+
+# Partage Internet en mode AP : le téléphone qui partage sa
+# connexion passe loin devant. Nom du partage égal au nom
+# Bluetooth connu, passerelle voisine, ou partage actif et
+# téléphone déjà associé. Inconnu sans corrélation : rien.
+share = {"attached": True, "names": ["Pixel de test"],
+         "gateway_mac": ""}
+best, scored, tie = admin.select_bt_test_candidate(
+    {PHONE: {"bt_discovered"}, STRANGER: {"bt_discovered"}},
+    name_history, "", {}, NOW,
+    names={PHONE: "Pixel de test", STRANGER: "PC voisin"},
+    share=share)
+assert best and best[1] == PHONE, (best, scored)
+assert "ig-partage-nom" in best[2], best
+assert best[0] >= scored[1][0] + 80, scored
+share = {"attached": True, "names": ["Autre partage"],
+         "gateway_mac": "44:55:66:77:88:9A"}
+best, scored, tie = admin.select_bt_test_candidate(
+    {PHONE: {"bt_discovered"}, STRANGER: {"bt_discovered"}},
+    name_history, "", {}, NOW,
+    names={PHONE: "Pixel de test", STRANGER: "PC voisin"},
+    share=share)
+assert "ig-partage-mac" in best[2], best
+share = {"attached": True, "names": ["Autre partage"],
+         "gateway_mac": ""}
+best, scored, tie = admin.select_bt_test_candidate(
+    {PHONE: {"bt_discovered"}, STRANGER: {"bt_discovered"}},
+    name_history, "", {}, NOW,
+    names={PHONE: "Pixel de test", STRANGER: "PC voisin"},
+    share=share)
+assert "ig-partage-connu" in best[2], best
+stranger_score = [s for s, m, _r in scored if m == STRANGER][0]
+best2, scored2, _t = admin.select_bt_test_candidate(
+    {STRANGER: {"bt_discovered"}}, name_history, "", {}, NOW,
+    names={STRANGER: "PC voisin"}, share=share)
+assert scored2[0][0] == stranger_score, (scored, scored2)
+# Course : meilleur clair seul, groupe à égalité sinon, la
+# réévaluation n'élargit pas aux inconnus.
+assert admin.race_candidates(
+    [(142, PHONE, []), (76, STRANGER, [])], False) == [PHONE]
+assert admin.race_candidates(
+    [(8, PHONE, []), (8, STRANGER, []), (3, BT_MAC, [])],
+    True) == [PHONE, STRANGER]
+print("Recuperation partage Internet AP OK.")
+
+# Partage Bluetooth actif : le téléphone passerelle passe loin
+# devant, NAP annoncé aussi.
+share = {"attached": True, "names": [], "gateway_mac": "",
+         "bt_mac": PHONE}
+best, scored, tie = admin.select_bt_test_candidate(
+    {PHONE: {"bt_connected", "bt_nap"},
+     STRANGER: {"bt_discovered"}},
+    name_history, "", {}, NOW,
+    names={PHONE: "Pixel de test", STRANGER: "PC voisin"},
+    share=share)
+assert best and best[1] == PHONE, (best, scored)
+assert "bt-partage" in best[2] and "bt_nap" in best[2], best
+print("Recuperation partage Bluetooth OK.")

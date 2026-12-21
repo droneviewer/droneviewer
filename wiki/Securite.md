@@ -43,7 +43,13 @@ apparente est assumée et nécessaire. Elle est bornée :
   signal parmi d'autres. Pendant les réessais, la sélection
   est réévaluée à chaque tour, un appareil qui vient de
   s'associer prend la main, et un candidat sans service
-  fichier est écarté. L'historique d'association et les noms
+  fichier est écarté. En mode point d'accès, le partage de
+  connexion Internet de l'opérateur est exploité comme signal
+  fort : nom du partage ou de la station égal au nom Bluetooth
+  connu, passerelle voisine, ou partage actif et téléphone déjà
+  associé. Si le partage vient d'un autre appareil, ce signal
+  peut désigner ce dernier ; le test reçu et l'acceptation du
+  fichier restent la confirmation. L'historique d'association et les noms
   restent locaux à la carte. L'opérateur, à l'initiative, est très probablement
   ce premier ; sinon il recommence, nouveau temporaire, ancien
   invalidé. 3 tests au plus par fenêtre.

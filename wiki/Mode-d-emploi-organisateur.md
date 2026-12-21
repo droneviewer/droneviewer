@@ -93,7 +93,10 @@ Bluetooth connu, passe loin devant les inconnus, même
 désassocié et invisible au balayage : la carte le sollicite
 directement à son adresse connue. Pendant les réessais, le
 choix est réévalué : un téléphone qui vient de s'associer
-prend la main aussitôt. Si plusieurs téléphones restent possibles, le premier qui
+prend la main aussitôt. En mode point d'accès, si vous partagez
+votre connexion Internet avec la carte, ou si votre téléphone est
+connecté à son point d'accès, ce téléphone passe encore plus
+nettement devant les inconnus. Si plusieurs téléphones restent possibles, le premier qui
 répond et accepte obtient le fichier : l'opérateur, à
 l'initiative, est très probablement ce premier. Si ce n'était
 pas votre téléphone, recommencez.
@@ -155,3 +158,16 @@ En mode point d'accès, la carte peut en plus s'attacher au partage de
 connexion du téléphone pour avoir Internet (météo, relais YouTube) sans le
 redistribuer aux spectateurs. AP et client partagent un seul canal radio :
 l'attachement peut provoquer une micro-coupure chez les spectateurs.
+
+Partage Bluetooth : en mode point d'accès, le partage de connexion
+Bluetooth du téléphone de l'opérateur est une autre voie Internet
+pour la carte seule, sans occuper le Wi-Fi des spectateurs.
+Associez le téléphone et activez son partage Bluetooth : si la
+carte reçoit Internet par cette voie, l'admin l'indique simplement
+« Internet par Bluetooth ». Débit faible et latence plus élevée
+qu'en Wi-Fi : adapté aux services de la carte (météo, social,
+mise à jour), pas au relais vidéo, jamais redistribué aux
+spectateurs, le flux local n'est pas touché. Ce téléphone qui
+partage passe aussi loin devant dans le choix de la récupération
+par Bluetooth. Connexion automatique au partage Bluetooth non
+validée à ce jour : association et activation restent manuelles.

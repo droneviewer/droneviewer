@@ -134,6 +134,7 @@ def now_playing():
            "ig_state": (state.get("ig") or {}).get("state"),
            "ig_ip": (state.get("ig") or {}).get("ip"),
            "ap_channel": state.get("ap_channel"),
+           "bt_share": bt_share_active()[0],
            "recorder": _svc_active("droneviewer-recorder.service"),
            "relay": relay.get("state") or "désactivé",
            "relay_host": relay.get("host")}
@@ -665,7 +666,7 @@ def score_mac_candidate(candidate, history, present_sources,
         reasons.append("vue-ce-mois")
     present_points = {"bt_connected": 20, "wifi_station": 10,
                       "bt_discovered": 8, "neighbor": 5,
-                      "bt_paired": 4, "bt_known": 2}
+                      "bt_paired": 4, "bt_known": 2, "bt_nap": 25}
     for source in present_sources:
         if source in present_points:
             score += present_points[source]
@@ -700,6 +701,12 @@ REASON_LABELS = {
     "nom-deja-associe": "nom d'un appareil déjà associé",
     "nom-annonce": "nom Bluetooth annoncé",
     "nom-mac": "nom réduit à une adresse",
+    "ig-partage-nom": "partage Internet au nom du téléphone",
+    "ig-partage-mac": "passerelle Internet proche du téléphone",
+    "ig-partage-connu": "partage Internet actif, téléphone déjà associé",
+    "ap-station-nom": "connecté au point d’accès au nom du téléphone",
+    "bt-partage": "partage Internet Bluetooth actif",
+    "bt_nap": "partage de connexion Bluetooth annoncé",
 }
 
 
@@ -745,8 +752,108 @@ def _bt_name_points(mac, name, history):
     return 0, ""
 
 
+def _share_name_norm(name):
+    return re.sub(r"[^a-z0-9]+", "", _bt_name_norm(name))
+
+
+def _share_points(mac, name, history, share):
+    """Opportunité mode AP : l'opérateur partage souvent sa
+    connexion (Internet Gateway attachée au hotspot de son
+    téléphone) ou est connecté au point d'accès de la carte.
+    Nom du partage ou de la station égal au nom Bluetooth connu,
+    ou MAC de passerelle voisine de la MAC Bluetooth : signal
+    fort, loin devant les inconnus. Partage actif sans
+    corrélation de nom : bonus aux seuls téléphones déjà
+    associés, le partage vient très probablement de l'opérateur,
+    mais peut venir d'un autre appareil, d'où pas de bonus aux
+    inconnus. Journal seulement, rien à l'écran."""
+    if not share:
+        return 0, ""
+    rec = history.get(mac) or {}
+    known = _share_name_norm(rec.get("bt_name") or name)
+    share_names = {_share_name_norm(n) for n in
+                   (share.get("names") or []) if n}
+    if known and known in share_names:
+        return 80, ("ig-partage-nom" if share.get("attached")
+                    else "ap-station-nom")
+    if _mac_norm(share.get("bt_mac") or "") == mac:
+        return 90, "bt-partage"
+    gateway = _mac_norm(share.get("gateway_mac") or "")
+    if gateway and (gateway == mac or _mac_close(gateway, mac)):
+        return 80, "ig-partage-mac"
+    if share.get("attached") and rec.get("bt_pair_count"):
+        return 35, "ig-partage-connu"
+    return 0, ""
+
+
+def bt_share_active():
+    """Partage de connexion Bluetooth actif : route par défaut
+    via une interface PAN (bnep*). Voie réseau en mode point
+    d'accès quand le Wi-Fi est occupé par les spectateurs :
+    Internet pour la carte seule, débit faible, jamais pour le
+    flux spectateurs qui reste local. Retourne (actif, MAC de
+    passerelle ou ""). Détection seulement : l'association et
+    l'activation du partage restent le geste de l'opérateur sur
+    son téléphone, connexion PAN automatique non validée."""
+    try:
+        out = subprocess.run(["ip", "route", "show", "default"],
+                             capture_output=True, text=True,
+                             timeout=5).stdout
+    except Exception:
+        return False, ""
+    for line in out.splitlines():
+        m = re.search(r"default via ([0-9.]+) dev (bnep\d+)", line)
+        if m:
+            return True, _neighbor_macs().get(m.group(1), "")
+    return False, ""
+
+
+def operator_share_signals():
+    """Signaux partage Internet / point d'accès, lus localement :
+    état du manager (mode, Internet Gateway attachée, SSID du
+    partage), baux DHCP du point d'accès (nom des stations),
+    passerelle par défaut et sa MAC de voisinage. Aucun secret :
+    ni mot de passe Wi-Fi, ni contenu. {} si rien d'exploitable."""
+    state = load(CONF["DV_RUN_DIR"] + "/state.json", {})
+    ig = state.get("ig") or {}
+    attached = bool(ig.get("attached"))
+    names = []
+    if attached and ig.get("ssid"):
+        names.append(ig["ssid"])
+    if state.get("mode") == "ap":
+        try:
+            lines = open("/var/lib/misc/dnsmasq.leases").read()                 .splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            parts = line.split()
+            if len(parts) >= 4 and parts[3] != "*":
+                names.append(parts[3])
+    gateway_mac = ""
+    if attached:
+        try:
+            out = subprocess.run(["ip", "route", "show", "default"],
+                                 capture_output=True, text=True,
+                                 timeout=5).stdout
+        except Exception:
+            out = ""
+        m = re.search(r"default via ([0-9.]+)", out)
+        if m:
+            gateway_mac = _neighbor_macs().get(m.group(1), "")
+    bt_active, bt_gateway = bt_share_active()
+    if bt_active:
+        attached = True
+        gateway_mac = gateway_mac or bt_gateway
+    if not attached and not names:
+        return {}
+    return {"attached": attached, "names": names,
+            "gateway_mac": gateway_mac,
+            "bt_mac": bt_gateway if bt_active else ""}
+
+
 def select_bt_test_candidate(candidates, history, requester_mac="",
-                             rssi=None, now=None, names=None):
+                             rssi=None, now=None, names=None,
+                             share=None):
     """Choisit l'appareil Bluetooth candidat du test, fonction
     pure testée sur données simulées. candidates : MAC -> sources
     Bluetooth (bt_connected, bt_paired, bt_discovered, bt_known).
@@ -768,6 +875,11 @@ def select_bt_test_candidate(candidates, history, requester_mac="",
         if points:
             score += points
             reasons = reasons + [reason]
+        points, reason = _share_points(mac, names.get(mac),
+                                       history, share)
+        if points:
+            score += points
+            reasons = reasons + [reason]
         level = rssi.get(mac)
         if level is not None and level >= -60:
             score += 6
@@ -780,6 +892,20 @@ def select_bt_test_candidate(candidates, history, requester_mac="",
     tie = len(scored) > 1 and scored[0][0] == scored[1][0]
     best = scored[0] if scored and not tie else None
     return best, scored, tie
+
+
+def race_candidates(scored, tie):
+    """Candidats à solliciter : le meilleur seul s'il est clair,
+    le groupe à égalité en tête sinon. Réévaluer ne doit pas
+    élargir la course à tous les appareils vus : cas réel du
+    2026-12-21, le Pixel classé loin devant, puis les réessais
+    partaient vers des inconnus après réévaluation."""
+    if not scored:
+        return []
+    top = scored[0][0]
+    if tie:
+        return [mac for score, mac, _r in scored if score == top]
+    return [scored[0][1]]
 
 
 def merge_bt_known_candidates(candidates, names, history):
@@ -840,16 +966,44 @@ def _bt_visible_candidates(scan=True):
                         names[mac] = parts[2][:40]
     rssi = {}
     for mac in list(candidates)[:16]:
-        m = re.search(r"RSSI:.*?\((-?\d+)\)",
-                      run(["bluetoothctl", "info", mac], 5))
+        info = run(["bluetoothctl", "info", mac], 5)
+        m = re.search(r"RSSI:.*?\((-?\d+)\)", info)
         if m:
             rssi[mac] = int(m.group(1))
+        if "00001116" in info:
+            # NAP annoncé : ce téléphone sait partager sa
+            # connexion en Bluetooth, signal opérateur fort.
+            candidates[mac].add("bt_nap")
     # Amorcer ou mettre à jour l'historique d'association avec
     # l'état constaté, avant le classement des candidats, et
     # noter le nom associé à chaque MAC pour le scoring.
     sync_bt_pairing_history()
     record_bt_names(names)
     return candidates, names, rssi
+
+
+def _bt_prepare(mac):
+    """Avant l'envoi : confiance et connexion explicites. Une
+    association faite depuis le téléphone laisse l'appareil non
+    fiable et non connecté côté carte ; Android refuse alors
+    l'Object Push sans demande visible. Cas réel 2026-12-21 :
+    Pixel appairé depuis le téléphone, aucun fichier reçu."""
+    for cmd in (["bluetoothctl", "trust", mac],
+                ["bluetoothctl", "--timeout", "15", "connect", mac]):
+        try:
+            subprocess.run(cmd, capture_output=True, text=True,
+                           timeout=20)
+        except Exception:
+            pass
+
+
+def _obex_detail(result):
+    """Détail journal d'un échec OBEX, sans MAC complète."""
+    clean = re.sub(r"\x1b\[[0-9;]*m", "",
+                   (result.stderr or "") + (result.stdout or ""))
+    clean = re.sub(r"\b(?:[0-9A-Fa-f]{2}:){4}([0-9A-Fa-f]{2}:"
+                   r"[0-9A-Fa-f]{2})\b", r"..:\1", clean)
+    return " ".join(clean.split())[-160:]
 
 
 def _obex_push(mac, text, filename="droneviewer-test.txt"):
@@ -900,7 +1054,7 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
                            "Ouvrez l'écran Bluetooth du téléphone, "
                            "associez la carte si proposé, puis "
                            "réessayez. Un iPhone ne reçoit pas ce "
-                           "fichier.")
+                           "fichier. [%s]" % _obex_detail(r))
         session = m.group(0)
         try:
             r = busctl(session, "org.bluez.obex.ObjectPush1",
@@ -910,7 +1064,8 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
             if not m:
                 return False, ("Envoi refusé par le téléphone. "
                                "Acceptez le fichier sur le "
-                               "téléphone, puis réessayez.")
+                               "téléphone, puis réessayez. [%s]"
+                               % _obex_detail(r))
             transfer = m.group(0)
             deadline = time.time() + 45
             while time.time() < deadline:
@@ -1156,6 +1311,7 @@ def _push_with_pairing(candidates, text, filename, kind,
                     continue
                 on_message("En attente de réponse sur votre "
                            "téléphone : acceptez le fichier…")
+                _bt_prepare(mac)
                 sent, detail = _obex_push(mac, text, filename)
                 _recovery_journal(
                     "%s envoi tentative %d, appareil ..%s : %s"
@@ -1164,8 +1320,11 @@ def _push_with_pairing(candidates, text, filename, kind,
                 if sent:
                     return True, "", mac
                 last_detail = detail
-                if mac not in stale_reset and detail.startswith(
-                        "Connexion Bluetooth impossible"):
+                history_rec = _mac_history_load().get(mac) or {}
+                known_phone = bool(history_rec.get("bt_pair_count"))
+                if mac not in stale_reset and not known_phone \
+                        and detail.startswith(
+                            "Connexion Bluetooth impossible"):
                     # Association résiduelle probable : le
                     # téléphone a oublié la carte, la carte le
                     # croit encore appairé et ne demande rien.
@@ -1173,7 +1332,11 @@ def _push_with_pairing(candidates, text, filename, kind,
                     # seule fois, et le tour suivant redemande
                     # l'association au téléphone au lieu
                     # d'attendre dans le vide. Historique passé
-                    # et nom connu conservés.
+                    # et nom connu conservés. Jamais pour un
+                    # téléphone déjà associé : cas réel du
+                    # 2026-12-21, l'oubli du Pixel après un refus
+                    # OBEX a cassé l'association et les réessais
+                    # sont partis vers des inconnus.
                     stale_reset.add(mac)
                     _bt_forget(mac)
                     _recovery_journal(
@@ -1275,9 +1438,16 @@ def recovery_bt_test(requester_mac=""):
             # à leur adresse connue, nom connu à l'appui.
             candidates, names = merge_bt_known_candidates(
                 candidates, names, history)
+            share = operator_share_signals()
+            if share:
+                _recovery_journal(
+                    "test BT MAC : partage Internet %s, %d nom(s)"
+                    % ("attache" if share.get("attached")
+                       else "point d'acces",
+                       len(share.get("names") or [])))
             best, scored, tie = select_bt_test_candidate(
                 candidates, history, requester_mac, rssi,
-                names=names)
+                names=names, share=share)
             if not scored:
                 ok, message = False, (
                     "Aucun téléphone visible en Bluetooth. "
@@ -1292,8 +1462,7 @@ def recovery_bt_test(requester_mac=""):
                 # à l'initiative, est très probablement ce
                 # premier ; sinon il recommence.
                 top = scored[0][0]
-                race = [mac for score, mac, _r in scored
-                        if tie and score == top] or [best[1]]
+                race = race_candidates(scored, tie)
                 by_mac = {mac: (score, reasons)
                           for score, mac, reasons in scored}
                 _recovery_journal(
@@ -1322,15 +1491,15 @@ def recovery_bt_test(requester_mac=""):
                     hist = _mac_history_load()
                     cands, nms = merge_bt_known_candidates(
                         cands, nms, hist)
-                    _best, scored_now, _tie = \
+                    _best, scored_now, tie_now = \
                         select_bt_test_candidate(
                             cands, hist, requester_mac, {},
-                            names=nms)
+                            names=nms,
+                            share=operator_share_signals())
                     for score_now, mac_now, reasons_now \
                             in scored_now:
                         by_mac[mac_now] = (score_now, reasons_now)
-                    return [mac_now for _s, mac_now, _r
-                            in scored_now]
+                    return race_candidates(scored_now, tie_now)
 
                 sent, detail, mac = _push_with_pairing(
                     race, text, "droneviewer-test.txt", "test",
@@ -2539,7 +2708,7 @@ else if(a&&a.deadline){{dvDeadline=a.deadline;
 dvDuration=a.duration||300;}}
 dvServerNow=d.now||Math.floor(Date.now()/1000);
 dvClientNow=Date.now();dvTick();}}
-function pollBt(){{fetch(location.pathname.replace(/\/$/,"")
+function pollBt(){{fetch(location.pathname.replace(/\\/$/,"")
 +"/recovery/status.json").then(function(r){{return r.json();}})
 .then(function(d){{if(d.bt_test&&d.bt_test.message)
 document.getElementById("bttest").textContent=d.bt_test.message;
