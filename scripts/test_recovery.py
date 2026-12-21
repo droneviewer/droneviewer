@@ -212,9 +212,11 @@ assert "Adresse IP de la carte" in text and "192.168.4.1" in text
 assert "IP du téléphone, partage" in text
 assert "192.168.44.1" in text and "192.168.44.10" in text
 assert '<a href="http://192.168.44.10/admin">' in text
-assert "rtmp://192.168.4.1:1935/DrVr" in text
-assert "Copier le mot de passe" in text
-assert "navigator.clipboard" in text and "copie();" in text
+assert '<p class="selectable">rtmp://192.168.4.1:1935/DrVr</p>' in text
+assert '<a href="http://192.168.4.1:8080/">' in text
+assert '<a href="http://192.168.44.10:8080/">' in text
+assert "Copier le mot de passe" not in text
+assert "navigator.clipboard" not in text and "<script" not in text
 # HTML unique all in one : aucune ressource externe a charger.
 assert "<link" not in text and "src=" not in text
 assert "@import" not in text and "url(" not in text
@@ -224,8 +226,15 @@ assert "Client" in text
 assert '<a href="http://droneviewer.local/admin">' in text
 assert "Adresse IP de la carte" in text and "192.168.1.50" in text
 assert '<a href="http://192.168.1.50/admin">' in text
-assert "rtmp://droneviewer.local:1935/DrVr" in text
+assert '<a href="http://droneviewer.local:8080/">' in text
+assert '<a href="http://192.168.1.50:8080/">' in text
+assert '<p class="selectable">rtmp://droneviewer.local:1935/DrVr</p>' in text
 assert "partage" not in text.split("Adresses")[1].split("Flux")[0]
+
+text = admin.recovery_temp_file_html(
+    temp, 10, mode="client", ip="192.168.1.50", bt_share={},
+    expose_port=False)
+assert ":8080" not in text
 
 # Expiration et essais : fonction pure.
 assert admin.temp_attempt_allowed(

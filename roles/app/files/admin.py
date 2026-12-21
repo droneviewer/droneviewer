@@ -1753,27 +1753,35 @@ def _local_ipv4():
 
 
 def recovery_temp_file_html(temp, minutes, mode=None, ip=None,
-                            bt_share=None):
+                            bt_share=None, expose_port=None):
     """Fichier HTML poussé par la carte vers le téléphone
     confirmé. Choix d'Iztoo après test réel du 2026-12-21 :
     HTML plus pratique que texte et vCard sur Android, style
     et couleurs des autres pages, liens cliquables, mot de
-    passe seul en gros bloc. Copie presse-papiers tentée à
-    l'ouverture, bouton toujours présent : un navigateur peut
-    refuser la copie automatique depuis un fichier local sans
-    geste, le bouton et la sélection manuelle restent le
-    secours, rien n'est promis. Robustesse par génération de
+    passe seul en gros bloc sélectionnable, flux DrVr seul
+    sur sa ligne dans le même style. Bouton copier retiré :
+    testé non fonctionnel sous Chrome Android le 2026-12-21,
+    sélection manuelle simple et fiable. Robustesse par génération de
     la carte, aucun secret supplémentaire."""
     mode = current_mode() if mode is None else mode
     bt_share = bt_share_addresses() if bt_share is None else bt_share
+    if expose_port is None:
+        expose_port = admin_expose_port()
+    admin_port = dvconfig.get_int("DV_ADMIN_PORT", 8080)
     esc = html.escape
     links = []
+
+    def add_admin_links(host):
+        links.append(("Admin", "http://%s/admin" % host))
+        if expose_port:
+            links.append(("Admin direct (port %d)" % admin_port,
+                          "http://%s:%d/" % (host, admin_port)))
+
     if mode == "ap":
         mode_label = "AP (point d'accès)"
         host = CONF["DV_AP_IP"]
         links.append(("Portail", CONF["DV_PORTAL_AP_URL"]))
-        links.append(("Admin", "http://%s/admin" % host))
-        links.append(("Admin par IP", "http://%s/admin" % host))
+        add_admin_links(host)
         card_ip = host
         flux = CONF["DV_RTMP_AP_URL"]
     else:
@@ -1781,15 +1789,24 @@ def recovery_temp_file_html(temp, minutes, mode=None, ip=None,
         ip = _local_ipv4() if ip is None else ip
         host = CONF["DV_LOCAL_HOSTNAME"]
         links.append(("Portail", CONF["DV_PORTAL_LOCAL_URL"]))
-        links.append(("Admin", "http://%s/admin" % host))
+        add_admin_links(host)
         card_ip = ip
         if ip:
             links.append(("Admin par IP",
                           "http://%s/admin" % ip))
+            if expose_port:
+                links.append(("Admin direct par IP (port %d)"
+                              % admin_port,
+                              "http://%s:%d/" % (ip, admin_port)))
         flux = CONF["DV_RTMP_LOCAL_URL"]
     if bt_share and bt_share.get("card_ip"):
         links.append(("Admin via partage Bluetooth",
                       "http://%s/admin" % bt_share["card_ip"]))
+        if expose_port:
+            links.append(("Admin direct via partage Bluetooth "
+                          "(port %d)" % admin_port,
+                          "http://%s:%d/"
+                          % (bt_share["card_ip"], admin_port)))
     rows = "".join(
         '<p><strong>%s :</strong> <a href="%s">%s</a></p>'
         % (esc(label), esc(url, quote=True), esc(url))
@@ -1819,14 +1836,11 @@ h1{font-size:28px;margin:0 0 6px}
 section{background:#1b222a;border:1px solid #2b3744;
 border-radius:16px;padding:18px;margin-top:16px}
 a{color:#6cb6ff;word-break:break-all}
-#motdepasse{font-size:24px;letter-spacing:1px;text-align:center;
-background:#0b0f13;border:1px solid #2b3744;border-radius:12px;
-padding:16px 10px;user-select:all;-webkit-user-select:all;
-word-break:break-all}
-button{display:block;width:100%%;min-height:48px;border:0;
-border-radius:12px;background:#1f6feb;color:white;
-font-size:17px;font-weight:600;padding:12px}
-#etat{text-align:center;min-height:24px;color:#9fd3a8}
+#motdepasse,.selectable{font-size:24px;letter-spacing:1px;
+text-align:center;background:#0b0f13;border:1px solid #2b3744;
+border-radius:12px;padding:16px 10px;user-select:all;
+-webkit-user-select:all;word-break:break-all}
+.selectable{font-size:17px;letter-spacing:0}
 li{margin:8px 0}
 </style></head><body><main>
 <h1>droneviewer</h1>
@@ -1834,8 +1848,6 @@ li{margin:8px 0}
 à usage unique, valable %d minutes après réception confirmée.</p>
 <section>
 <p id="motdepasse">%s</p>
-<button id="copier" type="button">Copier le mot de passe</button>
-<p id="etat" aria-live="polite"></p>
 <p>Connectez-vous à l'admin, utilisateur
 <strong>droneviewer</strong>, avec ce temporaire.
 Cinq essais maximum.</p>
@@ -1851,29 +1863,9 @@ dans les réglages Bluetooth du téléphone.</li>
 <section><h2>Adresses</h2>
 <p><strong>Mode en cours :</strong> %s</p>
 %s%s
-<p><strong>Flux DrVr :</strong> %s</p>
+<p><strong>Flux DrVr :</strong></p>
+<p class="selectable">%s</p>
 </section>
-<script>
-(function(){
-var mot=document.getElementById("motdepasse").textContent.trim();
-var etat=document.getElementById("etat");
-function ok(){etat.textContent="Mot de passe copié dans le presse-papiers.";}
-function manuel(){etat.textContent="Copie automatique refusée par le navigateur : touchez le bouton, ou sélectionnez le mot de passe.";}
-function copie(){
- if(navigator.clipboard&&navigator.clipboard.writeText){
-  return navigator.clipboard.writeText(mot).then(ok,manuel);
- }
- var zone=document.createElement("textarea");
- zone.value=mot;zone.style.position="fixed";zone.style.opacity="0";
- document.body.appendChild(zone);zone.focus();zone.select();
- try{document.execCommand("copy")?ok():manuel();}
- catch(e){manuel();}
- document.body.removeChild(zone);
-}
-document.getElementById("copier").addEventListener("click",copie);
-copie();
-})();
-</script>
 </main></body></html>
 """ % (minutes, esc(temp), esc(mode_label), rows, ip_rows,
        esc(flux))

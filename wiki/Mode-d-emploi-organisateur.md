@@ -171,13 +171,22 @@ pas votre téléphone, recommencez.
 Seulement si le test est arrivé sur votre téléphone, bouton
 « Envoyer le mot de passe temporaire à cet appareil » : la carte
 génère un temporaire robuste, groupes lisibles sans caractères
-ambigus, et pousse `droneviewer-recuperation.txt` vers ce téléphone
+ambigus, et pousse `droneviewer-recuperation.html` vers ce téléphone
 confirmé, association demandée par la carte si besoin et envoi
-réessayé pendant 5 minutes. Acceptez le fichier. Sous le mot
-de passe, seul sur sa ligne pour un copier-coller facile, le
-fichier texte rappelle de le changer immédiatement,
-de désappairer l'appareil ensuite, et donne le mode en cours,
-AP ou Client, avec les adresses utiles dans ce mode. Le temporaire n'est actif
+réessayé pendant 5 minutes. Acceptez le fichier. C'est un unique fichier HTML léger, tout
+intégré, style inline, aucune ressource externe,
+ouverture hors ligne sur le téléphone. Le mot de passe, seul
+en gros bloc sélectionnable, se copie manuellement : le bouton
+copier, non fonctionnel sous Chrome Android, a été retiré.
+Sous le mot de passe, le fichier
+rappelle de le changer immédiatement dans l'admin, de
+supprimer le fichier, de désappairer l'appareil ensuite, et
+donne le mode en cours, AP ou Client, les URL portail et admin
+cliquables, admin direct par le port 8080 quand il est exposé,
+l'adresse du flux DrVr seule sur sa ligne dans un bloc
+sélectionnable, l'IP de la carte, et, si le partage de connexion
+Internet via Bluetooth du téléphone est actif, l'IP du
+téléphone passerelle et celle de la carte sur ce partage. Le temporaire n'est actif
 qu'après transfert confirmé complet, 10 minutes, usage unique,
 cinq essais de connexion au plus ; échec ou refus de transfert =
 temporaire jeté, non activé, pas de doute de réception.
