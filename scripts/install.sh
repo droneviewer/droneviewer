@@ -71,7 +71,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   python3 hostapd dnsmasq wpasupplicant dhcpcd5 iw iproute2 \
-  avahi-daemon bluez openssl ca-certificates curl tzdata openssh-server
+  avahi-daemon bluez bluez-obexd openssl ca-certificates curl tzdata openssh-server
 
 # ---------------------------------------------------------------- utilisateur
 if ! id "$DV_USER" >/dev/null 2>&1; then
@@ -87,7 +87,7 @@ install -d -o "$DV_USER" -m 0755 \
   /etc/droneviewer /usr/local/lib/droneviewer \
   /usr/local/share/droneviewer/portal /usr/local/share/droneviewer/admin \
   /usr/local/share/droneviewer/wiki \
-  /var/lib/droneviewer/media
+  /var/lib/droneviewer/media /var/lib/droneviewer/recovery-inbox
 
 # Hors-ligne (chroot) comme sur la carte : timedatectl exige systemd en PID 1.
 ln -sf "/usr/share/zoneinfo/$DV_TIMEZONE" /etc/localtime
@@ -165,7 +165,7 @@ fi
 install -m 0755 "$TMP_BIN" /usr/local/bin/go2rtc
 
 # -------------------------------------------------------------------- systemd
-for unit in net portal admin video dlna analytics recorder relay demo hostkeys; do
+for unit in net portal admin video dlna analytics recorder relay demo hostkeys obex; do
   render "$TEMPLATES/app/templates/droneviewer-$unit.service.j2" \
     > "/etc/systemd/system/droneviewer-$unit.service"
   chmod 0644 "/etc/systemd/system/droneviewer-$unit.service"

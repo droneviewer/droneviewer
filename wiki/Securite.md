@@ -20,7 +20,17 @@ apparente est assumée et nécessaire. Elle est bornée :
   connus, URL de relais, jeton social, configuration de mise
   à jour ;
 - l'accès système est par clé SSH, le mot de passe de secours
-  est haché, jamais en clair.
+  est haché, jamais en clair ;
+- la récupération du mot de passe admin repose sur un fichier
+  en clair à jeton à usage unique, généré au calme, expirant,
+  envoyé en Bluetooth seulement pendant la fenêtre ouverte par
+  un appui physique sur la carte ; la carte ne garde que le
+  hash du jeton, le jeton est consommé au premier usage, les
+  essais sont limités et journalisés sans la valeur. La
+  comparaison des adresses MAC Wi-Fi et Bluetooth de
+  l'appareil enrôlé est un signal complémentaire, pas une
+  preuve : une MAC se falsifie et les téléphones en
+  randomisent.
 
 ## Risques connus et acceptés
 

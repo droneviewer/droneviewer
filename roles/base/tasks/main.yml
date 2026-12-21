@@ -1,7 +1,7 @@
 ---
 - name: Paquets systeme (Debian/Armbian et derives)
   ansible.builtin.apt:
-    name: [python3, hostapd, dnsmasq, wpasupplicant, dhcpcd5, iw, iproute2, avahi-daemon, bluez, openssl, ca-certificates, tzdata, openssh-server]
+    name: [python3, hostapd, dnsmasq, wpasupplicant, dhcpcd5, iw, iproute2, avahi-daemon, bluez, bluez-obexd, openssl, ca-certificates, tzdata, openssh-server]
     state: present
     update_cache: true
     install_recommends: false  # carte legere, comme scripts/install.sh

@@ -1,0 +1,18 @@
+[Unit]
+Description={{ droneviewer_user }} Bluetooth file reception (password recovery window only)
+After=bluetooth.service
+Requires=bluetooth.service
+[Service]
+Type=simple
+# Reception OBEX/OPP du fichier de recuperation, seulement pendant
+# la fenetre ouverte par l'appui PWR de 1 a 3 s : l'admin demarre et
+# arrete cette unite, elle n'est pas activee au boot.
+ExecStartPre=/usr/bin/install -d -o {{ droneviewer_user }} -m 0700 /var/lib/droneviewer/recovery-inbox
+ExecStart=/usr/bin/dbus-run-session -- /usr/libexec/bluetooth/obexd --nodetach --auto-accept --plugin=bluetooth,opp --root=/var/lib/droneviewer/recovery-inbox
+User={{ droneviewer_user }}
+Restart=no
+MemoryMax=48M
+PrivateTmp=true
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target
