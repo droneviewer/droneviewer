@@ -75,7 +75,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   python3 hostapd dnsmasq wpasupplicant dhcpcd5 iw iproute2 \
-  avahi-daemon bluez bluez-obexd openssl ca-certificates curl tzdata openssh-server
+  avahi-daemon bluez openssl ca-certificates curl tzdata openssh-server
 
 # ---------------------------------------------------------------- utilisateur
 if ! id "$DV_USER" >/dev/null 2>&1; then
@@ -137,6 +137,16 @@ chmod 0644 /etc/droneviewer/update.json
 
 # Migration récupération : la carte pousse le temporaire, elle ne
 # reçoit plus de fichier. Ancien enrôlement et réception retirés.
+# Bluetooth sobre : pas de profils telephone/contacts/SIM/audio,
+# envoi du fichier de recuperation en RFCOMM direct par l'admin.
+mkdir -p /etc/systemd/system/bluetooth.service.d
+cat > /etc/systemd/system/bluetooth.service.d/droneviewer.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp
+EOF
+grep -q '^Class =' /etc/bluetooth/main.conf || sed -i '/^\[General\]/a Class = 0x020100' /etc/bluetooth/main.conf
+systemctl --global disable obex.service 2>/dev/null || true
 systemctl disable --now droneviewer-obex 2>/dev/null || true
 rm -f /etc/systemd/system/droneviewer-obex.service \
   /etc/droneviewer/recovery.json

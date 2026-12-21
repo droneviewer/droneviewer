@@ -1,7 +1,7 @@
 ---
 - name: Paquets systeme (Debian/Armbian et derives)
   ansible.builtin.apt:
-    name: [python3, hostapd, dnsmasq, wpasupplicant, dhcpcd5, iw, iproute2, avahi-daemon, bluez, bluez-obexd, openssl, ca-certificates, tzdata, openssh-server]
+    name: [python3, hostapd, dnsmasq, wpasupplicant, dhcpcd5, iw, iproute2, avahi-daemon, bluez, openssl, ca-certificates, tzdata, openssh-server]
     state: present
     update_cache: true
     install_recommends: false  # carte legere, comme scripts/install.sh
@@ -37,3 +37,23 @@
       PasswordAuthentication yes
       KbdInteractiveAuthentication no
   notify: reload ssh
+
+- name: Bluetooth sobre, emetteur de fichier, pas telephone
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/bluetooth.service.d/droneviewer.conf
+    mode: "0644"
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp
+  notify: restart bluetooth
+- name: Bluetooth classe ordinateur, pas telephonie
+  ansible.builtin.lineinfile:
+    path: /etc/bluetooth/main.conf
+    regexp: "^Class ="
+    line: "Class = 0x020100"
+    insertafter: "^\\[General\\]"
+  notify: restart bluetooth
+- name: OBEX utilisateur desactive, envoi fichier direct RFCOMM
+  ansible.builtin.command: systemctl --global disable obex.service
+  changed_when: false

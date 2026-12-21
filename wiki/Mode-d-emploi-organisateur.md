@@ -144,6 +144,14 @@ d'accès). Un appareil connecté, par exemple un partage
 Bluetooth Internet en cours, n'est pas purgé. Puis elle pousse un fichier de test sans secret,
 `droneviewer-test.txt`, vers le téléphone retenu et réessaie
 pendant 5 minutes : acceptez le fichier, sans réappuyer.
+Acceptez le fichier, sans réappuyer.
+L'accès aux contacts ou à la SIM côté téléphone n'est pas
+requis pour recevoir ce fichier : ce sont d'autres profils
+Bluetooth, sans rapport avec l'envoi de fichier. Le
+2026-12-21, ils avaient été activés à 22 h 43 et les envois
+échouaient encore ensuite ; la réussite de 22 h 46 a suivi la
+correction de l'envoi côté carte, en direct vers le service
+fichier du téléphone. Ne les activez pas pour la récupération.
 Un disque façon camembert montre le temps restant, synchronisé
 sur l'échéance de la carte, puis l'état expiré.
 Bouton « Annuler » si besoin. Aucun mot de passe n'est créé par

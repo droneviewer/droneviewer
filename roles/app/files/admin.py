@@ -1124,116 +1124,117 @@ def _obex_detail(result):
     return " ".join(clean.split())[-160:]
 
 
+def _opp_channel(mac):
+    """Canal RFCOMM OBEX Object Push annonce par l'appareil,
+    lu en SDP. Repli 7, canal vu sur Pixel, si SDP muet."""
+    try:
+        out = subprocess.run(
+            ["sdptool", "search", "--bdaddr", mac, "OPUSH"],
+            capture_output=True, text=True, timeout=20).stdout
+    except Exception:
+        out = ""
+    m = re.search(r"OBEX Object Push.*?Channel:\s*(\d+)",
+                  out, re.S)
+    return int(m.group(1)) if m else 7
+
+
 def _obex_push(mac, text, filename="droneviewer-test.txt"):
     """Pousse un petit fichier texte en Bluetooth OBEX/OPP vers
-    l'appareil candidat, via l'obexd de BlueZ déjà installé
-    (service utilisateur obex, cible opp). Sert au test
-    sans secret puis, après confirmation, au fichier portant le
-    temporaire. Le fichier local est en 600 dans /run et effacé
-    dans tous les cas. Retourne (succès, détail lisible) :
-    succès seulement si le transfert est confirmé complet."""
-    os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
-    path = os.path.join(CONF["DV_RUN_DIR"], filename)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
+    l'appareil candidat, en RFCOMM direct depuis ce processus.
+
+    Pourquoi pas obexd : cas reel 2026-12-21, session D-Bus
+    creee mais interface ObjectPush1 jamais exposee, envoi
+    impossible, alors que le canal OPP du Pixel repond en
+    RFCOMM direct et accepte le PUT. Ici, protocole OBEX
+    minimal et auditable : CONNECT, PUT nom/type/longueur/
+    corps, succes seulement sur reponse 0xA0 du telephone,
+    donc transfert confirme complet. Aucun fichier local
+    portant le temporaire n'est ecrit sur la carte."""
+    import struct
+
+    def hdr_text(code, value):
+        raw = value.encode("utf-16-be") + b"\x00\x00"
+        return bytes([code]) + struct.pack(">H", len(raw) + 3) + raw
+
+    def hdr_bytes(code, raw):
+        return bytes([code]) + struct.pack(">H", len(raw) + 3) + raw
+
+    def packet(op, payload=b""):
+        return bytes([op]) + struct.pack(
+            ">H", len(payload) + 3) + payload
+
+    def read_packet(sock):
+        head = b""
+        while len(head) < 3:
+            chunk = sock.recv(3 - len(head))
+            if not chunk:
+                raise OSError("reponse OBEX interrompue")
+            head += chunk
+        length = struct.unpack(">H", head[1:3])[0]
+        data = head
+        while len(data) < length:
+            chunk = sock.recv(length - len(data))
+            if not chunk:
+                raise OSError("reponse OBEX interrompue")
+            data += chunk
+        return data
+
+    body = text.encode("utf-8")
+    channel = _opp_channel(mac)
+    sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM,
+                         socket.BTPROTO_RFCOMM)
+    # 45 s : le temps d'accepter le fichier sur le telephone.
+    sock.settimeout(45)
     try:
-        # obexd de session utilisateur, un seul : un obexd prive
-        # supplementaire echoue en « Name already in use » et la
-        # session creee sur l'autre instance n'expose pas encore
-        # son interface d'envoi, cas reel 2026-12-21. On demarre
-        # le service utilisateur s'il dort, puis on parle a lui.
-        subprocess.run(["systemctl", "--user", "start", "obex"],
-                       capture_output=True, text=True, timeout=15)
-        time.sleep(1)
-
-        def busctl(*args, timeout=25):
-            return subprocess.run(
-                ["busctl", "--user", "--timeout=%d" % timeout,
-                 "call", "org.bluez.obex"] + list(args),
-                capture_output=True, text=True,
-                timeout=timeout + 5)
-
-        session = ""
-        last = None
-        for _try in range(2):
-            r = busctl("/org/bluez/obex", "org.bluez.obex.Client1",
-                       "CreateSession", "sa{sv}", mac, "1",
-                       "Target", "s", "opp")
-            last = r
-            m = re.search(
-                r"/org/bluez/obex/client/session\d+", r.stdout)
-            if not m:
-                break
-            session = m.group(0)
-            # Cas réel 2026-12-21 : session créée mais interface
-            # d'envoi absente à l'appel suivant. Vérifier avant
-            # d'envoyer, et recréer la session une fois si
-            # besoin, plutôt que conclure à un refus du
-            # téléphone.
-            check = subprocess.run(
-                ["busctl", "--user", "introspect",
-                 "org.bluez.obex", session],
-                capture_output=True, text=True, timeout=10)
-            # La session existe avant la connexion RFCOMM :
-            # attendre l'interface d'envoi, jusqu'a 20 s, au
-            # lieu de conclure aussitot a un refus.
-            deadline = time.time() + 20
-            while "ObjectPush1" not in check.stdout and \
-                    time.time() < deadline:
-                time.sleep(2)
-                check = subprocess.run(
-                    ["busctl", "--user", "introspect",
-                     "org.bluez.obex", session],
-                    capture_output=True, text=True, timeout=10)
-            if "ObjectPush1" in check.stdout:
-                break
-            busctl("/org/bluez/obex", "org.bluez.obex.Client1",
-                   "RemoveSession", "o", session, timeout=5)
-            session = ""
-            time.sleep(1)
-        if not session:
-            return False, ("Le téléphone refuse le fichier. "
-                           "Écran Bluetooth ouvert, acceptez "
-                           "l'association puis le fichier sur "
-                           "le téléphone. [%s]"
-                           % _obex_detail(last))
-        try:
-            r = busctl(session, "org.bluez.obex.ObjectPush1",
-                       "SendFile", "s", path)
-            m = re.search(r"/org/bluez/obex/client/session\d+"
-                          r"/transfer\d+", r.stdout)
-            if not m:
-                return False, ("Envoi refusé par le téléphone. "
-                               "Acceptez le fichier sur le "
-                               "téléphone, puis réessayez. [%s]"
-                               % _obex_detail(r))
-            transfer = m.group(0)
-            deadline = time.time() + 45
-            while time.time() < deadline:
-                r = subprocess.run(
-                    ["busctl", "--user", "get-property",
-                     "org.bluez.obex", transfer,
-                     "org.bluez.obex.Transfer1", "Status"],
-                    capture_output=True, text=True, timeout=10)
-                if '"complete"' in r.stdout:
-                    return True, ""
-                if '"error"' in r.stdout or r.returncode != 0:
-                    return False, ("Transfert interrompu ou refusé "
-                                   "sur le téléphone.")
-                time.sleep(1)
-            return False, ("Pas de réponse du téléphone en 45 s. "
-                           "Acceptez le fichier sur le téléphone, "
-                           "puis réessayez.")
-        finally:
-            busctl("/org/bluez/obex", "org.bluez.obex.Client1",
-                   "RemoveSession", "o", session, timeout=5)
-    except Exception:
-        return False, "Bluetooth indisponible sur la carte."
+        sock.connect((mac, channel))
+        sock.sendall(packet(
+            0x80, bytes([0x10, 0]) + struct.pack(">H", 4096)))
+        resp = read_packet(sock)
+        if not resp or resp[0] != 0xA0:
+            return False, ("Le telephone refuse le fichier. "
+                           "Ecran Bluetooth ouvert, acceptez "
+                           "l'association puis le fichier.")
+        max_packet = struct.unpack(">H", resp[5:7])[0] \
+            if len(resp) >= 7 else 1024
+        max_packet = max(256, min(max_packet, 4096))
+        headers = (hdr_text(0x01, filename)
+                   + hdr_bytes(0x42, b"text/plain\x00")
+                   + bytes([0xC3]) + struct.pack(">I", len(body)))
+        # PUT en morceaux bornes par le paquet negocie :
+        # Body 0x48 puis EndOfBody 0x49 sur le dernier.
+        offset = 0
+        first = True
+        while True:
+            room = max_packet - 3 - (len(headers) if first else 0) - 3
+            chunk = body[offset:offset + max(1, room)]
+            offset += len(chunk)
+            last = offset >= len(body)
+            payload = (headers if first else b"") + hdr_bytes(
+                0x49 if last else 0x48, chunk)
+            sock.sendall(packet(0x82 if last else 0x02, payload))
+            resp = read_packet(sock)
+            if resp and resp[0] == 0xA0 and last:
+                try:
+                    sock.sendall(packet(0x81))
+                    read_packet(sock)
+                except Exception:
+                    pass
+                return True, ""
+            if resp and resp[0] == 0x90 and not last:
+                first = False
+                continue
+            return False, ("Envoi refuse par le telephone. "
+                           "Acceptez le fichier sur le "
+                           "telephone, puis reessayez.")
+    except Exception as exc:
+        return False, ("Le telephone refuse le fichier. "
+                       "Ecran Bluetooth ouvert, acceptez "
+                       "l'association puis le fichier. [%s]"
+                       % type(exc).__name__)
     finally:
         try:
-            os.unlink(path)
-        except OSError:
+            sock.close()
+        except Exception:
             pass
 
 

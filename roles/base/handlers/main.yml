@@ -2,3 +2,5 @@
 - name: reload ssh
   ansible.builtin.systemd: {name: ssh, state: reloaded}
   when: droneviewer_start_services | default(true)
+- name: restart bluetooth
+  ansible.builtin.systemd: {name: bluetooth, state: restarted, daemon_reload: true}
