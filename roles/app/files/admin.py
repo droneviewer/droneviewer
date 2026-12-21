@@ -2444,7 +2444,7 @@ font-size:.88rem;letter-spacing:-.02em;white-space:nowrap}}
 border-color:#22344a;box-shadow:inset 0 3px 0 #1f8fff}}
 .tabpanel{{background:#121c26;border:1px solid #22344a;border-top:0;
 border-radius:0 0 .8rem .8rem;padding:.8rem .9rem;margin:0 0 .6rem}}
-#tab-vol,#tab-systeme{{display:flex;flex-direction:column}}
+#tab-direct,#tab-systeme{{display:flex;flex-direction:column}}
 .tabs button .dot{{position:absolute;top:.3rem;right:.2rem;width:.5rem;
 height:.5rem;border-radius:50%;background:#e0a800}}
 .kpbar{{height:.7rem;border-radius:.35rem;background:linear-gradient(
@@ -2505,8 +2505,8 @@ if(location.port==="{admin_port}")a.href=location.protocol+"//"+
 location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";}})();
 </script>
 <nav class="tabs" role="tablist">
-<button role="tab" id="btn-vol" aria-selected="true"
-onclick="showTab('vol')">Vol</button>
+<button role="tab" id="btn-direct" aria-selected="true"
+onclick="showTab('direct')">Direct</button>
 <button role="tab" id="btn-meteo" aria-selected="false"
 onclick="showTab('meteo')">Météo</button>
 <button role="tab" id="btn-social" aria-selected="false"
@@ -2598,7 +2598,7 @@ côtés. Sous votre responsabilité.</p>
 <form method="post" action="/social/stop" style="display:inline">
 <button>Terminer ma session</button></form>
 <p>Publication : internet requis (IG en AP, box en client —
-<a href="#ssid" onclick="return dvGo(&quot;vol&quot;,&quot;ssid&quot;)">Wi-Fi connus</a>).</p>
+<a href="#ssid" onclick="return dvGo(&quot;direct&quot;,&quot;ssid&quot;)">Wi-Fi connus</a>).</p>
 <script>
 
 (function(){{
@@ -2686,7 +2686,7 @@ e.target.submit();
 }});
 </script>
 </div>
-<div id="tab-vol" class="tabpanel">
+<div id="tab-direct" class="tabpanel">
 <script>
 function paintInet(ok){{var e=document.getElementById("inet");
 e.style.color=ok?"#22c55e":"#ef4444";
@@ -2740,7 +2740,7 @@ if(e.persisted)location.reload();}});</script>
 <p>État internet gateway : <b id="igstate">{ig_state}</b></p>
 <p>IG = internet pour la carte seule en mode AP (hotspot du
 téléphone) : <a href="#relais"
-onclick="return dvGo(&quot;vol&quot;,&quot;relais&quot;)">relais</a>,
+onclick="return dvGo(&quot;direct&quot;,&quot;relais&quot;)">relais</a>,
 <a href="#social" onclick="showTab(&quot;social&quot;)">Social</a>,
 <a href="#maj" onclick="return dvGo(&quot;systeme&quot;,&quot;maj&quot;)">mise à jour</a>, météo. Le direct local n'en a
 pas besoin.</p>
@@ -2859,7 +2859,7 @@ personnalisée à saisir dans l'application de vol :
 <code>{rtmp_local_url}</code> (en mode client).</p></details>
 <details class="card" style="order:3"><summary id="services">Services techniques</summary>
 <p>Bluetooth arrêté pendant un flux ; démarrage forcé ici si
-besoin. Le DLNA (galerie sur TV) est dans l'onglet Vol.</p>
+besoin. Le DLNA (galerie sur TV) est dans l'onglet Direct.</p>
 <table><tr><th>Service</th><th>État</th><th></th></tr>{svc_sys_rows}</table>
 </details>
 <details class="card" style="order:4"><summary id="motdepasse">Accès à l'administration</summary>
@@ -2944,10 +2944,10 @@ pollBt();setInterval(pollBt,3000);setInterval(dvTick,250);
 </div>
 <script>
 function showTab(name){{
-if(name==="admin")name="vol";
-if(["vol","meteo","social","news","wiki","systeme"].indexOf(name)<0)
-name="vol";
-["vol","meteo","social","news","wiki","systeme"].forEach(function(n){{
+if(name==="admin"||name==="vol")name="direct";
+if(["direct","meteo","social","news","wiki","systeme"].indexOf(name)<0)
+name="direct";
+["direct","meteo","social","news","wiki","systeme"].forEach(function(n){{
 document.getElementById("tab-"+n).hidden=name!==n;
 document.getElementById("btn-"+n).setAttribute(
 "aria-selected",name===n);
@@ -3054,7 +3054,7 @@ if(w)html+="<p><b>"+Math.round(w.temperature_2m)+" °C</b> · vent "
 +Math.round(w.wind_gusts_10m)+" km/h · pluie "
 +w.precipitation+" mm</p>";
 else html+="<p>Météo indisponible : droneviewer a-t-il internet ? "
-+'<a href="#ssid" onclick="return dvGo(&quot;vol&quot;,&quot;ssid&quot;)">Voir Internet Gateway</a></p>';
++'<a href="#ssid" onclick="return dvGo(&quot;direct&quot;,&quot;ssid&quot;)">Voir Internet Gateway</a></p>';
 if(h&&h.time){{html+="<table><tr><th>Heure</th><th>Vent</th>"
 +"<th>Rafales</th><th>Pluie %</th><th>Visibilité</th></tr>";
 for(var i=0;i<h.time.length;i++)html+="<tr><td>"
@@ -3123,11 +3123,11 @@ setTimeout(function(){{if(d.parentNode)d.remove();}},8000);
 }}
 window.dvToast=dvToast;
 function dvCurrentTab(){{
-var t=["vol","meteo","social","news","wiki","systeme"];
+var t=["direct","meteo","social","news","wiki","systeme"];
 for(var i=0;i<t.length;i++)
 if(document.getElementById("btn-"+t[i])
 .getAttribute("aria-selected")==="true")return t[i];
-return "vol";
+return "direct";
 }}
 function dvAnchorFor(form){{
 var det=form.closest("details");
@@ -3174,7 +3174,7 @@ try{{pending=JSON.parse(sessionStorage.getItem("dv-pending")||"null");
 sessionStorage.removeItem("dv-pending");}}catch(e){{}}
 if(pending&&Date.now()-pending.t>180000)pending=null;
 if(pending||tab){{
-showTab((pending&&pending.tab)||tab||"vol");
+showTab((pending&&pending.tab)||tab||"direct");
 if(pending&&pending.open)
 document.querySelectorAll("details.card").forEach(function(det){{
 var sum=det.querySelector("summary[id]");
@@ -3193,7 +3193,7 @@ location.pathname+location.hash);}}catch(e){{}}
 }}
 }})();
 // Un lien vers une ancre ouvre le bon onglet et la section visee,
-// y compris entre Vol et Systeme (#maj, #ssid, #relais...).
+// y compris entre Direct et Systeme (#maj, #ssid, #relais...).
 function dvOpen(id){{var s=document.getElementById(id);if(!s)return false;
 var panel=s.closest(".tabpanel");
 if(panel)showTab(panel.id.replace("tab-",""));
@@ -3208,7 +3208,8 @@ function openAnchor(){{var id=location.hash.slice(1);if(!id)return;
 // #social et #systeme sont aussi des ancres de section : l'element
 // vise d'abord, le nom d'onglet seulement a defaut.
 if(dvOpen(id))return;
-if(["vol","meteo","social","news","wiki","systeme"].indexOf(id)>=0)
+if(id==="vol"||id==="admin")id="direct";
+if(["direct","meteo","social","news","wiki","systeme"].indexOf(id)>=0)
 showTab(id);}}
 window.addEventListener("hashchange",openAnchor);openAnchor();
 </script>
@@ -3391,18 +3392,18 @@ class Handler(BaseHTTPRequestHandler):
         if not re.fullmatch(r"[\w-]{1,40}", anchor or ""):
             anchor = ""
         tab = get("_tab")
-        if tab == "admin":  # ancien nom de l'onglet Vol
-            tab = "vol"
-        if tab not in ("vol", "meteo", "social", "news", "wiki",
+        if tab in ("admin", "vol"):  # anciens noms du premier onglet
+            tab = "direct"
+        if tab not in ("direct", "meteo", "social", "news", "wiki",
                        "systeme"):
             # Sans onglet transmis, l'ancre decide : retour exact
-            # dans Systeme comme dans Vol.
+            # dans Systeme comme dans Direct.
             tab = {"maj": "systeme", "retour-arriere": "systeme",
                    "moteur": "systeme", "services": "systeme",
                    "motdepasse": "systeme", "systeme": "systeme",
-                   "ssid": "vol", "mode": "vol",
-                   "enregistrement": "vol", "relais": "vol",
-                   "dlna": "vol", "demo": "vol"}.get(anchor, "")
+                   "ssid": "direct", "mode": "direct",
+                   "enregistrement": "direct", "relais": "direct",
+                   "dlna": "direct", "demo": "direct"}.get(anchor, "")
         loc = "/?flash=%s&msg=%s" % (
             "ok" if ok else "err", urllib.parse.quote(message))
         if tab:
@@ -3961,7 +3962,7 @@ class Handler(BaseHTTPRequestHandler):
             open_engine="",
             open_rec=" open" if state.get("mode") != "ap" else "",
             open_relay=" open" if state.get("mode") == "ap" else "",
-            # Onglet Vol, coeur terrain seulement (streaming,
+            # Onglet Direct, coeur seulement (streaming,
             # multimedia, portail), ordre selon le mode. AP,
             # streaming live d'abord : relais, enregistrement,
             # bascule, IG, DLNA, demo. Client, multimedia

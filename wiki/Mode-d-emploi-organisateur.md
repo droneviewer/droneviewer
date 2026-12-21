@@ -46,11 +46,11 @@ flux, débit, spectateurs, mode Wi-Fi, Internet Gateway, enregistreur,
 relais. Un globe indique l'accès Internet, avec la température météo quand
 elle est connue.
 
-Six onglets : **Vol**, **Météo**, **Social**, **News**, **Wiki**,
-**Système**. Vol, le premier, ne contient que le cœur terrain —
+Six onglets : **Direct**, **Météo**, **Social**, **News**, **Wiki**,
+**Système**. Direct, le premier, ne contient que le cœur —
 streaming, multimédia, portail : Now playing, galerie, relais,
 enregistrement, démo, mode Wi-Fi, Wi-Fi connus / Internet Gateway,
-DLNA hors vol. Tout le très système vit dans l'onglet Système, à
+DLNA. Tout le très système vit dans l'onglet Système, à
 droite : mise à jour et retour en arrière, moteur vidéo, services
 techniques, analytics, accès à l'administration (port 8080, mot de
 passe, récupération), redémarrage / arrêt. La rubrique Moteur vidéo
@@ -59,10 +59,10 @@ y donne l'adresse du flux **DrVr** — droneviewer, côté masque VR —
 `rtmp://192.168.4.1:1935/DrVr` en point d'accès,
 `rtmp://droneviewer.local:1935/DrVr` en client. C'est la seule
 adresse à utiliser, l'ancien chemin n'est plus accepté. Une pastille sur le bouton
-Système signale des commits en attente, sans polluer l'onglet Vol ;
+Système signale des commits en attente, sans polluer l'onglet Direct ;
 le compteur détaillé reste dans le titre de la rubrique Mise à jour.
 
-Dans Vol, les rubriques s'ouvrent ou se referment toutes seules selon
+Dans Direct, les rubriques s'ouvrent ou se referment toutes seules selon
 que la carte est en point d'accès ou connectée à un réseau connu : on ne
 voit d'abord que l'utile du moment. Toucher un titre ouvre ou referme la
 rubrique. En point d'accès, le streaming live d'abord : relais,
