@@ -65,14 +65,9 @@ LIST_DEFAULT_LIMIT = dvconfig.get_int("DV_SERVER_LIST_DEFAULT_LIMIT", 100)
 LIST_MAX_LIMIT = dvconfig.get_int("DV_SERVER_LIST_MAX_LIMIT", 500)
 
 WARNING = (
-    "En publiant, votre pseudo et votre position deviennent publics : "
-    "des spectateurs pourront venir vous rejoindre pour assister au "
-    "vol, c'est le but. Comme toute rencontre avec des inconnus, "
-    "volez dans un lieu dégagé et autorisé, jamais en zone "
-    "urbanisée ni au-dessus du public, les spectateurs à vos "
-    "côtés, et gardez un œil sur votre matériel. Vous publiez sous "
-    "votre responsabilité ; les auteurs du projet ne sont pas "
-    "responsables des rencontres qui en résultent."
+    "Pseudo et position publics. Lieu dégagé et autorisé, jamais "
+    "en zone urbanisée ni au-dessus du public, spectateurs à vos "
+    "côtés. Sous votre responsabilité."
 )
 
 IMAGE_NOTICE = (
@@ -1866,13 +1861,9 @@ button { background: #1f8fff; color: #fff; border: 0;
 </style></head><body>
 <h1>Recevoir l'invitation</h1>
 <p>Session de vol avec <b>%s</b>, %s → %s.</p>
-<p>Saisissez votre email : le rendez-vous (.ics, avec rappel)
-vous sera envoyé pour l'ajouter à votre agenda. Si
-l'organisateur a laissé son email, il recevra une notification
-de ce téléchargement, avec votre email. Votre email sert à
-cette invitation et au retour d'expérience après la session,
-puis il est supprimé par la purge (30 jours après la fin) :
-jamais de liste de diffusion. Détail :
+<p>Votre email reçoit le rendez-vous (.ics, rappel). L'organisateur
+est notifié. Usage : invitation et retour d'expérience, purge
+30 jours après, jamais de liste de diffusion. Détail :
 Traduire cette page : <a href="__DV_TRANSLATE_EN_URL__">English</a> · <a href="__DV_DEEPL_URL__">DeepL</a><br>
 <a href="/confidentialite">confidentialité et droit à
 l'image</a>.</p>
@@ -2392,37 +2383,22 @@ a { color: #9fc9ff; }
 droneviewer et deux spectateurs regardant la vidéo sur leurs
 téléphones" style="width:100%%;border-radius:1rem">
 <h1>🛸 Sessions droneviewer</h1>
-<p class="sub">droneviewer est un projet personnel, non lucratif et
-open source : un portail vidéo éphémère sur petite carte Linux qui
-permet aux accompagnants d'un pilote de drone de voir le retour
-caméra sur leur propre téléphone, en plein écran ou en vue
-Cardboard, sans application à installer ni mot de passe Wi-Fi.
-Rendre les vols conviviaux et moins égoïstes. Le prototype est
-fonctionnel (version 0.9.0, en tests terrain avant première
-release) : code sous licence MIT, documentation sous CC BY 4.0,
-aucun service commercial, aucune publicité, développé bénévolement
-sur le temps libre de son auteur.</p>
-<p class="sub">Des opérateurs partagent leur session de vol comme un
-rendez-vous : ajoutez-la à votre agenda, venez assister au vol en
-vrai, connectez-vous à leur point d'accès droneviewer sur place.</p>
+<p class="sub">Projet personnel, non lucratif, open source (MIT /
+CC BY 4.0) : les accompagnants voient le retour caméra sur leur
+téléphone, sans application ni mot de passe Wi-Fi. Prototype en
+tests terrain, aucun service commercial.</p>
+<p class="sub">Sessions partagées comme des rendez-vous : agenda,
+venue sur place, point d'accès droneviewer.</p>
 %s
 <p><button id="push">🔔 Recevoir les notifications des
 nouvelles sessions</button></p>
 <details class="warn"><summary><b>Spectateurs : bienvenue, et quelques
 recommandations</b></summary>
-<p>Vous avez été invité par l'organisateur : il est de bon ton
-d'adopter une attitude courtoise et reconnaissante, voire
-d'apporter une p'tite bière ;-)</p>
 <ul>
-<li>Arrivez à l'heure, le vol n'attend pas toujours.</li>
-<li>Téléphone chargé, batterie externe bienvenue : c'est votre
-écran.</li>
-<li>Sur place, connectez-vous au point d'accès droneviewer, sans
-mot de passe ni application à installer, la vidéo s'ouvre dans le
-navigateur.</li>
-<li>Restez aux côtés de l'opérateur, jamais sous le drone, et
-laissez-le se concentrer pendant les phases délicates.</li>
-<li>Tenue adaptée à la météo et au terrain.</li>
+<li>À l'heure, téléphone chargé.</li>
+<li>Sur place : point d'accès droneviewer, vidéo dans le navigateur.</li>
+<li>Aux côtés de l'opérateur, jamais sous le drone.</li>
+<li>Tenue adaptée au terrain. Une p'tite bière, c'est bienvenu ;-)</li>
 </ul></details>
 <details class="warn"><summary><b>Opérateurs : publier une
 session</b></summary><p>%s</p></details>

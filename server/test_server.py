@@ -423,7 +423,7 @@ class ServerTest(unittest.TestCase):
         text = page["body"].decode()
         self.assertIn("En cours", text)
         self.assertNotIn("48.8566", text)  # coordonnees privees
-        self.assertIn("le but", text)  # avertissement court
+        self.assertIn("Lieu dégagé et autorisé", text)  # avertissement court
         self.assertIn("Pilote &amp; &quot;Cie&quot;", text)  # échappé
 
     def test_public_page_past_is_grey(self):

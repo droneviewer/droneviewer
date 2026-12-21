@@ -677,47 +677,37 @@ onclick="showTab('social')">Social</button>
 </nav>
 <div id="tab-meteo" class="tabpanel" hidden>
 <h2>Météo et conditions de vol</h2>
-<div id="meteo-body"><p>Ouverture de l'onglet : lecture de votre
-position GPS, puis météo, carte des restrictions et indice K.</p></div>
+<div id="meteo-body"><p>Position, météo, restrictions, indice K…</p></div>
 <p><label>Latitude <input id="meteo-lat" size="10"></label>
 <label>Longitude <input id="meteo-lon" size="10"></label>
 <button onclick="meteoManual()">Utiliser cette position</button><br>
-<small>En HTTP local, le navigateur refuse souvent le GPS : la position
-déduite de la connexion internet peut être loin du lieu de vol.
-Corrigez-la ici, elle sera mémorisée sur ce téléphone.</small></p>
+<small>GPS souvent refusé en HTTP local : corrigez si besoin,
+position mémorisée sur ce téléphone.</small></p>
 </div>
 <div id="tab-wiki" class="tabpanel" hidden>
-<p>Documentation du projet, embarquée sur la carte : lisible même
-sans internet, sur le terrain.</p>
+<p>Documentation embarquée, lisible hors ligne.</p>
 <div id="wiki-list"></div>
 <div id="wiki-body"></div>
 </div>
 <div id="tab-news" class="tabpanel" hidden>
 <h2>News drone</h2>
 <p>🌐 <a href="{social_server}" target="_blank"
-rel="noopener">droneviewer server</a> — les sessions à venir,
-les invitations et les retours d'expérience.</p>
+rel="noopener">droneviewer server</a> — sessions et invitations.</p>
 <h3>Projet droneviewer — derniers commits GitHub</h3>
 <div id="news-commits"><p>Chargement…</p></div>
 </div>
 <div id="tab-social" class="tabpanel" hidden>
 <h2 id="social">Social — inviter des spectateurs</h2>
 <p>État : <b>{social_state}</b></p>
-<p>Le nombre de convives qui pourront regarder le flux en même
-temps dépend des performances de la carte qui héberge
-droneviewer (petites cartes Linux type Raspberry Pi, Banana Pi
-ou équivalent) : processeur, mémoire et radio Wi-Fi 2,4 GHz.
-Invitez en conséquence, et testez avec quelques spectateurs
-avant une grande session.</p>
+<p>Convives simultanés selon les performances de la carte :
+invitez en conséquence.</p>
 <form method="post" action="/social" id="socialform">
 <label>Pseudo public<br><input type="text" name="pseudo" maxlength="32" required
 placeholder="votre pseudo de pilote"></label><br>
 <label>Votre email (obligatoire)<br>
 <input type="email" name="organizer_email" size="40" required
 placeholder="vous@exemple.fr"></label>
-<small>Nécessaire à la gestion du rendez-vous : recevoir votre
-.ics, savoir si un spectateur vient, être prévenu s'il annule ou
-si la session change. Jamais partagé ni publié.</small><br>
+<small>Pour votre .ics et les notifications. Jamais partagé.</small><br>
 <label>URL du serveur d'invitations<br>
 <input type="text" name="server" size="52" value="{social_server}"
 placeholder="https://… (serveur droneviewer-server)"></label>
@@ -730,14 +720,12 @@ Position approchée (~500 m)</label><br>
 <label>Lieu nommé<br>
 <input type="text" name="place_name" maxlength="80" size="40"
 placeholder="ex. plaine de jeux de Marolles"></label><br>
-<label>Message de présentation (libre, [pseudo], [lieu], [heure]
-et [lien carte] seront remplacés)<br>
+<label>Message ([pseudo], [lieu], [heure], [lien carte] remplacés)<br>
 <textarea name="message" rows="4" cols="52">Objet : session drone à [lieu]
 Vous êtes invité à voler avec [pseudo] à [lieu] à [heure].
 [lieu] : [lien carte]</textarea></label><br>
 <label>Quand ? <input type="datetime-local" name="starts_at">
-<small>(vide = maintenant ; à l'avance, les spectateurs pourront
-mettre un rappel dans leur agenda)</small></label><br>
+<small>(vide = maintenant)</small></label><br>
 <label>Durée (minutes) <input name="duration_min" type="number"
 min="15" max="480" value="120"></label><br>
 <input type="hidden" name="starts_epoch" id="socialstarts">
@@ -747,10 +735,8 @@ placeholder="latitude" inputmode="decimal">
 <input type="text" id="sociallon" name="lon" size="14"
 placeholder="longitude" inputmode="decimal"></label>
 <button type="button" id="socialgps">📍 Ma position actuelle</button>
-<small>Préparez l'invitation à l'avance : déplacez la carte sous la
-cible H pour placer le lieu exact de la session, ou saisissez les
-coordonnées. Sans saisie, la position de ce téléphone sera lue au
-moment de publier.</small>
+<small>Déplacez la carte sous la cible H, ou saisissez les
+coordonnées. Sinon, position du téléphone à la publication.</small>
 <div id="socialmap" style="position:relative;width:100%;height:260px;
 overflow:hidden;border-radius:.8rem;border:1px solid #22344a;
 touch-action:none;cursor:grab;background:#1c2a38"></div>
@@ -760,22 +746,15 @@ touch-action:none;cursor:grab;background:#1c2a38"></div>
 <label><input type="checkbox" name="drone_spot" value="1">
 Contribuer à <a href="{drone_spot_url}" target="_blank"
 rel="noopener">drone-spot.tech</a> (ouvrir leur site sur la zone)</label><br>
-<p>En publiant, votre pseudo et votre position deviennent publics :
-des spectateurs pourront venir vous rejoindre pour assister au
-vol, c'est le but. Comme toute rencontre avec des inconnus,
-volez dans un lieu dégagé et autorisé, jamais en zone urbanisée
-ni au-dessus du public, les spectateurs à vos côtés, et gardez
-un œil sur votre matériel. Vous publiez sous votre responsabilité ;
-les auteurs du projet ne sont pas responsables des rencontres qui
-en résultent.</p>
+<p>Pseudo et position publics. Lieu dégagé et autorisé, jamais
+en zone urbanisée ni au-dessus du public, spectateurs à vos
+côtés. Sous votre responsabilité.</p>
 <button id="socialpublish" data-needs="internet">Publier mon invitation</button>
 </form>
 <form method="post" action="/social/stop" style="display:inline">
 <button>Terminer ma session</button></form>
-<p>La position n'est jamais lue en continu : soit vous la placez
-sur la carte, soit elle est lue sur ce téléphone au moment de publier. La publication exige internet : Internet
-Gateway en mode AP, box en mode client
-(<a href="#ssid" onclick="showTab(&quot;admin&quot;)">voir Wi-Fi connus</a>).</p>
+<p>Publication : internet requis (IG en AP, box en client —
+<a href="#ssid" onclick="showTab(&quot;admin&quot;)">Wi-Fi connus</a>).</p>
 <script>
 
 (function(){{
@@ -897,10 +876,6 @@ pollNow();setInterval(pollNow,3000);
 <p>État : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo : <b>{engine}</b>
 — flux actif : {stream} — clients AP : {clients}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
-<p style="color:#b8c4d0">Les rubriques ci-dessous s'ouvrent ou se
-referment toutes seules selon que la carte est en point d'accès
-ou connectée à un réseau connu : on ne voit d'abord que l'utile
-du moment. Touchez un titre pour ouvrir ou refermer une rubrique.</p>
 <script>window.addEventListener("pageshow",function(e){{
 if(e.persisted)location.reload();}});</script>
 <details class="card" style="order:{ord_ssid}"><summary id="ssid">Wi-Fi connus (mode client)</summary>
@@ -910,32 +885,23 @@ if(e.persisted)location.reload();}});</script>
 </table>
 <button>Enregistrer l'internet gateway</button></form>
 <p>État internet gateway : <b id="igstate">{ig_state}</b></p>
-<p><b>À quoi sert l'Internet Gateway ?</b> En mode AP, elle donne
-internet à la carte seule (hotspot du téléphone), ce qui ouvre :
-le <a href="#relais">relais RTMP</a> vers YouTube/Facebook, la
-<a href="#social" onclick="showTab(&quot;social&quot;)">publication sociale</a> de votre session, la
-<a href="#maj">mise à jour</a> du logiciel, et la météo/température
-affichée en haut de cette page. Sans IG en mode AP, ces fonctions
-restent en attente ; le direct local pour les spectateurs, lui,
-n'en a pas besoin. En mode client, la box joue ce rôle.</p>
+<p>IG = internet pour la carte seule en mode AP (hotspot du
+téléphone) : <a href="#relais">relais</a>,
+<a href="#social" onclick="showTab(&quot;social&quot;)">Social</a>,
+<a href="#maj">mise à jour</a>, météo. Le direct local n'en a
+pas besoin.</p>
 <form method="post" action="/networks/add">
 <input name="ssid" placeholder="SSID" required>
 <input name="psk" type="password" placeholder="Mot de passe Wi-Fi">
 <button>Ajouter</button></form>
-<p>Au démarrage, si un SSID de box (non internet gateway) est vu,
-la carte s'y connecte ; sinon elle démarre son point d'accès.
-En mode AP, elle cherche le SSID internet gateway (hotspot du
-téléphone) et s'y connecte en plus, sans couper les spectateurs :
-internet pour la carte uniquement, les spectateurs ne consomment
-pas la 5G. <b>Le hotspot du téléphone doit être en 2,4 GHz</b>,
-la carte ne connaît pas le 5 GHz. Le bouton PWR ou le bouton
-ci-dessous bascule de mode à tout moment.</p></details>
+<p>Démarrage : cliente si une box connue est vue, sinon point
+d'accès. <b>Hotspot IG en 2,4 GHz</b> (pas de 5 GHz sur la carte).
+Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <details class="card" style="order:{ord_mode}"><summary id="mode">Mode Wi-Fi</summary>
 <form method="post" action="/toggle">
 <button>Basculer le mode Wi-Fi (AP ↔ client)</button>
 </form>
-<p>Équivalent au bouton physique PWR : bascule immédiate, même
-avec des clients connectés ou un flux en cours.</p></details>
+<p>Comme le bouton PWR : bascule immédiate.</p></details>
 <details class="card"{open_engine} style="order:{ord_moteur}"><summary id="moteur">Moteur vidéo</summary>
 <form method="post" action="/engine">
 <select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
@@ -961,21 +927,14 @@ placeholder="{relay_placeholder}">
 Piste audio silencieuse (YouTube)</label><br>
 <button>Enregistrer la destination</button>
 <button name="action" value="clear">Effacer</button></form>
-<p>Champ vide = relais désactivé, aucune action. Si une URL est
-enregistrée, droneviewer relaie le flux DJI, sans transcodage,
-dès qu'un flux est présent et qu'internet est joignable (partage
-5G en mode AP, box en mode client). L'URL contient la clé de
-stream : elle est stockée en secret, jamais réaffichée.
-<b>Attention :</b> le relais consomme la 5G en envoi, environ le
-débit du flux (~3 Mbit/s en 720P). YouTube exige une piste audio
-AAC : cochez « Piste audio silencieuse » pour ajouter une piste
-AAC muette au seul flux relayé, le direct local reste sans son.
-Champ URL vide + Enregistrer = destination conservée, seule la
-case est mise à jour.</p></details>
+<p>Vide = relais désactivé. URL enregistrée = relais sans
+transcodage dès flux + internet. Clé stockée en secret, jamais
+réaffichée. <b>Consomme la 5G</b> (~3 Mbit/s en 720P). YouTube :
+cocher la piste audio silencieuse. URL vide + Enregistrer =
+destination conservée.</p></details>
 <details class="card" style="order:{ord_services}"><summary id="services">Services</summary>
-<p>DLNA et Bluetooth sont arrêtés par défaut pendant un flux
-(airtime/CPU) ; démarre-les ici au besoin, le forçage tient
-jusqu'à l'arrêt manuel ou le redémarrage.</p>
+<p>DLNA (hors vol) et Bluetooth arrêtés pendant un flux ;
+démarrage forcé ici si besoin.</p>
 <table><tr><th>Service</th><th>État</th><th></th></tr>{svc_rows}</table>
 </details>
 <details class="card"{open_update} style="order:{ord_maj}"><summary id="maj">Mise à jour</summary>
@@ -1001,18 +960,13 @@ placeholder="{update_repo_url}"></label>
 onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarreront, ne pas lancer pendant un vol.')">
 <button name="action" value="apply" data-needs="internet">Mettre à jour</button>
 </form>
-<p>Tire la dernière release publiée, vérifie son checksum quand il
-est publié, installe, redémarre les services et revient en arrière
-tout seul si quelque chose casse. Configuration, réseaux connus et
-vidéos ne sont pas touchés. Nécessite internet, refusé pendant un
-flux.</p>
+<p>Dernière release, checksum vérifié, retour auto si échec.
+Config, réseaux et vidéos intacts. Refusé pendant un flux.</p>
 <p>Sauvegarde locale légère : le code actuel est copié sur la carte
 avant installation, les deux dernières copies sont conservées.</p>
 <h3>Retour en arrière</h3>
-<p>Repartir sur un commit précédent du dépôt, non releasé. Même
-sauvegarde locale avant, retour à l'état précédent si le contrôle
-après redémarrage échoue. Jamais automatique, refusé pendant un
-flux.</p>
+<p>Commit précédent, non releasé. Sauvegarde avant, retour si
+échec. Refusé pendant un flux.</p>
 <form method="post" action="/update"
 onsubmit="return confirm('Repartir sur ce commit ? Les services redémarreront, ne pas lancer pendant un vol.')">
 {rollback_rows}
@@ -1040,28 +994,25 @@ pollUpd();setInterval(pollUpd,3000);
 <button name="action" value="start">Lancer</button>
 <button name="action" value="stop">Arrêter</button>
 </form>
-<p>Lit une vidéo de la galerie en boucle sur le portail, depuis la
-carte elle-même, sans transcodage. Si un vrai flux DJI arrive, la
-démo s'arrête toute seule et lui laisse la place.</p>
+<p>Vidéo de la galerie en boucle. Un vrai flux DJI l'arrête.</p>
 </details>
 <details class="card" style="order:{ord_systeme}"><summary id="motdepasse">Accès à l'administration</summary>
 <form method="post" action="/admin-port">
 <label><input type="checkbox" name="expose" value="1"{admin_port_checked}>
 Exposer aussi l'admin sur le port {admin_port}</label>
 <button>Enregistrer</button></form>
-<p>Coché (par défaut) : l'admin répond aussi en direct sur le port
-{admin_port}, protégée par son mot de passe. Décoché : accès par
-<code>/admin</code> sur le portail seulement. Le service admin
-redémarre quelques secondes à l'enregistrement.</p>
-<p>Change le mot de passe d'accès à cette administration (Basic Auth), qui est aussi le mot de passe de secours SSH. Haché, jamais stocké en clair. À faire de préférence en mode client, pas depuis le point d'accès ouvert.</p>
+<p>Coché (défaut) : accès direct port {admin_port} aussi.
+Décoché : <code>/admin</code> seulement. Mot de passe dans les
+deux cas.</p>
+<p>Mot de passe admin = secours SSH. Haché. À changer en mode
+client, pas depuis l'AP ouvert.</p>
 <form method="post" action="/password">
 <input name="current" type="password" placeholder="Mot de passe actuel" required>
 <input name="new" type="password" placeholder="Nouveau mot de passe (8+)" required>
 <input name="confirm" type="password" placeholder="Confirmer" required>
 <button>Changer le mot de passe</button></form>{cert_info}</details>
 <details class="card danger" style="order:{ord_systeme}"><summary id="systeme">Système — redémarrage / arrêt</summary>
-<p>Actions critiques : elles interrompent tout, y compris un flux
-en cours et les spectateurs connectés.</p>
+<p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
 <button name="action" value="reboot">Redémarrer</button>
 <button name="action" value="poweroff">Éteindre</button>
@@ -1141,10 +1092,8 @@ html+='<img alt="" style="left:'+left+'%;top:'+top+'%" src="'
 +'&TILEROW='+y+'&TILECOL='+x+'">';
 }}
 return html+'<div class="pin"></div></div>'
-+'<p>Restrictions UAS catégorie ouverte (DGAC / IGN), centrées sur '
-+'votre position. Rouge : vol interdit ; couleurs : hauteur '
-+'maximale limitée. Aide à préparer le vol, ne remplace pas la '
-+'vérification officielle : '
++'<p>Restrictions UAS (DGAC / IGN). Rouge : interdit ; couleurs : '
++'hauteur limitée. Vérification officielle : '
 +'<a href="{dgac_link}" '
 +'target="_blank" rel="noopener">cartes.gouv.fr</a>.</p>';
 }}
@@ -1156,24 +1105,21 @@ label=last.kp<4?"calme":last.kp<5?"agité":last.kp<6
 return "<p><b>Indice K planétaire : "+last.kp.toFixed(1)
 +" / 9 — "+label+"</b> ("+last.time+" UTC)</p>"
 +'<div class="kpbar"><div class="kpmark" style="left:'+pct+'%"></div></div>'
-+"<p>Activité géomagnétique (orage solaire) : à partir de 5, la "
-+"précision des récepteurs GPS du drone peut se dégrader. "
++"<p>À partir de 5, précision GPS dégradée possible. "
 +'Source : <a href="{spaceweather_link}" '
 +'target="_blank" rel="noopener">NOAA Space Weather</a>.</p>';
 }}
 function loadMeteo(){{
 if(meteoLoaded)return;meteoLoaded=true;
 var body=document.getElementById("meteo-body");
-body.innerHTML="<p>Lecture de la position, puis météo, carte des "
-+"restrictions et indice K…</p>";
+body.innerHTML="<p>Chargement…</p>";
 function fetchMeteo(query){{
 fetch(location.pathname.replace(/\\/$/,"")+"/meteo.json"+query)
 .then(function(r){{return r.json();}}).then(function(d){{
 var w=d.weather&&d.weather.current,h=d.weather&&d.weather.hourly,
 lat=d.lat,lon=d.lon,
 html="<p>Position : "+lat.toFixed(5)+", "+lon.toFixed(5)
-+(d.source==="ip"?" (approximative, déduite de la connexion internet)"
-:" (GPS)")+"</p>";
++(d.source==="ip"?" (approximative)":" (GPS)")+"</p>";
 if(w)html+="<p><b>"+Math.round(w.temperature_2m)+" °C</b> · vent "
 +Math.round(w.wind_speed_10m)+" km/h, rafales "
 +Math.round(w.wind_gusts_10m)+" km/h · pluie "
