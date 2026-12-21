@@ -1150,6 +1150,8 @@ details.card.danger[open]{{border-color:#ef4444;background:#1c1114}}
 details.card.danger[open]>summary{{color:#fca5a5}}
 details.card.danger[open]>summary::marker{{color:#ef4444}}
 details.card.danger button{{background:#8c2f26}}
+details.card.subcard{{background:#0b0f14;margin:.6rem 0 .2rem}}
+details.card.subcard>summary{{font-size:.95rem}}
 [hidden]{{display:none!important}}
 .tabs{{display:flex;gap:0;margin:.6rem 0 0;border-bottom:2px solid #22344a}}
 .tabs button{{flex:1;background:transparent;border:1px solid transparent;
@@ -1520,14 +1522,14 @@ onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarrero
 Config, réseaux et vidéos intacts. Refusé pendant un flux.</p>
 <p>Sauvegarde locale légère : le code actuel est copié sur la carte
 avant installation, les deux dernières copies sont conservées.</p>
-<h3>Retour en arrière</h3>
+<details class="card subcard"><summary id="retour-arriere">Retour en arrière</summary>
 <p>Commit précédent, non releasé. Sauvegarde avant, retour si
 échec. Refusé pendant un flux.</p>
 <form method="post" action="/update"
 onsubmit="return confirm('Repartir sur ce commit ? Les services redémarreront, ne pas lancer pendant un vol.')">
 {rollback_rows}
 <button name="action" value="rollback" data-needs="internet">Repartir sur ce commit</button>
-</form>
+</form></details>
 <script>
 function pollUpd(){{fetch(location.pathname.replace(/\\/$/,"")+"/update.json")
 .then(function(r){{return r.json();}}).then(function(d){{
@@ -1843,8 +1845,8 @@ location.pathname+location.hash);}}catch(e){{}}
 function openAnchor(){{var id=location.hash.slice(1);if(!id)return;
 if(id==="social"){{showTab("social");return;}}
 var s=document.getElementById(id);
-if(s&&s.parentElement&&s.parentElement.tagName==="DETAILS")
-s.parentElement.open=true;}}
+while(s){{if(s.tagName==="DETAILS")s.open=true;
+s=s.parentElement;}}}}
 window.addEventListener("hashchange",openAnchor);openAnchor();
 </script>
 </body></html>"""

@@ -40,9 +40,10 @@ du code non éprouvé.
    pendant un flux, jamais automatique : seulement sur intention
    explicite, carte connectée à internet. L'admin montre l'URL
    complète du dépôt, le compteur de commits en attente de synchro
-   et un lien vers l'onglet News. Sous-partie **Retour en arrière** :
-   repartir sur un commit précédent choisi dans la liste, non
-   releasé, mêmes garde-fous.
+   et un lien vers l'onglet News. Sous-section repliable
+   **Retour en arrière**, repliée par défaut dans la section
+   Mise à jour : repartir sur un commit précédent choisi dans la
+   liste, non releasé, mêmes garde-fous.
 
 ## Règles
 
