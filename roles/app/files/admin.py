@@ -1057,19 +1057,62 @@ def _bt_visible_candidates(scan=True):
     return candidates, names, rssi
 
 
-def _bt_prepare(mac):
-    """Avant l'envoi : confiance et connexion explicites. Une
-    association faite depuis le téléphone laisse l'appareil non
-    fiable et non connecté côté carte ; Android refuse alors
-    l'Object Push sans demande visible. Cas réel 2026-12-21 :
-    Pixel appairé depuis le téléphone, aucun fichier reçu."""
-    for cmd in (["bluetoothctl", "trust", mac],
-                ["bluetoothctl", "--timeout", "15", "connect", mac]):
+def _bt_device_macs(kind):
+    """MAC des appareils appairés ou connectés, selon kind."""
+    try:
+        out = subprocess.run(
+            ["bluetoothctl", "devices", kind],
+            capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return set()
+    return set(_macs_in(out))
+
+
+def _bt_purge_paired(candidates):
+    """Purge des associations côté carte, en début de séquence.
+
+    Cas réel 2026-12-21 : Pixel encore appairé côté carte,
+    aucune demande d'appairage à attendre, et Android refuse
+    l'Object Push en connexion refusée, tentative après
+    tentative. Une ancienne association peut donc bloquer
+    sans rien montrer à l'opérateur. On purge avant la
+    demande d'association et l'envoi : tous les appareils
+    appairés mais non connectés, candidat compris, pour
+    repartir sur une association fraîche demandée par la
+    carte. Un appareil connecté est conservé : partage
+    Bluetooth Internet en cours ou appareil utile, on ne le
+    casse pas. L'historique de scoring, nom et passé associé,
+    est synchronisé avant et après et conservé : la purge ne
+    touche que l'association actuelle. Retourne les MAC
+    purgées."""
+    sync_bt_pairing_history()
+    connected = _bt_device_macs("Connected")
+    purged = []
+    for mac in sorted(_bt_device_macs("Paired") - connected):
         try:
-            subprocess.run(cmd, capture_output=True, text=True,
-                           timeout=20)
+            subprocess.run(["bluetoothctl", "remove", mac],
+                           capture_output=True, text=True,
+                           timeout=15)
         except Exception:
             pass
+        if not _bt_is_paired(mac):
+            purged.append(mac)
+    sync_bt_pairing_history()
+    return purged
+
+
+def _bt_prepare(mac):
+    """Avant l'envoi : confiance explicite seulement. Pas de
+    connexion générique : bluetoothctl connect tente tous les
+    profils, audio compris, échoue en Protocol not available
+    et peut faire retomber le lien avant l'envoi, cas réel
+    2026-12-21. La session OBEX établit elle-même la
+    connexion fichier vers le téléphone."""
+    try:
+        subprocess.run(["bluetoothctl", "trust", mac],
+                       capture_output=True, text=True, timeout=10)
+    except Exception:
+        pass
 
 
 def _obex_detail(result):
@@ -1120,17 +1163,40 @@ def _obex_push(mac, text, filename="droneviewer-test.txt"):
                 capture_output=True, text=True, timeout=timeout + 5,
                 env=env)
 
-        r = busctl("/org/bluez/obex", "org.bluez.obex.Client1",
-                   "CreateSession", "sa{sv}", mac, "1",
-                   "Target", "s", "opp")
-        m = re.search(r"/org/bluez/obex/client/session\d+", r.stdout)
-        if not m:
-            return False, ("Connexion Bluetooth impossible. "
-                           "Ouvrez l'écran Bluetooth du téléphone, "
-                           "associez la carte si proposé, puis "
-                           "réessayez. Un iPhone ne reçoit pas ce "
-                           "fichier. [%s]" % _obex_detail(r))
-        session = m.group(0)
+        session = ""
+        last = None
+        for _try in range(2):
+            r = busctl("/org/bluez/obex", "org.bluez.obex.Client1",
+                       "CreateSession", "sa{sv}", mac, "1",
+                       "Target", "s", "opp")
+            last = r
+            m = re.search(
+                r"/org/bluez/obex/client/session\d+", r.stdout)
+            if not m:
+                break
+            session = m.group(0)
+            # Cas réel 2026-12-21 : session créée mais interface
+            # d'envoi absente à l'appel suivant. Vérifier avant
+            # d'envoyer, et recréer la session une fois si
+            # besoin, plutôt que conclure à un refus du
+            # téléphone.
+            check = subprocess.run(
+                ["busctl", "--user", "introspect",
+                 "org.bluez.obex", session],
+                capture_output=True, text=True, timeout=10,
+                env=env)
+            if "ObjectPush1" in check.stdout:
+                break
+            busctl("/org/bluez/obex", "org.bluez.obex.Client1",
+                   "RemoveSession", "o", session, timeout=5)
+            session = ""
+            time.sleep(1)
+        if not session:
+            return False, ("Le téléphone refuse le fichier. "
+                           "Écran Bluetooth ouvert, acceptez "
+                           "l'association puis le fichier sur "
+                           "le téléphone. [%s]"
+                           % _obex_detail(last))
         try:
             r = busctl(session, "org.bluez.obex.ObjectPush1",
                        "SendFile", "s", path)
@@ -1331,6 +1397,16 @@ def _push_with_pairing(candidates, text, filename, kind,
         # Échéance vraie côté carte : le sablier camembert de
         # l'interface se synchronise dessus, pas décoratif.
         on_start(int(deadline), duration)
+    # Purge des anciennes associations avant demande et
+    # envoi, candidat compris s'il n'est pas connecté :
+    # association fraîche demandée par la carte, historique
+    # de scoring conservé, appareil connecté épargné.
+    purged = _bt_purge_paired(candidates)
+    if purged:
+        _recovery_journal(
+            "%s purge associations : %d appareil(s) %s"
+            % (kind, len(purged),
+               ",".join("..%s" % mac[-5:] for mac in purged)))
     attempts = 0
     refusals = set()
     stale_reset = set()

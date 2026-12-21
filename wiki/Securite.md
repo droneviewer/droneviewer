@@ -32,11 +32,14 @@ apparente est assumée et nécessaire. Elle est bornée :
   carte : le bouton « Test BT MAC » ouvre la fenêtre Bluetooth
   de 5 minutes. Rien à
   préparer à l'avance, association préalable non requise :
-  d'abord « Test BT MAC », la carte demande elle-même
-  l'association si besoin, l'opérateur accepte sur son
-  téléphone ; si le téléphone a désassocié la carte, elle
-  oublie son ancienne association résiduelle et redemande,
-  association possible dans les deux sens. Puis fichier de
+  d'abord « Test BT MAC », la carte purge ses anciennes
+  associations Bluetooth non connectées, candidat compris,
+  qui peuvent bloquer l'envoi sans demande visible, puis
+  demande elle-même l'association, l'opérateur accepte sur
+  son téléphone. Un appareil connecté, partage Bluetooth
+  Internet en cours ou appareil utile, n'est pas purgé.
+  L'historique de scoring, nom et passé associé, est
+  conservé. Puis fichier de
   test sans secret poussé par la
   carte vers le téléphone retenu, envoi réessayé pendant
   5 minutes, annulation possible. Si plusieurs téléphones sont

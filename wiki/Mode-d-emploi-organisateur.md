@@ -77,12 +77,13 @@ depuis la partie publique du portail, bouton « Organisateur » en
 coin, puis « Récupération mot de passe » : à côté de la carte,
 aucun appui sur la carte, écran Bluetooth du téléphone ouvert,
 bouton « Test BT MAC », qui ouvre lui-même la fenêtre Bluetooth.
-Pas besoin d'avoir associé le téléphone avant : si besoin, la
-carte demande elle-même l'association, acceptez sur le téléphone
+Pas besoin d'avoir associé le téléphone avant : au début de la
+séquence, la carte purge ses anciennes associations Bluetooth
+non connectées, qui peuvent bloquer sans rien montrer, puis
+demande elle-même l'association, acceptez sur le téléphone
 (le nom Bluetooth affiché dépend du mode, client ou point
-d'accès). Si vous aviez désassocié la carte sur le téléphone,
-elle oublie son ancienne association et redemande : acceptez
-la nouvelle demande, dans un sens comme dans l'autre. Puis elle pousse un fichier de test sans secret,
+d'accès). Un appareil connecté, par exemple un partage
+Bluetooth Internet en cours, n'est pas purgé. Puis elle pousse un fichier de test sans secret,
 `droneviewer-test.txt`, vers le téléphone retenu et réessaie
 pendant 5 minutes : acceptez le fichier, sans réappuyer.
 Un disque façon camembert montre le temps restant, synchronisé

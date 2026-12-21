@@ -10,6 +10,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
                                 "roles", "app", "files"))
 import admin  # noqa: E402
 
+# Aucun matériel dans les tests : purge simulée par défaut,
+# la vraie fonction est testée plus bas avec des doubles.
+_orig_purge = admin._bt_purge_paired
+admin._bt_purge_paired = lambda candidates: []
+
 NOW = int(time.time())
 ADMIN_MAC = "AA:BB:CC:DD:EE:10"
 BT_MAC = "AA:BB:CC:DD:EE:11"       # voisine, meme telephone
@@ -484,3 +489,35 @@ best, scored, tie = admin.select_bt_test_candidate(
 assert best and best[1] == PHONE, (best, scored)
 assert "bt-partage" in best[2] and "bt_nap" in best[2], best
 print("Recuperation partage Bluetooth OK.")
+
+# Purge des associations en début de séquence : appairés non
+# connectés purgés, candidat compris, appareil connecté
+# épargné (partage Bluetooth Internet en cours), historique
+# synchronisé avant et après, donc conservé.
+paired_now = {BT_MAC, STRANGER, PHONE}
+removed = []
+syncs = {"n": 0}
+admin._bt_device_macs = lambda kind: (
+    {PHONE} if kind == "Connected" else set(paired_now))
+admin._bt_is_paired = lambda mac: mac in paired_now
+admin.sync_bt_pairing_history = lambda: syncs.__setitem__(
+    "n", syncs["n"] + 1)
+_orig_run = admin.subprocess.run
+def fake_remove(cmd, **kwargs):
+    if cmd[:2] == ["bluetoothctl", "remove"]:
+        removed.append(cmd[2])
+        paired_now.discard(cmd[2])
+    class R:
+        stdout = ""
+        stderr = ""
+        returncode = 0
+    return R()
+admin.subprocess.run = fake_remove
+try:
+    purged = _orig_purge([BT_MAC])
+finally:
+    admin.subprocess.run = _orig_run
+assert sorted(purged) == sorted([BT_MAC, STRANGER]), purged
+assert PHONE not in removed and PHONE in paired_now, removed
+assert syncs["n"] == 2, syncs
+print("Recuperation purge associations OK.")
