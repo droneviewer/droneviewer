@@ -65,7 +65,16 @@ def serve():
         ["bluetoothctl"], stdin=slave, stdout=slave,
         stderr=slave, close_fds=True)
     os.close(slave)
-    os.write(master, b"agent NoInputNoOutput\ndefault-agent\n")
+    # bluetoothctl auto-registers its own KeyboardDisplay agent
+    # on startup: replace it with NoInputNoOutput so pairing is
+    # Just Works, no code on either side. Delays let each
+    # command land before the next.
+    time.sleep(2)
+    os.write(master, b"agent off\n")
+    time.sleep(1)
+    os.write(master, b"agent NoInputNoOutput\n")
+    time.sleep(1)
+    os.write(master, b"default-agent\n")
     log("agent NoInputNoOutput registered, pairing auto-accepted")
     buffer = ""
     last_answer = 0.0
