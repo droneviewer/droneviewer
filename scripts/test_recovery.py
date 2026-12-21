@@ -59,8 +59,8 @@ best, scored, tie = admin.select_bt_test_candidate(
 assert best and best[1] == BT_MAC and not tie, (best, scored)
 assert "signal Bluetooth fort" in admin.reason_labels(best[2])
 
-# Égalité en tête : rien n'est envoyé, l'opérateur doit trancher
-# par la connexion ou l'appairage.
+# Égalité en tête : pas de blocage, le parcours sollicite les
+# candidats et le premier qui répond obtient le fichier.
 best, scored, tie = admin.select_bt_test_candidate(
     {STRANGER: {"bt_discovered"},
      "22:33:44:55:66:77": {"bt_discovered"}},
@@ -72,9 +72,8 @@ assert best is None and tie, (best, scored)
 assert admin._operator_recovery_message(
     "Égalité de score (8) entre ..AA:BB et ..CC:DD",
     "test", "err") == (
-        "Plusieurs téléphones possibles : rien envoyé. "
-        "Rapprochez votre téléphone de la carte, associez "
-        "droneviewer si proposé, puis réessayez.")
+        "Réessayez : acceptez l'association puis le "
+        "fichier sur votre téléphone.")
 
 # Aucun candidat Bluetooth : sélection vide, pas d'envoi.
 best, scored, tie = admin.select_bt_test_candidate({}, {}, "", {}, NOW)
@@ -143,6 +142,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.unlink(admin.RECOVERY_WINDOW)
     admin._bt_visible_candidates = lambda: (
         {BT_MAC: {"bt_discovered"}}, {BT_MAC: "Pixel"}, {BT_MAC: -50})
+    admin._bt_is_paired = lambda mac: True
     admin._obex_push = lambda mac, text, filename="x": (True, "")
     ok, _msg = admin.recovery_bt_test("")
     assert ok
@@ -159,15 +159,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "label" not in state and "reasons" not in state, state
     assert admin.load(admin.RECOVERY_WINDOW, {}).get("until", 0) \
         > time.time()
-    # Égalité réelle du parcours : rien n'est poussé, message
-    # terrain seulement.
+    # Égalité réelle du parcours : premier qui répond obtient
+    # le fichier, message terrain seulement.
     os.unlink(admin.RECOVERY_WINDOW)
     os.unlink(admin.RECOVERY_BT_TEST)
     admin._bt_visible_candidates = lambda: (
         {STRANGER: {"bt_discovered"},
          "22:33:44:55:66:77": {"bt_discovered"}}, {}, {})
-    admin._obex_push = lambda *args, **kwargs: (_ for _ in ()).throw(
-        AssertionError("envoi malgré égalité"))
+    admin._bt_is_paired = lambda mac: True
+    admin._obex_push = lambda mac, text, filename="x": (
+        mac == STRANGER, "" if mac == STRANGER else "attente")
     ok, _msg = admin.recovery_bt_test("")
     assert ok
     for _ in range(50):
@@ -175,13 +176,59 @@ with tempfile.TemporaryDirectory() as tmp:
         if state.get("state") in ("ok", "err"):
             break
         time.sleep(0.1)
-    assert state.get("state") == "err", state
+    assert state.get("state") == "ok", state
     assert state.get("message") == (
-        "Plusieurs téléphones possibles : rien envoyé. "
-        "Rapprochez votre téléphone de la carte, associez "
-        "droneviewer si proposé, puis réessayez."), state
-    assert "confirmed_mac" not in state, state
+        "Fichier de test envoyé. Vérifiez son arrivée sur "
+        "votre téléphone."), state
+    assert state.get("confirmed_mac") == STRANGER, state
 print("Recuperation sans appui PWR OK.")
+
+# Association initiée par la carte puis envoi réessayé :
+# téléphone désappairé, association acceptée, premier envoi
+# manqué, deuxième réussi, sans réappuyer. Messages sobres.
+orig_get_int = admin.dvconfig.get_int
+admin.dvconfig.get_int = lambda key, default=0: (
+    5 if key == "DV_RECOVERY_RETRY_SEC" else
+    1 if key == "DV_RECOVERY_RETRY_INTERVAL_SEC" else
+    orig_get_int(key, default))
+paired = {"ok": False}
+pushes = {"n": 0}
+messages = []
+admin._bt_is_paired = lambda mac: paired["ok"]
+def fake_pair(mac):
+    paired["ok"] = True
+    return True, False, "association reussie"
+admin._bt_pair = fake_pair
+def flaky_push(mac, text, filename="x"):
+    pushes["n"] += 1
+    return (pushes["n"] >= 2), "" if pushes["n"] >= 2 else "attente"
+admin._obex_push = flaky_push
+admin._recovery_cancel["test"].clear()
+ok, message, winner = admin._push_with_pairing(
+    BT_MAC, "test", "droneviewer-test.txt", "test",
+    messages.append)
+assert ok and pushes["n"] == 2, (ok, message, pushes)
+assert winner == BT_MAC, winner
+assert any("En attente de réponse" in m for m in messages), messages
+assert not any("score" in m or ".." in m for m in messages), messages
+# Refus clair d'association : arrêt immédiat, rien envoyé.
+paired["ok"] = False
+pushes["n"] = 0
+admin._bt_pair = lambda mac: (False, True, "AuthenticationCanceled")
+ok, message, winner = admin._push_with_pairing(
+    BT_MAC, "test", "droneviewer-test.txt", "test",
+    messages.append)
+assert not ok and pushes["n"] == 0, (ok, message, pushes)
+assert message.startswith("Association refusée"), message
+# Annulation : arrêt avant toute tentative.
+admin._recovery_cancel["test"].set()
+ok, message, winner = admin._push_with_pairing(
+    BT_MAC, "test", "droneviewer-test.txt", "test",
+    messages.append)
+assert not ok and message == "Annulé. Rien activé.", message
+admin._recovery_cancel["test"].clear()
+admin.dvconfig.get_int = orig_get_int
+print("Recuperation association initiee et reessais OK.")
 
 # Agent d'association : accepte tout, journal sans MAC complète.
 import bt_agent
