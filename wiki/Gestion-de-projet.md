@@ -61,7 +61,7 @@ annonçaient déjà les choix de 2026.
   l'administration, licences MIT et CC BY 4.0, simulation de
   reproduction des deux modes de déploiement, administration
   réorganisée par rubriques repliables selon le contexte,
-  onglets Météo, Wiki et News, volet social repensé en
+  onglets Météo, Wiki, News et Social, volet social repensé en
   rendez-vous agenda.
 - **20 décembre 2026** — identité du projet et cadre de
   délégation documentés, runbook de mise en place, page

@@ -1,7 +1,7 @@
 # Fonctionnalité sociale et droneviewer-server (conception)
 
 Statut : serveur développé et testé localement dans `server/`,
-bloc Social présent dans l'admin, rien n'est publié ni déployé.
+onglet Social présent dans l'admin, rien n'est publié ni déployé.
 
 ## Idée
 
@@ -53,7 +53,7 @@ Rien d'autre.
 
 ## Avertissement, affiché avant toute publication
 
-Texte à valider, affiché dans le bloc Social, case à cocher
+Texte à valider, affiché dans l'onglet Social, case à cocher
 obligatoire avant le premier envoi :
 
 > En publiant, votre pseudo et votre position deviennent publics :
@@ -90,7 +90,7 @@ obligatoire avant le premier envoi :
 
 ## Contribution à Drone-Spot
 
-Case à cocher optionnelle dans le bloc Social : « Contribuer à
+Case à cocher optionnelle dans l'onglet Social : « Contribuer à
 [drone-spot.tech](https://www.drone-spot.tech/) », communauté qui
 recense les spots de vol et la réglementation aérienne. Sans API
 publique connue de leur côté, la contribution réaliste est un lien
