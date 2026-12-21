@@ -278,6 +278,39 @@ ok, message, winner = admin._push_with_pairing(
     messages.append)
 assert not ok and message == "Annulé. Rien activé.", message
 admin._recovery_cancel["test"].clear()
+# Association résiduelle : le téléphone a oublié la carte, la
+# carte le croit encore appairé, l'envoi est refusé. La carte
+# oublie l'ancien lien une fois, redemande l'association, puis
+# l'envoi passe, sans attendre dans le vide.
+admin.dvconfig.get_int = lambda key, default=0: (
+    5 if key == "DV_RECOVERY_RETRY_SEC" else
+    1 if key == "DV_RECOVERY_RETRY_INTERVAL_SEC" else
+    orig_get_int(key, default))
+paired["ok"] = True
+pushes["n"] = 0
+forgets = {"n": 0}
+admin._bt_is_paired = lambda mac: paired["ok"]
+def fake_forget(mac):
+    forgets["n"] += 1
+    paired["ok"] = False
+    return True
+admin._bt_forget = fake_forget
+admin._bt_pair = fake_pair
+def stale_push(mac, text, filename="x"):
+    pushes["n"] += 1
+    if pushes["n"] == 1:
+        return False, ("Connexion Bluetooth impossible. "
+                       "Ouvrez l'écran Bluetooth du téléphone.")
+    return True, ""
+admin._obex_push = stale_push
+messages.clear()
+ok, message, winner = admin._push_with_pairing(
+    BT_MAC, "test", "droneviewer-test.txt", "test",
+    messages.append)
+assert ok and winner == BT_MAC, (ok, message, winner)
+assert forgets["n"] == 1 and pushes["n"] == 2, (forgets, pushes)
+assert any("Association à refaire" in m for m in messages), messages
+assert not any("score" in m or ".." in m for m in messages), messages
 admin.dvconfig.get_int = orig_get_int
 print("Recuperation association initiee et reessais OK.")
 

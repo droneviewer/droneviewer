@@ -859,6 +859,23 @@ def _bt_is_paired(mac):
     return "Paired: yes" in out
 
 
+def _bt_forget(mac):
+    """Oublie une association résiduelle côté carte. Cas réel :
+    l'opérateur a désassocié la carte sur son téléphone, la
+    carte croit encore le téléphone appairé, elle ne demande
+    donc aucune association et l'envoi du fichier est refusé
+    en silence. Oublier l'ancien lien permet de redemander
+    l'association dans les deux sens. L'historique passé est
+    conservé, seul l'état actuel passe à désappairé."""
+    try:
+        subprocess.run(["bluetoothctl", "remove", mac],
+                       capture_output=True, text=True, timeout=15)
+    except Exception:
+        pass
+    sync_bt_pairing_history()
+    return not _bt_is_paired(mac)
+
+
 def _bt_pair(mac):
     """La carte initie l'association vers le téléphone retenu.
     Retourne (appairé, refus clair, détail journal). L'opérateur
@@ -868,6 +885,20 @@ def _bt_pair(mac):
     if _bt_is_paired(mac):
         record_bt_pairing(mac)
         return True, False, "deja appaire"
+    # Adaptateur prêt et téléphone revu : après l'oubli d'une
+    # ancienne association, l'appareil a disparu de BlueZ, un
+    # balayage court le retrouve, écran Bluetooth du téléphone
+    # ouvert. Sans ça, pair répond « device not available » et
+    # aucune demande n'arrive sur le téléphone.
+    for cmd in (["bluetoothctl", "power", "on"],
+                ["bluetoothctl", "pairable", "on"],
+                ["bluetoothctl", "discoverable", "on"],
+                ["bluetoothctl", "--timeout", "8", "scan", "on"]):
+        try:
+            subprocess.run(cmd, capture_output=True, text=True,
+                           timeout=15)
+        except Exception:
+            pass
     try:
         result = subprocess.run(
             ["bluetoothctl", "--timeout", "30", "pair", mac],
@@ -922,6 +953,7 @@ def _push_with_pairing(candidates, text, filename, kind,
 
     def worker(mac):
         attempt = 0
+        stale_reset = False
         try:
             while not stop.is_set() and not cancel.is_set() \
                     and time.time() < deadline:
@@ -963,6 +995,26 @@ def _push_with_pairing(candidates, text, filename, kind,
                         stop.set()
                         return
                     note(detail)
+                    if not stale_reset and detail.startswith(
+                            "Connexion Bluetooth impossible"):
+                        # Association résiduelle probable : le
+                        # téléphone a oublié la carte, la carte
+                        # le croit encore appairé et ne demande
+                        # rien. On oublie l'ancien lien côté
+                        # carte, une seule fois, et la boucle
+                        # redemande aussitôt l'association au
+                        # téléphone au lieu d'attendre dans le
+                        # vide. Historique passé conservé.
+                        stale_reset = True
+                        _bt_forget(mac)
+                        _recovery_journal(
+                            "%s ancienne association oubliee, "
+                            "appareil ..%s, nouvelle demande"
+                            % (kind, mac[-5:]))
+                        on_message(
+                            "Association à refaire : acceptez "
+                            "la demande sur votre téléphone…")
+                        continue
                 # Pause bornée, réveil immédiat si un autre
                 # candidat a répondu ou si annulation.
                 wait_until = min(deadline, time.time() + interval)
@@ -1434,7 +1486,11 @@ def load(path, default):
 
 
 def save(path, data, mode=0o600):
-    tmp = path + ".tmp"
+    # Temporaire unique par fil : plusieurs candidats Bluetooth
+    # sollicités en parallèle écrivent le même état, un nom
+    # partagé les faisait se marcher dessus et tuait un fil.
+    tmp = "%s.tmp.%d.%d" % (path, os.getpid(),
+                            threading.get_ident())
     with open(tmp, "w") as f:
         json.dump(data, f, indent=2)
     os.chmod(tmp, mode)

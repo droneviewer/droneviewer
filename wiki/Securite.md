@@ -28,7 +28,10 @@ apparente est assumée et nécessaire. Elle est bornée :
   préparer à l'avance, association préalable non requise :
   d'abord « Test BT MAC », la carte demande elle-même
   l'association si besoin, l'opérateur accepte sur son
-  téléphone, puis fichier de test sans secret poussé par la
+  téléphone ; si le téléphone a désassocié la carte, elle
+  oublie son ancienne association résiduelle et redemande,
+  association possible dans les deux sens. Puis fichier de
+  test sans secret poussé par la
   carte vers le téléphone retenu, envoi réessayé pendant
   5 minutes, annulation possible. Si plusieurs téléphones sont
   possibles, le premier qui répond et accepte obtient le

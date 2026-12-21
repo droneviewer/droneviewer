@@ -80,7 +80,9 @@ bouton « Test BT MAC », qui ouvre lui-même la fenêtre Bluetooth.
 Pas besoin d'avoir associé le téléphone avant : si besoin, la
 carte demande elle-même l'association, acceptez sur le téléphone
 (le nom Bluetooth affiché dépend du mode, client ou point
-d'accès). Puis elle pousse un fichier de test sans secret,
+d'accès). Si vous aviez désassocié la carte sur le téléphone,
+elle oublie son ancienne association et redemande : acceptez
+la nouvelle demande, dans un sens comme dans l'autre. Puis elle pousse un fichier de test sans secret,
 `droneviewer-test.txt`, vers le téléphone retenu et réessaie
 pendant 5 minutes : acceptez le fichier, sans réappuyer.
 Bouton « Annuler » si besoin. Aucun mot de passe n'est créé par
