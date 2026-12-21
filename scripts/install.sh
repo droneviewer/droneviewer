@@ -106,7 +106,7 @@ done
 # dans /etc/droneviewer/droneviewer.conf, jamais ecrasees ici.
 install -m 0644 "$REPO_DIR/config/droneviewer.conf" \
   /usr/local/lib/droneviewer/droneviewer.conf
-for f in index.html index-minimal.html style.css config.js; do
+for f in index.html index-minimal.html style.css config.js header.jpg favicon.ico; do
   install -m 0644 "$APP_FILES/portal/$f" "/usr/local/share/droneviewer/portal/$f"
 done
 install -m 0644 "$APP_FILES/admin/analytics.html" \

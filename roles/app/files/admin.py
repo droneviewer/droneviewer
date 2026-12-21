@@ -2413,6 +2413,7 @@ def update_status():
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>droneviewer admin</title>
+<link rel='icon' type='image/x-icon' href='/favicon.ico'>
 <style>*{{box-sizing:border-box}}
 body{{display:flex;flex-direction:column;margin:0 auto;padding:1rem 1rem 1.5rem;max-width:44rem;
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -3308,6 +3309,7 @@ class Handler(BaseHTTPRequestHandler):
                    "charset=\"utf-8\"><meta name=\"viewport\" "
                    "content=\"width=device-width,initial-scale=1\">"
                    "<title>droneviewer — nouveau mot de passe</title>"
+                   "<link rel='icon' type='image/x-icon' href='/favicon.ico'>"
                    "<style>*{box-sizing:border-box}body{margin:0;"
                    "font-family:system-ui,-apple-system,sans-serif;"
                    "background:#0b0f14;color:#eef4f9}"
@@ -3500,7 +3502,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, "<!doctype html><html lang=\"fr\"><head><meta "
                    "charset=\"utf-8\"><meta name=\"viewport\" "
                    "content=\"width=device-width,initial-scale=1\">"
-                   "<title>droneviewer — récupération</title><style>"
+                   "<title>droneviewer — récupération</title><link rel='icon' type='image/x-icon' href='/favicon.ico'><style>"
                    "*{box-sizing:border-box}body{margin:0;"
                    "font-family:system-ui,-apple-system,sans-serif;"
                    "background:#0b0f14;color:#eef4f9}"
@@ -3621,6 +3623,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/favicon.ico":
+            # Public, sans authentification : l'onglet doit montrer
+            # le symbole meme avant connexion admin.
+            try:
+                with open(CONF["DV_PORTAL_DIR"] + "/favicon.ico",
+                          "rb") as f:
+                    data = f.read()
+            except OSError:
+                self._send(404, "absent", "text/plain")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/x-icon")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control",
+                             "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/recovery":
             self._recovery_page()
             return
@@ -3672,7 +3692,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, "<!doctype html><html lang='fr'><head>"
                        "<meta charset='utf-8'><meta name='viewport' "
                        "content='width=device-width,initial-scale=1'>"
-                       "<title>droneviewer galerie</title><style>"
+                       "<title>droneviewer galerie</title><link rel='icon' type='image/x-icon' href='/favicon.ico'><style>"
                        "body{font-family:system-ui,sans-serif;margin:1rem}"
                        "ul{display:grid;grid-template-columns:"
                        "repeat(auto-fill,minmax(220px,1fr));gap:1rem;"
@@ -3735,7 +3755,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, "<!doctype html><html lang='fr'><head>"
                            "<meta charset='utf-8'><meta name='viewport' "
                            "content='width=device-width,initial-scale=1'>"
-                           "<title>" + html.escape(name) + "</title></head>"
+                           "<title>" + html.escape(name) + "</title>"
+                           "<link rel='icon' type='image/x-icon' href='/favicon.ico'></head>"
                            "<body style='margin:0;background:#000'>"
                            "<video controls autoplay playsinline "
                            "style='width:100vw;height:100vh' "
