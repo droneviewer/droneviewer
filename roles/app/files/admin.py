@@ -2435,14 +2435,18 @@ details.card.subcard{{background:#0b0f14;margin:.6rem 0 .2rem}}
 details.card.subcard>summary{{font-size:.95rem}}
 [hidden]{{display:none!important}}
 .tabs{{display:flex;gap:0;margin:.6rem 0 0;border-bottom:2px solid #22344a}}
-.tabs button{{flex:1;background:transparent;border:1px solid transparent;
-border-bottom:0;border-radius:.7rem .7rem 0 0;color:#9fb6c9;
-padding:.65rem .4rem;margin:0 0 -2px;font-weight:700}}
+.tabs button{{flex:1 1 0;min-width:0;background:transparent;
+border:1px solid transparent;border-bottom:0;
+border-radius:.7rem .7rem 0 0;color:#9fb6c9;position:relative;
+padding:.65rem .1rem;margin:0 0 -2px;font-weight:700;
+font-size:.88rem;letter-spacing:-.02em;white-space:nowrap}}
 .tabs button[aria-selected="true"]{{background:#121c26;color:#fff;
 border-color:#22344a;box-shadow:inset 0 3px 0 #1f8fff}}
 .tabpanel{{background:#121c26;border:1px solid #22344a;border-top:0;
 border-radius:0 0 .8rem .8rem;padding:.8rem .9rem;margin:0 0 .6rem}}
-#tab-admin{{display:flex;flex-direction:column}}
+#tab-vol,#tab-systeme{{display:flex;flex-direction:column}}
+.tabs button .dot{{position:absolute;top:.3rem;right:.2rem;width:.5rem;
+height:.5rem;border-radius:50%;background:#e0a800}}
 .kpbar{{height:.7rem;border-radius:.35rem;background:linear-gradient(
 90deg,#2ecc71 0 44%,#e0a800 44% 66%,#e74c3c 66% 100%);position:relative}}
 .kpmark{{position:absolute;top:-.2rem;width:.25rem;height:1.1rem;
@@ -2501,16 +2505,19 @@ if(location.port==="{admin_port}")a.href=location.protocol+"//"+
 location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";}})();
 </script>
 <nav class="tabs" role="tablist">
-<button role="tab" id="btn-admin" aria-selected="true"
-onclick="showTab('admin')">Admin</button>
+<button role="tab" id="btn-vol" aria-selected="true"
+onclick="showTab('vol')">Vol</button>
 <button role="tab" id="btn-meteo" aria-selected="false"
 onclick="showTab('meteo')">Météo</button>
-<button role="tab" id="btn-wiki" aria-selected="false"
-onclick="showTab('wiki')">Wiki</button>
-<button role="tab" id="btn-news" aria-selected="false"
-onclick="showTab('news')">News</button>
 <button role="tab" id="btn-social" aria-selected="false"
 onclick="showTab('social')">Social</button>
+<button role="tab" id="btn-news" aria-selected="false"
+onclick="showTab('news')">News</button>
+<button role="tab" id="btn-wiki" aria-selected="false"
+onclick="showTab('wiki')">Wiki</button>
+<button role="tab" id="btn-systeme" aria-selected="false"
+onclick="showTab('systeme')">Système<span class="dot" id="upd-dot"
+hidden aria-hidden="true"></span></button>
 </nav>
 <div id="tab-meteo" class="tabpanel" hidden>
 <h2>Météo et conditions de vol</h2>
@@ -2591,7 +2598,7 @@ côtés. Sous votre responsabilité.</p>
 <form method="post" action="/social/stop" style="display:inline">
 <button>Terminer ma session</button></form>
 <p>Publication : internet requis (IG en AP, box en client —
-<a href="#ssid" onclick="showTab(&quot;admin&quot;)">Wi-Fi connus</a>).</p>
+<a href="#ssid" onclick="return dvGo(&quot;vol&quot;,&quot;ssid&quot;)">Wi-Fi connus</a>).</p>
 <script>
 
 (function(){{
@@ -2679,7 +2686,7 @@ e.target.submit();
 }});
 </script>
 </div>
-<div id="tab-admin">
+<div id="tab-vol" class="tabpanel">
 <script>
 function paintInet(ok){{var e=document.getElementById("inet");
 e.style.color=ok?"#22c55e":"#ef4444";
@@ -2718,8 +2725,8 @@ document.getElementById("now").innerHTML=lines.join("<br>");
 }}).catch(function(){{}});}}
 pollNow();setInterval(pollNow,3000);
 </script>
-<p><a href="/media">🎞️ Galerie vidéos enregistrées</a> · <a href="/analytics">📊 Analytics / dashboard troubleshoot</a></p>
-<p>État : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo : <b>{engine}</b>
+<p><a href="/media">🎞️ Galerie vidéos enregistrées</a></p>
+<p>État : <b>{mode}</b> — IP : <b>{ip}</b>
 — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
 <script>window.addEventListener("pageshow",function(e){{
@@ -2732,9 +2739,10 @@ if(e.persisted)location.reload();}});</script>
 <button>Enregistrer l'internet gateway</button></form>
 <p>État internet gateway : <b id="igstate">{ig_state}</b></p>
 <p>IG = internet pour la carte seule en mode AP (hotspot du
-téléphone) : <a href="#relais">relais</a>,
+téléphone) : <a href="#relais"
+onclick="return dvGo(&quot;vol&quot;,&quot;relais&quot;)">relais</a>,
 <a href="#social" onclick="showTab(&quot;social&quot;)">Social</a>,
-<a href="#maj">mise à jour</a>, météo. Le direct local n'en a
+<a href="#maj" onclick="return dvGo(&quot;systeme&quot;,&quot;maj&quot;)">mise à jour</a>, météo. Le direct local n'en a
 pas besoin.</p>
 <form method="post" action="/networks/add">
 <input name="ssid" placeholder="SSID" required>
@@ -2748,13 +2756,6 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <button>Basculer le mode Wi-Fi (AP ↔ client)</button>
 </form>
 <p>Comme le bouton PWR : bascule immédiate.</p></details>
-<details class="card"{open_engine} style="order:{ord_moteur}"><summary id="moteur">Moteur vidéo</summary>
-<form method="post" action="/engine">
-<select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
-<option value="mediamtx"{sel_mediamtx}>MediaMTX (test comparatif)</option></select>
-<button title="Redémarre le serveur vidéo : à éviter pendant un flux, les spectateurs perdront l'image quelques secondes">Basculer (redémarre le serveur vidéo)</button></form>
-<p>Flux DJI Fly (RTMP personnalisé) : <code>{rtmp_ap_url}</code>
-(en mode AP) ou <code>{rtmp_local_url}</code>.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD</summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
@@ -2778,26 +2779,33 @@ transcodage dès flux + internet. Clé stockée en secret, jamais
 réaffichée. <b>Consomme la 5G</b> (~3 Mbit/s en 720P). YouTube :
 cocher la piste audio silencieuse. URL vide + Enregistrer =
 destination conservée.</p></details>
-<details class="card" style="order:{ord_services}"><summary id="services">Services</summary>
-<p>DLNA (hors vol) et Bluetooth arrêtés pendant un flux ;
-démarrage forcé ici si besoin.</p>
-<table><tr><th>Service</th><th>État</th><th></th></tr>{svc_rows}</table>
+<details class="card" style="order:{ord_dlna}"><summary id="dlna">DLNA — galerie sur TV (hors vol)</summary>
+<p>Arrêté pendant un flux ; démarrage forcé ici si besoin.</p>
+<table><tr><th>Service</th><th>État</th><th></th></tr>{svc_dlna_rows}</table>
 </details>
-<details class="card" style="order:{ord_maj}"><summary id="maj">Mise à jour
+<details class="card" style="order:{ord_demo}"><summary id="demo">Mode démo</summary>
+<p>État : <b>{demo_state}</b></p>
+<form method="post" action="/demo">
+<select name="file">{demo_options}</select>
+<button name="action" value="start">Lancer</button>
+<button name="action" value="stop">Arrêter</button>
+</form>
+<p>Vidéo de la galerie en boucle. Un vrai flux DJI l'arrête.</p>
+</details>
+</div>
+<div id="tab-systeme" class="tabpanel" hidden>
+<p>État carte : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo :
+<b>{engine}</b> — flux actif : {stream}{clients_note}</p>
+<p>Adresse sur ce réseau : {url_line}</p>
+<p><a href="/analytics">📊 Analytics / dashboard troubleshoot</a></p>
+<details class="card" style="order:1"><summary id="maj">Mise à jour
 · <span id="updpending">commits en attente : vérification…</span>
 · <button type="button" style="padding:.15rem .5rem;font-size:.85rem"
 onclick="event.preventDefault();event.stopPropagation();showTab('news')">News</button></summary>
 <p>Version installée : <b>{version}</b>{installed_commit_note}</p>
-<p><b>Jamais automatique :</b> seulement sur votre intention.</p>
 <p id="updnet">Internet : vérification…</p>
 <p>Dépôt source : <a href="{update_repo_url}" target="_blank"
 rel="noopener">{update_repo_url}</a></p>
-<form method="post" action="/update">
-<label>URL du dépôt source<br>
-<input class="wide" type="text" name="source" value="{update_source}"
-placeholder="{update_repo_url}"></label>
-<button name="action" value="save-source">Enregistrer l'URL source</button>
-</form>
 <p id="updstate">état inconnu</p>
 <form method="post" action="/update" style="display:inline">
 <button name="action" value="check" data-needs="internet">Vérifier les mises à jour</button>
@@ -2806,10 +2814,12 @@ placeholder="{update_repo_url}"></label>
 onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarreront, ne pas lancer pendant un vol.')">
 <button name="action" value="apply" data-needs="internet">Mettre à jour</button>
 </form>
-<p>Dernière release, checksum vérifié, retour auto si échec.
-Config, réseaux et vidéos intacts. Refusé pendant un flux.</p>
-<p>Sauvegarde locale légère : le code actuel est copié sur la carte
-avant installation, les deux dernières copies sont conservées.</p>
+<form method="post" action="/update">
+<label>URL du dépôt source<br>
+<input class="wide" type="text" name="source" value="{update_source}"
+placeholder="{update_repo_url}"></label>
+<button name="action" value="save-source">Enregistrer l'URL source</button>
+</form>
 <details class="card subcard"><summary id="retour-arriere">Retour en arrière</summary>
 <p>Commit précédent, non releasé. Sauvegarde avant, retour si
 échec. Refusé pendant un flux.</p>
@@ -2830,19 +2840,27 @@ else if(d.pending_commits===0)
 p.textContent="code à jour · 0 commit en attente";
 else p.textContent=d.pending_commits
 +(d.pending_commits>1?" commits en attente":" commit en attente");
+var dot=document.getElementById("upd-dot");
+if(dot)dot.hidden=!(d.pending_commits>0);
+var bs=document.getElementById("btn-systeme");
+if(bs)bs.title=d.pending_commits>0
+?d.pending_commits+" commit(s) en attente, voir Mise à jour":"";
 }}).catch(function(){{}});}}
 pollUpd();setInterval(pollUpd,3000);
 </script></details>
-<details class="card" style="order:{ord_demo}"><summary id="demo">Mode démo</summary>
-<p>État : <b>{demo_state}</b></p>
-<form method="post" action="/demo">
-<select name="file">{demo_options}</select>
-<button name="action" value="start">Lancer</button>
-<button name="action" value="stop">Arrêter</button>
-</form>
-<p>Vidéo de la galerie en boucle. Un vrai flux DJI l'arrête.</p>
+<details class="card"{open_engine} style="order:2"><summary id="moteur">Moteur vidéo</summary>
+<form method="post" action="/engine">
+<select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
+<option value="mediamtx"{sel_mediamtx}>MediaMTX (test comparatif)</option></select>
+<button title="Redémarre le serveur vidéo : à éviter pendant un flux, les spectateurs perdront l'image quelques secondes">Basculer (redémarre le serveur vidéo)</button></form>
+<p>Flux DJI Fly (RTMP personnalisé) : <code>{rtmp_ap_url}</code>
+(en mode AP) ou <code>{rtmp_local_url}</code>.</p></details>
+<details class="card" style="order:3"><summary id="services">Services techniques</summary>
+<p>Bluetooth arrêté pendant un flux ; démarrage forcé ici si
+besoin. Le DLNA (galerie sur TV) est dans l'onglet Vol.</p>
+<table><tr><th>Service</th><th>État</th><th></th></tr>{svc_sys_rows}</table>
 </details>
-<details class="card" style="order:{ord_acces}"><summary id="motdepasse">Accès à l'administration</summary>
+<details class="card" style="order:4"><summary id="motdepasse">Accès à l'administration</summary>
 <form method="post" action="/admin-port">
 <label><input type="checkbox" name="expose" value="1"{admin_port_checked}>
 Exposer aussi l'admin sur le port {admin_port}</label>
@@ -2915,7 +2933,7 @@ dvSync(d);}})
 pollBt();setInterval(pollBt,3000);setInterval(dvTick,250);
 </script>
 {cert_info}</details>
-<details class="card danger" style="order:{ord_systeme}"><summary id="systeme">Système — redémarrage / arrêt</summary>
+<details class="card danger" style="order:5"><summary id="systeme">Système — redémarrage / arrêt</summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
 <button name="action" value="reboot">Redémarrer</button>
@@ -2924,7 +2942,10 @@ pollBt();setInterval(pollBt,3000);setInterval(dvTick,250);
 </div>
 <script>
 function showTab(name){{
-["admin","meteo","wiki","news","social"].forEach(function(n){{
+if(name==="admin")name="vol";
+if(["vol","meteo","social","news","wiki","systeme"].indexOf(name)<0)
+name="vol";
+["vol","meteo","social","news","wiki","systeme"].forEach(function(n){{
 document.getElementById("tab-"+n).hidden=name!==n;
 document.getElementById("btn-"+n).setAttribute(
 "aria-selected",name===n);
@@ -3031,7 +3052,7 @@ if(w)html+="<p><b>"+Math.round(w.temperature_2m)+" °C</b> · vent "
 +Math.round(w.wind_gusts_10m)+" km/h · pluie "
 +w.precipitation+" mm</p>";
 else html+="<p>Météo indisponible : droneviewer a-t-il internet ? "
-+'<a href="#ssid" onclick="showTab(&quot;admin&quot;)">Voir Internet Gateway</a></p>';
++'<a href="#ssid" onclick="return dvGo(&quot;vol&quot;,&quot;ssid&quot;)">Voir Internet Gateway</a></p>';
 if(h&&h.time){{html+="<table><tr><th>Heure</th><th>Vent</th>"
 +"<th>Rafales</th><th>Pluie %</th><th>Visibilité</th></tr>";
 for(var i=0;i<h.time.length;i++)html+="<tr><td>"
@@ -3100,11 +3121,11 @@ setTimeout(function(){{if(d.parentNode)d.remove();}},8000);
 }}
 window.dvToast=dvToast;
 function dvCurrentTab(){{
-var t=["admin","meteo","wiki","news","social"];
+var t=["vol","meteo","social","news","wiki","systeme"];
 for(var i=0;i<t.length;i++)
 if(document.getElementById("btn-"+t[i])
 .getAttribute("aria-selected")==="true")return t[i];
-return "admin";
+return "vol";
 }}
 function dvAnchorFor(form){{
 var det=form.closest("details");
@@ -3151,7 +3172,7 @@ try{{pending=JSON.parse(sessionStorage.getItem("dv-pending")||"null");
 sessionStorage.removeItem("dv-pending");}}catch(e){{}}
 if(pending&&Date.now()-pending.t>180000)pending=null;
 if(pending||tab){{
-showTab((pending&&pending.tab)||tab||"admin");
+showTab((pending&&pending.tab)||tab||"vol");
 if(pending&&pending.open)
 document.querySelectorAll("details.card").forEach(function(det){{
 var sum=det.querySelector("summary[id]");
@@ -3169,12 +3190,24 @@ try{{history.replaceState(null,"",
 location.pathname+location.hash);}}catch(e){{}}
 }}
 }})();
-// Un lien vers une ancre de section ouvre la section visee.
+// Un lien vers une ancre ouvre le bon onglet et la section visee,
+// y compris entre Vol et Systeme (#maj, #ssid, #relais...).
+function dvOpen(id){{var s=document.getElementById(id);if(!s)return false;
+var panel=s.closest(".tabpanel");
+if(panel)showTab(panel.id.replace("tab-",""));
+var n=s;
+while(n){{if(n.tagName==="DETAILS")n.open=true;n=n.parentElement;}}
+s.scrollIntoView();return true;}}
+window.dvGo=function(tab,id){{showTab(tab);dvOpen(id);
+try{{history.replaceState(null,"",location.pathname+"#"+id);}}
+catch(e){{location.hash=id;}}
+return false;}};
 function openAnchor(){{var id=location.hash.slice(1);if(!id)return;
-if(id==="social"){{showTab("social");return;}}
-var s=document.getElementById(id);
-while(s){{if(s.tagName==="DETAILS")s.open=true;
-s=s.parentElement;}}}}
+// #social et #systeme sont aussi des ancres de section : l'element
+// vise d'abord, le nom d'onglet seulement a defaut.
+if(dvOpen(id))return;
+if(["vol","meteo","social","news","wiki","systeme"].indexOf(id)>=0)
+showTab(id);}}
 window.addEventListener("hashchange",openAnchor);openAnchor();
 </script>
 </body></html>"""
@@ -3356,8 +3389,18 @@ class Handler(BaseHTTPRequestHandler):
         if not re.fullmatch(r"[\w-]{1,40}", anchor or ""):
             anchor = ""
         tab = get("_tab")
-        if tab not in ("admin", "meteo", "wiki", "news", "social"):
-            tab = ""
+        if tab == "admin":  # ancien nom de l'onglet Vol
+            tab = "vol"
+        if tab not in ("vol", "meteo", "social", "news", "wiki",
+                       "systeme"):
+            # Sans onglet transmis, l'ancre decide : retour exact
+            # dans Systeme comme dans Vol.
+            tab = {"maj": "systeme", "retour-arriere": "systeme",
+                   "moteur": "systeme", "services": "systeme",
+                   "motdepasse": "systeme", "systeme": "systeme",
+                   "ssid": "vol", "mode": "vol",
+                   "enregistrement": "vol", "relais": "vol",
+                   "dlna": "vol", "demo": "vol"}.get(anchor, "")
         loc = "/?flash=%s&msg=%s" % (
             "ok" if ok else "err", urllib.parse.quote(message))
         if tab:
@@ -3802,7 +3845,8 @@ class Handler(BaseHTTPRequestHandler):
             ig_state = "%s sélectionnée, en attente (mode AP)" % ig_ssid
         else:
             ig_state = "aucune"
-        svc_rows = ""
+        svc_dlna_rows = ""
+        svc_sys_rows = ""
         for key, label, unit in (
                 ("dlna", "DLNA (galerie médias, hors vol)",
                  "droneviewer-dlna.service"),
@@ -3819,12 +3863,16 @@ class Handler(BaseHTTPRequestHandler):
             state_svc = r.stdout.strip() or "?"
             action = "stop" if state_svc == "active" else "start"
             btn = "Arrêter" if action == "stop" else "Démarrer"
-            svc_rows += ("<tr><td>%s</td><td>%s</td><td>"
+            row = ("<tr><td>%s</td><td>%s</td><td>"
                          "<form method='post' action='/service'>"
                          "<input type='hidden' name='service' value='%s'>"
                          "<button name='action' value='%s'>%s</button>"
                          "</form></td></tr>"
                          % (label, html.escape(state_svc), key, action, btn))
+            if key == "dlna":
+                svc_dlna_rows += row
+            else:
+                svc_sys_rows += row
         demo_st = load("/run/droneviewer/demo-state.json", {})
         demo_active = subprocess.run(
             ["systemctl", "is-active", "droneviewer-demo.service"],
@@ -3866,7 +3914,8 @@ class Handler(BaseHTTPRequestHandler):
                     media_used += os.path.getsize(os.path.join(MEDIA, n))
         except OSError:
             pass
-        self._send(200, PAGE.format(svc_rows=svc_rows,
+        self._send(200, PAGE.format(svc_dlna_rows=svc_dlna_rows,
+            svc_sys_rows=svc_sys_rows,
             portal_port=html.escape(str(CONF["DV_PORTAL_PORT"]), quote=True),
             rec_checked=" checked" if rec.get("enabled", True) else "",
             rec_quota=rec.get("quota_gb", 0),
@@ -3910,24 +3959,23 @@ class Handler(BaseHTTPRequestHandler):
             open_engine="",
             open_rec=" open" if state.get("mode") != "ap" else "",
             open_relay=" open" if state.get("mode") == "ap" else "",
-            # Ordre des rubriques, metier (service rendu) avant
-            # technique, selon le mode. AP, streaming live d'abord :
-            # relais, enregistrement, bascule, IG, services utiles
-            # au vol, puis technique. Client, multimedia d'abord :
-            # enregistrement, demo, relais, services (DLNA hors
-            # vol), bascule, reseaux, puis technique. Mise a jour
-            # repliee par defaut dans les deux modes, compteur et
-            # lien News visibles dans son titre. Acces admin et
-            # Systeme toujours en bas. Social est un onglet.
+            # Onglet Vol, coeur terrain seulement (streaming,
+            # multimedia, portail), ordre selon le mode. AP,
+            # streaming live d'abord : relais, enregistrement,
+            # bascule, IG, DLNA, demo. Client, multimedia
+            # d'abord : enregistrement, demo, relais, DLNA,
+            # bascule, reseaux. Le tres systeme (mise a jour,
+            # moteur, services techniques, acces, redemarrage)
+            # vit dans l'onglet Systeme, ordre fixe dans le
+            # gabarit ; pastille sur son bouton si des commits
+            # sont en attente, compteur detaille dans Mise a jour.
             **({"ord_relais": 1, "ord_rec": 2, "ord_mode": 3,
-                "ord_ssid": 4, "ord_services": 5, "ord_moteur": 6,
-                "ord_demo": 7, "ord_maj": 8, "ord_acces": 9,
-                "ord_systeme": 10, "cert_info": cert_info_html()}
+                "ord_ssid": 4, "ord_dlna": 5, "ord_demo": 6,
+                "cert_info": cert_info_html()}
                if state.get("mode") == "ap" else
                {"ord_rec": 1, "ord_demo": 2, "ord_relais": 3,
-                "ord_services": 4, "ord_mode": 5, "ord_ssid": 6,
-                "ord_moteur": 7, "ord_maj": 8, "ord_acces": 9,
-                "ord_systeme": 10, "cert_info": cert_info_html()}),
+                "ord_dlna": 4, "ord_mode": 5, "ord_ssid": 6,
+                "cert_info": cert_info_html()}),
             social_state=html.escape(social_state_text()),
             drone_spot_url=html.escape(CONF["DV_DRONE_SPOT_URL"], quote=True),
             osm_tile_base=CONF["DV_OSM_TILE_BASE"],

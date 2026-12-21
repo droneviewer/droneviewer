@@ -46,26 +46,79 @@ flux, débit, spectateurs, mode Wi-Fi, Internet Gateway, enregistreur,
 relais. Un globe indique l'accès Internet, avec la température météo quand
 elle est connue.
 
-Les rubriques de la page s'ouvrent ou se referment toutes seules selon
+Six onglets : **Vol**, **Météo**, **Social**, **News**, **Wiki**,
+**Système**. Vol, le premier, ne contient que le cœur terrain —
+streaming, multimédia, portail : Now playing, galerie, relais,
+enregistrement, démo, mode Wi-Fi, Wi-Fi connus / Internet Gateway,
+DLNA hors vol. Tout le très système vit dans l'onglet Système, à
+droite : mise à jour et retour en arrière, moteur vidéo, services
+techniques, analytics, accès à l'administration (port 8080, mot de
+passe, récupération), redémarrage / arrêt. Une pastille sur le bouton
+Système signale des commits en attente, sans polluer l'onglet Vol ;
+le compteur détaillé reste dans le titre de la rubrique Mise à jour.
+
+Dans Vol, les rubriques s'ouvrent ou se referment toutes seules selon
 que la carte est en point d'accès ou connectée à un réseau connu : on ne
 voit d'abord que l'utile du moment. Toucher un titre ouvre ou referme la
-rubrique. Les fonctionnalités métier, le service rendu, passent avant
-les fonctionnalités techniques. En point d'accès, le streaming live
-d'abord : relais, enregistrement, bascule, Internet Gateway, services
-utiles au vol. En client, le multimédia d'abord : enregistrement,
-démo, relais, services dont le DLNA hors vol. La rubrique Mise à jour
-est repliée par défaut dans les deux modes ; son titre montre le nombre
-de commits en attente par rapport au code réellement installé sur la
-carte, pas seulement à la dernière release, et un bouton vers
-l'onglet News ; le retour en arrière est dedans.
+rubrique. En point d'accès, le streaming live d'abord : relais,
+enregistrement, bascule, Internet Gateway, DLNA, démo. En client, le
+multimédia d'abord : enregistrement, démo, relais, DLNA, bascule,
+réseaux. La rubrique Mise à jour, dans Système, est repliée par défaut
+dans les deux modes ; son titre montre le nombre de commits en attente
+par rapport au code réellement installé sur la carte, pas seulement à
+la dernière release, et un bouton vers l'onglet News ; le retour en
+arrière est dedans.
+
+### Mise à jour, en détail
+
+Rien n'est automatique : la carte ne se met à jour que sur le bouton
+**Mettre à jour** de la rubrique Mise à jour (onglet Système), carte
+connectée à internet, et c'est refusé pendant un flux. Le bouton
+**Vérifier les mises à jour** ne fait que comparer. Le champ de
+réglage de l'URL du dépôt source, sous ces boutons, ne sert qu'à
+pointer vers un autre dépôt ou un manifeste de release.
+
+Ensuite, dans l'ordre : la carte tire la dernière release publiée du
+dépôt source ; si l'archive de release et son fichier `.sha256` sont
+publiés, le checksum SHA-256 est vérifié avant toute installation
+(un checksum différent refuse la mise à jour ; sans checksum publié,
+l'archive source GitHub est utilisée et l'absence de checksum est
+signalée dans l'état affiché). Le code Python téléchargé est
+contrôlé syntaxiquement avant de toucher à l'installation.
+
+Juste avant d'installer, sauvegarde locale légère du code actuel sur
+la carte, dans
+`/var/lib/droneviewer/backup-<version-installée>-<AAAAMMJJ-HHMMSS>/`
+(par exemple `backup-0.9.0-20261221-010954`) : elle contient `app/`
+(copie de `/usr/local/lib/droneviewer`), `portal/` (assets du
+portail), `version` et, s'il existe, `installed-commit`. Code
+seulement, pas les données. Rotation : les deux dernières copies
+sont conservées (`DV_UPDATE_BACKUP_KEEP=2` dans
+`droneviewer.conf`), les plus anciennes de ces dossiers `backup-*`
+sont effacées ; rien d'autre dans `/var/lib/droneviewer` n'est
+touché par cette rotation.
+
+L'installation ne touche que le code applicatif
+(`/usr/local/lib/droneviewer`, assets portail et dashboard
+analytics, `droneviewer-set-password`, fichier de version).
+Configuration, secrets, réseaux Wi-Fi connus, enregistrements vidéo
+et données analytics restent intacts. Unités systemd et paquets
+système sont hors périmètre : ils passent par le playbook Ansible ou
+le script d'installation. Les services redémarrent, leur santé est
+contrôlée, et en cas d'échec la carte revient automatiquement à la
+copie locale ci-dessus puis redémarre ; si même ce retour échoue, la
+copie reste sur la carte au chemin indiqué. Le retour en arrière sur
+un commit précédent, dans la même rubrique, suit les mêmes
+garde-fous : sauvegarde avant, contrôle de santé, retour si échec,
+refusé pendant un flux.
 
 Chaque bouton d'action affiche « En cours… », puis la page revient
 exactement où elle était — même onglet, même rubrique, même position —
 avec un bandeau de résultat horodaté, succès ou échec. Pas de retour en
 haut de page, pas de double envoi.
 
-Dans la rubrique « Accès à l'administration », en bas de l'onglet
-Admin, une case « Exposer aussi l'admin sur le port 8080 », cochée par
+Dans la rubrique « Accès à l'administration », dans l'onglet
+Système, une case « Exposer aussi l'admin sur le port 8080 », cochée par
 défaut : l'admin répond alors aussi en direct sur ce port depuis le
 réseau local ou le point d'accès, protégée par son mot de passe.
 Décochée, elle n'écoute qu'en local sur la carte et reste accessible

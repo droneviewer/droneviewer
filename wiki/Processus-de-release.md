@@ -36,11 +36,15 @@ du code non éprouvé.
    **Mise à jour** — la carte tire la dernière release publiée,
    vérifie le checksum, installe, redémarre et revient en arrière
    toute seule si quelque chose casse (copie locale légère du code
-   précédent sur la carte, deux dernières conservées). Jamais
+   précédent sur la carte, dans
+   `/var/lib/droneviewer/backup-<version-installée>-<AAAAMMJJ-HHMMSS>/`
+   — `app/`, `portal/`, `version`, `installed-commit` — deux
+   dernières conservées, détail dans le mode d'emploi organisateur). Jamais
    pendant un flux, jamais automatique : seulement sur intention
    explicite, carte connectée à internet. L'admin montre l'URL
-   complète du dépôt, le compteur de commits en attente de synchro
-   et un lien vers l'onglet News. Sous-section repliable
+   complète du dépôt, le compteur de commits en attente par rapport
+   au commit réellement installé, enregistré à chaque déploiement,
+   mise à jour ou retour en arrière, et un lien vers l'onglet News. Sous-section repliable
    **Retour en arrière**, repliée par défaut dans la section
    Mise à jour : repartir sur un commit précédent choisi dans la
    liste, non releasé, mêmes garde-fous.
