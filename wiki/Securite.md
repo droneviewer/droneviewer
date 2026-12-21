@@ -19,8 +19,14 @@ apparente est assumée et nécessaire. Elle est bornée :
 - les secrets vivent dans des fichiers 600 root : réseaux
   connus, URL de relais, jeton social, configuration de mise
   à jour ;
-- l'accès système est par clé SSH, le mot de passe de secours
-  est haché, jamais en clair ;
+- l'accès système recommandé est la clé SSH, sans saisie de
+  mot de passe, dès la première installation ; l'authentification
+  SSH par mot de passe reste autorisée, avertissement : c'est le
+  même mot de passe que l'admin web, un seul secret partout,
+  à choisir robuste. Changement dans l'admin, par Bluetooth ou
+  par `passwd` en SSH : le même est posé partout, effet immédiat,
+  hash seul, jamais en clair. La clé reste le garde-fou,
+  utilisable sans mot de passe dans tous les cas ;
 - la récupération du mot de passe admin est accessible depuis
   la partie publique du portail, sans compte, sans appui sur la
   carte : le bouton « Test BT MAC » ouvre la fenêtre Bluetooth
@@ -87,9 +93,11 @@ apparente est assumée et nécessaire. Elle est bornée :
   par clé ou téléphone Android.
   Réinitialisation SSH par clé déjà installée :
   `sudo droneviewer-set-password`, invite masquée deux fois,
-  8 caractères minimum, même mot de passe admin et secours SSH,
-  hash seul, effet immédiat, temporaire actif invalidé. Sans
-  clé ni mot de passe, cette voie est fermée.
+  8 caractères minimum, même mot de passe admin et SSH, hash
+  seul, effet immédiat, temporaire actif invalidé. Un `passwd`
+  en SSH met aussi l'admin à jour, et un changement admin ou
+  Bluetooth pose le même sur le compte système. Sans clé ni
+  mot de passe, cette voie est fermée.
 
 ## Risques connus et acceptés
 

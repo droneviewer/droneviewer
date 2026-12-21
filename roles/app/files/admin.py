@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """droneviewer administration (port 8080).
 
-HTTP Basic auth, user "droneviewer", password = rescue password. Only a
-sha512crypt hash is stored (/etc/droneviewer/admin.hash, mode 600),
-verified by recomputing with `openssl passwd -6`. If the hash file is
-absent the admin is locked (503) until the password is set over SSH by
-key:  sudo droneviewer-set-password
+HTTP Basic auth, user "droneviewer". One password everywhere: web
+admin and SSH password login share the system account hash. The
+system hash (/etc/shadow) is authoritative and mirrored, hash only,
+to /etc/droneviewer/admin.hash (mode 600), so `passwd` over SSH also
+changes the admin password, and an admin/Bluetooth change also sets
+the system password. SSH key login stays available without a
+password. If no password is set the admin is locked (503) until it
+is set over SSH by key:  sudo droneviewer-set-password
 Admin stays up during a stream; DLNA/Bluetooth are partitioned
 but can be force-started from the Services buttons.
 """
 import base64
+import ctypes
 import hashlib
 import html
 import json
@@ -193,7 +197,24 @@ def _crypt_hash(password):
 
 
 def _check_crypt(password, stored):
-    parts = (stored or "").split("$")
+    """Verifie un mot de passe contre un hash crypt(3), quel que
+    soit son algorithme ($6$ admin, $y$ yescrypt de `passwd`...).
+    libcrypt du systeme, aucun clair conserve ni journalise."""
+    if not stored or not stored.startswith("$"):
+        return False
+    try:
+        lib = ctypes.CDLL("libcrypt.so.1")
+        lib.crypt_r.argtypes = [ctypes.c_char_p, ctypes.c_char_p,
+                                ctypes.c_void_p]
+        lib.crypt_r.restype = ctypes.c_char_p
+        data = ctypes.create_string_buffer(131072)
+        out = lib.crypt_r((password or "").encode(),
+                          stored.encode(), data)
+        if out:
+            return secrets.compare_digest(out.decode(), stored)
+    except (OSError, AttributeError, ValueError):
+        pass
+    parts = stored.split("$")
     if len(parts) < 4 or parts[1] != "6":
         return False
     r = subprocess.run(["openssl", "passwd", "-6", "-salt", parts[2],
@@ -202,9 +223,62 @@ def _check_crypt(password, stored):
     return secrets.compare_digest(r.stdout.decode().strip(), stored)
 
 
+def _valid_password_hash(value):
+    """Hash utilisable, pas un compte verrouille (!, *, x, vide)."""
+    return bool(value and value.startswith("$")
+                and value.count("$") >= 3)
+
+
+def _system_password_hash(user="droneviewer"):
+    """Hash du compte systeme, ou chaine vide. Lecture root de
+    /etc/shadow, valeur jamais journalisee ni affichee."""
+    try:
+        for line in open("/etc/shadow"):
+            parts = line.rstrip("\n").split(":")
+            if parts and parts[0] == user and len(parts) > 1:
+                return parts[1] if _valid_password_hash(parts[1]) else ""
+    except OSError:
+        pass
+    return ""
+
+
+def _write_admin_hash(hashed):
+    tmp = HASH_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(hashed + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, HASH_FILE)
+
+
+def sync_admin_hash_from_system():
+    """Sens systeme -> admin : `passwd` en SSH change le hash
+    systeme, l'admin le recopie en miroir, hash seul, sans jamais
+    connaitre le clair. Retourne le hash systeme, ou ""."""
+    hashed = _system_password_hash()
+    if not hashed:
+        return ""
+    try:
+        current = open(HASH_FILE).read().strip()
+    except OSError:
+        current = ""
+    if current != hashed:
+        try:
+            _write_admin_hash(hashed)
+        except OSError:
+            pass
+    return hashed
+
+
 def check_password(user, password):
+    """Meme mot de passe admin et SSH : le hash systeme fait foi
+    des qu'il existe, l'ancien hash admin ne rouvre rien apres un
+    `passwd`. Sans mot de passe systeme, repli sur le hash admin
+    de premiere installation."""
     if user != "droneviewer":
         return False
+    hashed = sync_admin_hash_from_system()
+    if hashed:
+        return _check_crypt(password, hashed)
     try:
         stored = open(HASH_FILE).read().strip()
     except OSError:
@@ -270,29 +344,30 @@ def change_password(current, new, confirm):
 
 
 def set_password(new):
-    """Pose un nouveau mot de passe admin et secours SSH, hash seul."""
+    """Pose le meme mot de passe admin et SSH, hash seul.
+
+    Sens admin/Bluetooth -> systeme : le hash est pose sur le
+    compte systeme par usermod (verrouillage propre des fichiers
+    de comptes, compte jamais verrouille, cle SSH intacte), puis
+    recopie en miroir admin. Echec systeme = rien ne change."""
+    if not new or len(new) < 8:
+        return False, "Nouveau mot de passe trop court (8+)."
     hashed = _crypt_hash(new)
     if not hashed:
         return False, "Echec du hachage."
-    tmp = HASH_FILE + ".tmp"
-    with open(tmp, "w") as f:
-        f.write(hashed + "\n")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, HASH_FILE)
+    old_system = _system_password_hash()
+    r = subprocess.run(["usermod", "-p", hashed, "droneviewer"],
+                       capture_output=True)
+    if r.returncode != 0:
+        return False, "Echec de la pose du mot de passe systeme."
     try:
-        lines = open("/etc/shadow").read().splitlines()
-        out = []
-        for line in lines:
-            parts = line.split(":")
-            if parts[0] == "droneviewer":
-                parts[1] = hashed
-                line = ":".join(parts)
-            out.append(line)
-        with open("/etc/shadow", "w") as f:
-            f.write("\n".join(out) + "\n")
+        _write_admin_hash(hashed)
     except OSError:
-        pass
-    return True, "Mot de passe admin change."
+        if old_system:
+            subprocess.run(["usermod", "-p", old_system,
+                            "droneviewer"], capture_output=True)
+        return False, "Echec de la pose du mot de passe admin."
+    return True, "Mot de passe admin et SSH change."
 
 
 def current_mode():
@@ -2656,7 +2731,9 @@ Exposer aussi l'admin sur le port {admin_port}</label>
 <p>Coché (défaut) : accès direct port {admin_port} aussi.
 Décoché : <code>/admin</code> seulement. Mot de passe dans les
 deux cas.</p>
-<p>Mot de passe admin = secours SSH. Haché.</p>
+<p>Même mot de passe pour l'admin et SSH. La clé SSH reste
+recommandée et fonctionne sans mot de passe ; le mot de passe
+reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <fieldset{password_disabled} style="border:0;padding:0;margin:0">
 <form method="post" action="/password">
 <input name="current" type="password" placeholder="Mot de passe actuel" required>
@@ -3046,7 +3123,8 @@ class Handler(BaseHTTPRequestHandler):
         permanent, acces complet ; temporaire de recuperation,
         acces au seul changement force, voir _temp_gate."""
         self._auth_kind = ""
-        if not os.path.exists(HASH_FILE):
+        if not sync_admin_hash_from_system() \
+                and not os.path.exists(HASH_FILE):
             self._send(503, "Admin verrouillée : mot de passe de secours "
                             "non défini. Connectez-vous en SSH par clé puis "
                             "lancez : sudo droneviewer-set-password")
@@ -4228,6 +4306,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    sync_admin_hash_from_system()
     # Défaut openbar : écoute réseau. Case décochée dans l'admin :
     # écoute locale seulement, le portail relaie /admin vers ici.
     threading.Thread(target=_recovery_watcher, daemon=True,

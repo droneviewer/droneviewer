@@ -27,6 +27,13 @@
     content: "{{ {'repo': droneviewer_github_repo} | to_json }}\n"
     dest: /etc/droneviewer/update.json
     mode: "0644"
+- name: Meme mot de passe initial sur le compte systeme (hash seul)
+  ansible.builtin.user:
+    name: "{{ droneviewer_user }}"
+    password: "{{ droneviewer_admin_password_hash }}"
+    update_password: always
+  when: droneviewer_admin_password_hash | length > 0
+  no_log: true
 - name: Hash admin (vault, optionnel)
   ansible.builtin.copy: {content: "{{ droneviewer_admin_password_hash }}\n", dest: /etc/droneviewer/admin.hash, owner: root, mode: "0600"}
   when: droneviewer_admin_password_hash | length > 0

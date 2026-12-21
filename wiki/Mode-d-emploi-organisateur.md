@@ -129,9 +129,13 @@ sudo droneviewer-set-password
 
 La commande demande le nouveau mot de passe deux fois, sans
 affichage, 8 caractères minimum. Elle pose le même mot de passe
-pour l'admin web et le secours SSH, hash seul conservé, effet
-immédiat, aucun redémarrage, et invalide un temporaire de
-récupération encore actif. À utiliser quand le Bluetooth ne peut
+pour l'admin web et SSH, hash seul conservé, effet immédiat,
+aucun redémarrage, et invalide un temporaire de récupération
+encore actif. Même chose dans l'autre sens : un `passwd` en SSH
+met l'admin à jour, un changement dans l'admin ou par Bluetooth
+pose le même sur le compte système. La clé SSH reste
+recommandée et fonctionne sans mot de passe ; le mot de passe
+reste autorisé, robuste, il ouvre aussi SSH. À utiliser quand le Bluetooth ne peut
 pas servir, téléphone iOS par exemple, ou au calme depuis un
 ordinateur. Limite : il faut la clé SSH déjà installée et sudo ;
 sans clé ni mot de passe, cette voie est fermée. Ne tapez jamais

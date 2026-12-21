@@ -17,9 +17,13 @@
 #   /etc/droneviewer/known-networks.json (format : liste JSON d'objets
 #   {"ssid": "...", "psk": "...", "ig": false}), permissions 600.
 #   Le script ne l'écrase jamais s'il existe.
-# - Mot de passe admin : définissez-le après installation avec
-#   droneviewer-set-password, ou déposez un hash dans
-#   /etc/droneviewer/admin.hash (600). Le script ne l'écrase jamais.
+# - Accès SSH : clé publique recommandée, elle fonctionne sans mot
+#   de passe. L'authentification par mot de passe n'est pas interdite,
+#   mais ce mot de passe est le même que celui de l'admin web :
+#   choisissez-le robuste, il ouvre aussi SSH.
+# - Mot de passe unique admin et SSH : définissez-le après
+#   installation avec droneviewer-set-password. Un changement par
+#   l'admin, le Bluetooth ou `passwd` en SSH pose le même partout.
 # - Clés SSH : déposez vos clés publiques vous-même dans le compte créé.
 
 set -eu
@@ -113,6 +117,17 @@ for f in "$REPO_DIR"/wiki/*.md; do
 done
 install -m 0755 "$APP_FILES/droneviewer-set-password" \
   /usr/local/sbin/droneviewer-set-password
+# SSH : clé recommandée et sans mot de passe, mot de passe autorisé
+# (même secret que l'admin, voir avertissement ci-dessus).
+install -d -m 0755 /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/60-droneviewer.conf <<'SSHD'
+PubkeyAuthentication yes
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+SSHD
+chmod 0644 /etc/ssh/sshd_config.d/60-droneviewer.conf
+sshd -t 2>/dev/null || /usr/sbin/sshd -t 2>/dev/null || \
+  echo "AVERTISSEMENT : configuration SSH non validée par sshd -t." >&2
 # Version et depot GitHub des releases (bouton Mise a jour de l'admin).
 # DV_GITHUB_REPO au format OWNER/droneviewer, vide = bouton inactif.
 install -m 0644 "$REPO_DIR/VERSION" \
@@ -214,7 +229,9 @@ cat <<EOF
 
 Installation terminée.
 - Portail : $DV_PORTAL_AP_URL en mode point d'accès, ou l'adresse obtenue en mode client.
-- Admin : /admin sur la même adresse. Définissez le mot de passe avec :
+- Admin : /admin sur la même adresse. Clé SSH recommandée, sans mot
+  de passe. Mot de passe autorisé, même secret admin et SSH,
+  robuste : définissez-le avec :
     sudo droneviewer-set-password
 - Flux entrant : $DV_RTMP_AP_URL
 - Journaux : journalctl -u droneviewer-net -u droneviewer-video -u droneviewer-portal

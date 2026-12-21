@@ -27,3 +27,13 @@
     force: true
 - name: Fuseau horaire (fichier timezone)
   ansible.builtin.copy: {content: "{{ droneviewer_timezone }}\n", dest: /etc/timezone, mode: "0644"}
+
+- name: SSH cle recommandee, mot de passe autorise (meme secret que l admin)
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/60-droneviewer.conf
+    mode: "0644"
+    content: |
+      PubkeyAuthentication yes
+      PasswordAuthentication yes
+      KbdInteractiveAuthentication no
+  notify: reload ssh

@@ -1,9 +1,19 @@
 # Clé SSH de l'opérateur — quand et comment l'installer
 
 L'utilisateur système `droneviewer` est l'unique compte de la
-carte. L'accès SSH se fait par clé publique, déposée dans
-`/home/droneviewer/.ssh/authorized_keys`. La clé privée ne
-quitte jamais l'ordinateur de l'opérateur.
+carte. **L'authentification par clé SSH est recommandée**,
+dès la première installation : clé publique déposée dans
+`/home/droneviewer/.ssh/authorized_keys`, clé privée qui ne
+quitte jamais l'ordinateur de l'opérateur, connexion sans
+saisie de mot de passe.
+
+L'authentification SSH par mot de passe n'est pas interdite.
+Avertissement : c'est **le même mot de passe que l'admin web**,
+un seul secret partout. Choisissez-le robuste, il ouvre aussi
+SSH. Changer le mot de passe dans l'admin, par la récupération
+Bluetooth ou par `passwd` en SSH pose le même partout, effet
+immédiat. La clé, elle, reste utilisable sans mot de passe
+dans tous les cas, c'est le garde-fou.
 
 ## À quel moment
 
@@ -32,8 +42,7 @@ quitte jamais l'ordinateur de l'opérateur.
    session en cours : `ssh droneviewer@192.168.4.1` en mode
    point d'accès, ou l'adresse du réseau domestique en mode
    client.
-5. Définir ensuite le mot de passe de secours, qui sert aussi
-   d'accès à l'administration web :
+5. Définir ensuite le mot de passe unique, admin web et SSH :
    `sudo droneviewer-set-password`, ou le formulaire
    « Mot de passe admin » de l'administration. La commande
    demande le mot de passe deux fois sans affichage,
@@ -41,7 +50,10 @@ quitte jamais l'ordinateur de l'opérateur.
    aussitôt et invalide un temporaire de récupération actif.
    C'est aussi la voie de réinitialisation si le mot de passe
    admin est perdu et que le Bluetooth ne peut pas servir,
-   à condition que la clé SSH soit déjà installée.
+   à condition que la clé SSH soit déjà installée. Un simple
+   `passwd` en SSH convient aussi : l'admin suit aussitôt,
+   et inversement un changement dans l'admin ou par Bluetooth
+   pose le même mot de passe sur le compte système.
 
 Plusieurs clés publiques peuvent coexister, une par ligne :
 celle de l'opérateur, et si souhaité celle d'un assistant de

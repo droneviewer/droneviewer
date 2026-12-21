@@ -1,0 +1,4 @@
+---
+- name: reload ssh
+  ansible.builtin.systemd: {name: ssh, state: reloaded}
+  when: droneviewer_start_services | default(true)
