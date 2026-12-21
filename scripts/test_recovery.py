@@ -696,3 +696,92 @@ with tempfile.TemporaryDirectory() as tmp:
     admin.save(admin.RECOVERY_SEND, {"state": "running"}, 0o600)
     assert not admin.recovery_status()["send_enabled"]
 print("Recuperation composant partage et retour OK.")
+
+# Cas reel 2026-12-21 23 h 48 : temporaire recu, transfert
+# confirme, mais navigateur deja authentifie avec l'ancien mot
+# de passe, aucun prompt, temporaire refuse comme mot de passe
+# actuel, ancien persiste. Parcours dedie sans Basic Auth,
+# temporaire aussi accepte comme actuel, essais non brules par
+# l'ancien mot de passe en cache.
+with tempfile.TemporaryDirectory() as tmp:
+    admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
+    admin.RECOVERY_SEND = os.path.join(tmp, "send.json")
+    admin.RECOVERY_REQUESTER = os.path.join(tmp, "req.json")
+    admin.CONF = dict(admin.CONF, DV_ETC_DIR=tmp)
+    temp = "AbCd-EfGh-JkMn-PqRs-TuVw"
+    admin.activate_temp_password(
+        admin._crypt_hash(admin._temp_normalize(temp)))
+    # Ancien mot de passe en cache : pas au format temporaire,
+    # aucun essai brule.
+    for _ in range(6):
+        assert not admin.check_temp_password(
+            "droneviewer", "ancien-mot-de-passe")
+    assert admin.load(admin.RECOVERY_OPEN, {})["attempts_left"] == 5
+    # Variantes de saisie : casse, tirets, espaces.
+    for variant in (temp, temp.lower(), temp.replace("-", ""),
+                    temp.replace("-", " "), " " + temp + " "):
+        assert admin.check_temp_password("droneviewer", variant)
+    assert admin.load(admin.RECOVERY_OPEN, {})["attempts_left"] == 5
+    # Nouveau invalide : temporaire non consomme, aucun essai brule.
+    ok, _msg = admin.change_password_with_temp(temp, "court", "court")
+    assert not ok and admin.temp_attempt_allowed(
+        admin.load(admin.RECOVERY_OPEN, {}))
+    # Changement dedie : pose simulee, temporaire consomme.
+    posed = {}
+    orig_set = admin.set_password
+    admin.set_password = lambda new: (
+        posed.update(new=new) or (True, "change"))
+    try:
+        ok, _msg = admin.change_password_with_temp(
+            temp.lower(), "nouveau-mot-de-passe",
+            "nouveau-mot-de-passe")
+    finally:
+        admin.set_password = orig_set
+    assert ok and posed["new"] == "nouveau-mot-de-passe"
+    assert not admin.check_temp_password("droneviewer", temp)
+    # Cinq mauvais essais au format temporaire : invalide.
+    admin.activate_temp_password(
+        admin._crypt_hash(admin._temp_normalize(temp)))
+    wrong = "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ"
+    for _ in range(5):
+        assert not admin.check_temp_password("droneviewer", wrong)
+    assert not admin.check_temp_password("droneviewer", temp)
+    # Temporaire accepte comme mot de passe actuel du formulaire
+    # normal, consomme apres pose.
+    admin.activate_temp_password(
+        admin._crypt_hash(admin._temp_normalize(temp)))
+    orig_check = admin.check_password
+    admin.check_password = lambda user, pw: False
+    admin.set_password = lambda new: (True, "change")
+    try:
+        ok, _msg = admin.change_password(
+            temp, "autre-nouveau-mot-de-passe",
+            "autre-nouveau-mot-de-passe")
+    finally:
+        admin.check_password = orig_check
+        admin.set_password = orig_set
+    assert ok
+    assert not admin.check_temp_password("droneviewer", temp)
+print("Recuperation temporaire accepte, cache Basic Auth OK.")
+
+# Fichier de test : liens et IP, aucun mot de passe.
+text = admin.recovery_test_file_html(
+    mode="client", ip="192.168.1.50",
+    bt_share={"gateway_ip": "192.168.44.1",
+              "card_ip": "192.168.44.10", "iface": "bnep0"})
+assert "Aucun mot de passe dans ce fichier" in text
+assert '<a href="http://droneviewer.local/recovery/change">' in text
+assert '<a href="http://192.168.1.50/recovery/change">' in text
+assert '<a href="http://192.168.44.10/recovery/change">' in text
+assert "Adresse IP de la carte" in text and "192.168.1.50" in text
+assert "192.168.44.1" in text and "192.168.44.10" in text
+assert '<a href="http://droneviewer.local/admin">' in text
+assert "rtmp://droneviewer.local:1935/DrVr" in text
+assert "<script" not in text and "<link" not in text and "src=" not in text
+# Fichier temporaire : lien de changement en premier recours.
+text = admin.recovery_temp_file_html(
+    "ABCD-EFGH-JKMN-PQRS-TUVW", 10, mode="ap", bt_share={})
+assert '<a href="http://192.168.4.1/recovery/change">' in text
+assert '<a href="http://192.168.4.1:8080/recovery/change">' in text
+assert "Changer le mot de passe" in text
+print("Recuperation fichier de test liens et IP OK.")

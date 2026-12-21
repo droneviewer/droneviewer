@@ -286,9 +286,24 @@ def check_password(user, password):
     return _check_crypt(password, stored)
 
 
+# Alphabet sur : ni caracteres ambigus (0/O, 1/l/I), ni symboles
+# penibles au clavier telephone, en URL ou dans un shell.
+TEMP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+
+
 def _temp_normalize(value):
-    """Mot de passe temporaire saisi avec ou sans tirets/espaces."""
+    """Mot de passe temporaire saisi avec ou sans tirets/espaces,
+    casse indifferente : le hash est pose sur cette forme."""
     return re.sub(r"[^A-Za-z0-9]", "", value or "").upper()
+
+
+def _looks_like_temp_password(value):
+    """Format du temporaire, 20 caracteres de l'alphabet sur.
+    Un ancien mot de passe permanent renvoye automatiquement
+    par le navigateur (cache Basic Auth) ne doit pas bruler les
+    cinq essais du temporaire avant meme la saisie."""
+    raw = _temp_normalize(value)
+    return len(raw) == 20 and set(raw) <= set(TEMP_ALPHABET.upper())
 
 
 _recovery_lock = threading.Lock()
@@ -310,14 +325,22 @@ def check_temp_password(user, password):
     échecs au plus : ensuite le temporaire est invalidé."""
     if user != "droneviewer" or not password:
         return False
+    if not _looks_like_temp_password(password):
+        return False
     with _recovery_lock:
         opened = load(RECOVERY_OPEN, {})
         if not temp_attempt_allowed(opened):
+            _recovery_journal(
+                "temporaire refuse : expire ou deja consomme")
             return False
         if _check_crypt(_temp_normalize(password),
                         opened.get("temp_crypt", "")):
+            _recovery_journal("temporaire accepte")
             return True
         left = opened.get("attempts_left", 5) - 1
+        _recovery_journal(
+            "temporaire refuse : %d essai(s) restant(s)"
+            % max(0, left))
         opened["attempts_left"] = max(0, left)
         if left <= 0:
             opened = {"until": 0, "attempts_left": 0}
@@ -334,13 +357,52 @@ def change_password(current, new, confirm):
     clair. Exige le mot de passe actuel, 8 caracteres minimum.
     Retourne (ok, message).
     """
-    if not check_password("droneviewer", current or ""):
-        return False, "Mot de passe actuel incorrect."
     if not new or len(new) < 8:
         return False, "Nouveau mot de passe trop court (8+)."
     if new != confirm:
         return False, "Confirmation differente du nouveau mot de passe."
-    return set_password(new)
+    if check_password("droneviewer", current or ""):
+        return set_password(new)
+    # Cas reel 2026-12-21 23 h 48 : navigateur deja authentifie
+    # avec l'ancien mot de passe, aucun prompt Basic Auth, le
+    # temporaire saisi comme mot de passe actuel etait refuse.
+    # Il vaut ici aussi, puis il est consomme.
+    if _temp_normalize(new) == _temp_normalize(current):
+        return False, ("Choisissez un mot de passe different du "
+                       "temporaire.")
+    if check_temp_password("droneviewer", current or ""):
+        ok, message = set_password(new)
+        if ok:
+            recovery_consume()
+            _recovery_journal(
+                "nouveau mot de passe pose apres recuperation, "
+                "temporaire invalide")
+        return ok, message
+    return False, "Mot de passe actuel incorrect."
+
+
+def change_password_with_temp(temp, new, confirm):
+    """Changement force sans Basic Auth : le navigateur peut
+    garder l'ancien mot de passe en cache et ne jamais proposer
+    la saisie du temporaire. Page dediee, temporaire saisi
+    dans le formulaire, cinq essais, usage unique."""
+    if not new or len(new) < 8:
+        return False, "Nouveau mot de passe trop court (8+)."
+    if new != confirm:
+        return False, "Confirmation differente du nouveau mot de passe."
+    if _temp_normalize(new) == _temp_normalize(temp):
+        return False, ("Choisissez un mot de passe different du "
+                       "temporaire.")
+    if not check_temp_password("droneviewer", temp or ""):
+        return False, ("Mot de passe temporaire refuse, expire "
+                       "ou deja utilise.")
+    ok, message = set_password(new)
+    if ok:
+        recovery_consume()
+        _recovery_journal(
+            "nouveau mot de passe pose apres recuperation, "
+            "temporaire invalide")
+    return ok, message
 
 
 def set_password(new):
@@ -367,6 +429,16 @@ def set_password(new):
             subprocess.run(["usermod", "-p", old_system,
                             "droneviewer"], capture_output=True)
         return False, "Echec de la pose du mot de passe admin."
+    # Verification apres pose : systeme et miroir admin doivent
+    # accepter le nouveau mot de passe, sinon retour arriere.
+    if (_system_password_hash() != hashed
+            or not _check_crypt(new, _system_password_hash())):
+        if old_system:
+            subprocess.run(["usermod", "-p", old_system,
+                            "droneviewer"], capture_output=True)
+            _write_admin_hash(old_system)
+        return False, ("Echec de verification du nouveau mot de "
+                       "passe, ancien conserve.")
     return True, "Mot de passe admin et SSH change."
 
 
@@ -1704,28 +1776,7 @@ def recovery_bt_test(requester_mac=""):
                     _recovery_journal(
                         "test Bluetooth : %d candidats a egalite, "
                         "premier qui repond" % len(race))
-                text = (
-                    "<!doctype html><html lang=\"fr\"><head>"
-                    "<meta charset=\"utf-8\"><meta name=\"viewport\" "
-                    "content=\"width=device-width,initial-scale=1\">"
-                    "<title>droneviewer — test de transfert</title>"
-                    "<style>body{margin:0;background:#0b0f14;"
-                    "color:#eef4f9;font-family:system-ui,sans-serif}"
-                    "main{max-width:30rem;margin:0 auto;padding:1.2rem}"
-                    "section{background:#12261a;border:1px solid "
-                    "#2e7d32;border-radius:.9rem;padding:1rem}</style>"
-                    "</head><body><main><h1>droneviewer</h1>"
-                    "<section><h2>Test de transfert de fichier</h2>"
-                    "<p>Si ce fichier arrive sur votre téléphone, "
-                    "c'est bien lui l'appareil visé par la "
-                    "récupération.</p>"
-                    "<p><strong>Aucun mot de passe dans ce "
-                    "fichier.</strong> C'est un test de transfert "
-                    "seulement.</p>"
-                    "<p>Ensuite, le bouton d'envoi du mot de passe "
-                    "temporaire devient actif.</p>"
-                    "<p>%s</p></section></main></body></html>"
-                    % time.strftime("%Y-%m-%d %H:%M:%S"))
+                text = recovery_test_file_html()
                 def refresh():
                     # Réévaluation à chaque tour, sans balayage :
                     # un appareil qui vient de s'associer, par
@@ -1796,11 +1847,6 @@ def recovery_bt_test(requester_mac=""):
                   "le fichier sur votre téléphone.")
 
 
-# Alphabet sur : ni caracteres ambigus (0/O, 1/l/I), ni symboles
-# penibles au clavier telephone, en URL ou dans un shell.
-TEMP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
-
-
 def generate_temp_password():
     """Mot de passe temporaire robuste, groupes de 4 lisibles.
     20 caracteres sur 57 symboles : environ 117 bits."""
@@ -1823,17 +1869,12 @@ def _local_ipv4():
     return m.group(1) if m else ""
 
 
-def recovery_temp_file_html(temp, minutes, mode=None, ip=None,
-                            bt_share=None, expose_port=None):
-    """Fichier HTML poussé par la carte vers le téléphone
-    confirmé. Choix d'Iztoo après test réel du 2026-12-21 :
-    HTML plus pratique que texte et vCard sur Android, style
-    et couleurs des autres pages, liens cliquables, mot de
-    passe seul en gros bloc sélectionnable, flux DrVr seul
-    sur sa ligne dans le même style. Bouton copier retiré :
-    testé non fonctionnel sous Chrome Android le 2026-12-21,
-    sélection manuelle simple et fiable. Robustesse par génération de
-    la carte, aucun secret supplémentaire."""
+def recovery_addresses_html(mode=None, ip=None, bt_share=None,
+                            expose_port=None):
+    """Bloc Adresses partagé par le fichier de test et le fichier
+    temporaire : liens cliquables portail, admin, changement de
+    mot de passe, IP du mode en cours et du partage Bluetooth
+    si actif, flux DrVr sélectionnable. Aucun secret."""
     mode = current_mode() if mode is None else mode
     bt_share = bt_share_addresses() if bt_share is None else bt_share
     if expose_port is None:
@@ -1842,10 +1883,18 @@ def recovery_temp_file_html(temp, minutes, mode=None, ip=None,
     esc = html.escape
     links = []
 
-    def add_admin_links(host):
-        links.append(("Admin", "http://%s/admin" % host))
+    def add_admin_links(host, suffix=""):
+        links.append(("Changer le mot de passe" + suffix,
+                      "http://%s/recovery/change" % host))
+        links.append(("Admin" + suffix,
+                      "http://%s/admin" % host))
         if expose_port:
-            links.append(("Admin direct (port %d)" % admin_port,
+            links.append((
+                "Changer le mot de passe, direct (port %d)%s"
+                % (admin_port, suffix),
+                "http://%s:%d/recovery/change" % (host, admin_port)))
+            links.append(("Admin direct (port %d)%s"
+                          % (admin_port, suffix),
                           "http://%s:%d/" % (host, admin_port)))
 
     if mode == "ap":
@@ -1863,21 +1912,11 @@ def recovery_temp_file_html(temp, minutes, mode=None, ip=None,
         add_admin_links(host)
         card_ip = ip
         if ip:
-            links.append(("Admin par IP",
-                          "http://%s/admin" % ip))
-            if expose_port:
-                links.append(("Admin direct par IP (port %d)"
-                              % admin_port,
-                              "http://%s:%d/" % (ip, admin_port)))
+            add_admin_links(ip, " par IP")
         flux = CONF["DV_RTMP_LOCAL_URL"]
     if bt_share and bt_share.get("card_ip"):
-        links.append(("Admin via partage Bluetooth",
-                      "http://%s/admin" % bt_share["card_ip"]))
-        if expose_port:
-            links.append(("Admin direct via partage Bluetooth "
-                          "(port %d)" % admin_port,
-                          "http://%s:%d/"
-                          % (bt_share["card_ip"], admin_port)))
+        add_admin_links(bt_share["card_ip"],
+                        " via partage Bluetooth")
     rows = "".join(
         '<p><strong>%s :</strong> <a href="%s">%s</a></p>'
         % (esc(label), esc(url, quote=True), esc(url))
@@ -1895,11 +1934,14 @@ def recovery_temp_file_html(temp, minutes, mode=None, ip=None,
             ip_rows += ("<p><strong>IP de la carte sur ce "
                         "partage :</strong> %s</p>"
                         % esc(bt_share["card_ip"]))
-    return """<!doctype html>
-<html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>droneviewer — mot de passe temporaire</title>
-<style>
+    return ("<section><h2>Adresses</h2>"
+            "<p><strong>Mode en cours :</strong> %s</p>%s%s"
+            "<p><strong>Flux DrVr :</strong></p>"
+            "<p class=\"selectable\">%s</p></section>"
+            % (esc(mode_label), rows, ip_rows, esc(flux)))
+
+
+_RECOVERY_FILE_STYLE = """
 body{margin:0;background:#101418;color:#f2f5f7;
 font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:560px;margin:0 auto;padding:24px 18px 40px}
@@ -1913,33 +1955,67 @@ border-radius:12px;padding:16px 10px;user-select:all;
 -webkit-user-select:all;word-break:break-all}
 .selectable{font-size:17px;letter-spacing:0}
 li{margin:8px 0}
-</style></head><body><main>
+"""
+
+
+def recovery_test_file_html(mode=None, ip=None, bt_share=None,
+                            expose_port=None):
+    """Fichier de test : aucun mot de passe, liens et IP comme
+    le fichier temporaire, demande d'Iztoo du 2026-12-21."""
+    return """<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>droneviewer — test de transfert</title>
+<style>%s</style></head><body><main>
+<h1>droneviewer</h1>
+<section><h2>Test de transfert de fichier</h2>
+<p>Si ce fichier arrive sur votre téléphone, c'est bien lui
+l'appareil visé par la récupération.</p>
+<p><strong>Aucun mot de passe dans ce fichier.</strong>
+C'est un test de transfert seulement.</p>
+<p>Ensuite, le bouton d'envoi du mot de passe temporaire
+devient actif.</p>
+<p>%s</p></section>
+%s
+</main></body></html>
+""" % (_RECOVERY_FILE_STYLE,
+       time.strftime("%Y-%m-%d %H:%M:%S"),
+       recovery_addresses_html(mode, ip, bt_share, expose_port))
+
+
+def recovery_temp_file_html(temp, minutes, mode=None, ip=None,
+                            bt_share=None, expose_port=None):
+    """Fichier HTML poussé par la carte vers le téléphone
+    confirmé. HTML pratique sur Android, style des autres
+    pages, mot de passe seul en gros bloc sélectionnable,
+    liens et IP partagés avec le fichier de test. Le lien
+    Changer le mot de passe évite le cache Basic Auth."""
+    esc = html.escape
+    return """<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>droneviewer — mot de passe temporaire</title>
+<style>%s</style></head><body><main>
 <h1>droneviewer</h1>
 <p>Mot de passe temporaire admin, généré par la carte,
 à usage unique, valable %d minutes après réception confirmée.</p>
 <section>
 <p id="motdepasse">%s</p>
-<p>Connectez-vous à l'admin, utilisateur
-<strong>droneviewer</strong>, avec ce temporaire.
+<p>Ouvrez le lien <strong>Changer le mot de passe</strong>
+ci-dessous, collez ce temporaire, choisissez le nouveau.
 Cinq essais maximum.</p>
 </section>
 <section><h2>À faire tout de suite</h2><ul>
-<li>Changez le mot de passe immédiatement dans l'admin :
-le changement est demandé à la connexion, avant tout autre
-accès.</li>
+<li>Changez le mot de passe immédiatement dans l'admin,
+par le lien Changer le mot de passe ci-dessous.</li>
 <li>Supprimez ce fichier après usage.</li>
 <li>Il est préférable de désappairer l'appareil ensuite
 dans les réglages Bluetooth du téléphone.</li>
 </ul></section>
-<section><h2>Adresses</h2>
-<p><strong>Mode en cours :</strong> %s</p>
-%s%s
-<p><strong>Flux DrVr :</strong></p>
-<p class="selectable">%s</p>
-</section>
+%s
 </main></body></html>
-""" % (minutes, esc(temp), esc(mode_label), rows, ip_rows,
-       esc(flux))
+""" % (_RECOVERY_FILE_STYLE, minutes, esc(temp),
+       recovery_addresses_html(mode, ip, bt_share, expose_port))
 
 
 # Ancien nom conservé pour les appels et tests existants.
@@ -2052,8 +2128,8 @@ def recovery_send_temp():
                         "Fichier reçu, transfert confirmé : "
                         + TEMP_FILE + ". "
                         "Mot de passe temporaire actif %d "
-                        "minutes : ouvrez l'admin et connectez-"
-                        "vous avec le temporaire du fichier. "
+                        "minutes : Changer le mot de passe, "
+                        "collez celui du fichier. "
                         "Changement demandé aussitôt."
                         % minutes)
                 else:
@@ -2176,6 +2252,13 @@ def _recovery_watcher():
                     "DV_RECOVERY_OBSERVE_SEC", 30):
                 last_observe = time.time()
                 _observe_macs()
+            opened = load(RECOVERY_OPEN, {})
+            if (opened.get("temp_crypt")
+                    and opened.get("until", 0) <= time.time()):
+                recovery_consume()
+                _recovery_journal(
+                    "temporaire expire, mot de passe actuel "
+                    "inchange")
             window = load(RECOVERY_WINDOW, {})
             is_open = window.get("until", 0) > time.time()
             if is_open and not was_open:
@@ -3420,6 +3503,12 @@ def recovery_block_html(status=None):
         "font-weight:800;text-align:center;cursor:pointer;margin:.5rem 0}"
         "#dvrecovery button:disabled{background:#33404e;color:#8fa3b5;"
         "opacity:1;cursor:default}"
+        "#dvrecovery a.change{display:block;width:100%;"
+        "min-height:2.75rem;padding:1rem;border-radius:.9rem;"
+        "background:#15803d;color:#fff;font:inherit;"
+        "font-size:1.05rem;font-weight:800;text-align:center;"
+        "text-decoration:none;margin:.5rem 0;box-sizing:border-box}"
+        "#dvrecovery a.change[hidden]{display:none}"
         "#dvrecovery button.secondary{background:#1c2a38;color:#c7d2dd;"
         "border:1px solid #33404e;font-size:1rem;font-weight:700}"
         "#dvrecovery .msg{font-weight:700;min-height:1.5em}"
@@ -3459,6 +3548,10 @@ def recovery_block_html(status=None):
         "temporaire à cet appareil</button></form>"
         "<p class=\"msg\" id=\"btsend\">" +
         html.escape(status["send"]["message"]) + "</p>"
+        "<a class=\"change\" id=\"btchange\" "
+        "href=\"/recovery/change\"" +
+        ("" if status.get("active") else " hidden") +
+        ">Changer le mot de passe</a>"
         "<div id=\"bttimer\" hidden><div id=\"btdisc\"></div>"
         "<div><b id=\"btremain\"></b><br>"
         "<span id=\"btphase\"></span></div></div>"
@@ -3502,10 +3595,12 @@ def recovery_block_html(status=None):
         "if(sb)sb.disabled=!d.send_enabled||!!d.running;"
         "var tb=document.getElementById('bttestbtn');"
         "if(tb)tb.disabled=!!d.running;"
+        "var cb=document.getElementById('btchange');"
+        "if(cb)cb.hidden=!d.active;"
         "var st=document.getElementById('state');"
         "if(st)st.textContent=d.active?"
-        "'Mot de passe temporaire actif : connectez-vous avec celui "
-        "du fichier.':d.confirmed?"
+        "'Mot de passe temporaire actif : Changer le mot de passe, "
+        "collez celui du fichier.':d.confirmed?"
         "'Appareil confirmé : envoyez le temporaire à cet appareil.':"
         "'Prêt : écran Bluetooth ouvert, Test Bluetooth.';"
         "sync(d);}).catch(function(){});}"
@@ -3600,6 +3695,77 @@ class Handler(BaseHTTPRequestHandler):
                    "placeholder=\"Confirmer\" required>"
                    "<button>Enregistrer</button></form>"
                    "</section></main></body></html>")
+
+    def _recovery_change_page(self, message="", ok=False):
+        """Changement force sans Basic Auth, voir
+        change_password_with_temp. Accessible par le portail
+        et en direct, meme si le navigateur garde l'ancien
+        mot de passe en cache."""
+        active = temp_attempt_allowed(load(RECOVERY_OPEN, {}))
+        if ok:
+            body = ("<section><p><strong>Mot de passe changé."
+                    "</strong></p><p>Reconnectez-vous à l'admin "
+                    "avec le nouveau, même mot de passe pour SSH. "
+                    "Supprimez le fichier reçu sur le téléphone."
+                    "</p><p><a href=\"/admin\">Admin</a></p>"
+                    "</section>")
+        elif not active:
+            body = ("<section><p>Aucun mot de passe temporaire "
+                    "actif : expiré, déjà utilisé, ou pas encore "
+                    "envoyé. Le mot de passe actuel est inchangé."
+                    "</p><p><a href=\"/recovery\">Récupération"
+                    "</a></p></section>")
+        else:
+            body = (
+                "<section><p>Collez le mot de passe temporaire "
+                "du fichier reçu, choisissez le nouveau. "
+                "Cinq essais maximum.</p>"
+                + ("<p class=\"msg\">%s</p>"
+                   % html.escape(message) if message else "")
+                + "<form method=\"post\" "
+                  "action=\"/recovery/change\" "
+                  "onsubmit=\"var b=this.querySelector('button');"
+                  "if(b.disabled)return false;b.disabled=true;"
+                  "b.textContent='En cours…';return true;\">"
+                  "<input name=\"temp\" type=\"password\" "
+                  "placeholder=\"Mot de passe temporaire\" "
+                  "autocomplete=\"one-time-code\" required>"
+                  "<input name=\"new\" type=\"password\" "
+                  "placeholder=\"Nouveau mot de passe (8+)\" "
+                  "autocomplete=\"new-password\" required>"
+                  "<input name=\"confirm\" type=\"password\" "
+                  "placeholder=\"Confirmer\" "
+                  "autocomplete=\"new-password\" required>"
+                  "<button>Enregistrer</button></form></section>")
+        self._send(200, "<!doctype html><html lang=\"fr\"><head>"
+                   "<meta charset=\"utf-8\"><meta name=\"viewport\" "
+                   "content=\"width=device-width,initial-scale=1\">"
+                   "<title>droneviewer — nouveau mot de passe</title>"
+                   "<link rel='icon' type='image/x-icon' "
+                   "href='/favicon.ico'>"
+                   "<style>*{box-sizing:border-box}body{margin:0;"
+                   "font-family:system-ui,-apple-system,sans-serif;"
+                   "background:#0b0f14;color:#eef4f9}"
+                   "main{max-width:30rem;margin:0 auto;"
+                   "padding:1.1rem 1rem 2rem}h1{font-size:2rem;"
+                   "margin:.7rem 0 .25rem}.sub{color:#b8c4d0}"
+                   "section{background:#121c26;border:1px solid "
+                   "#22344a;border-radius:1rem;padding:1rem 1.1rem;"
+                   "margin-top:1rem}p{color:#c9d6e2;line-height:1.5}"
+                   ".msg{font-weight:700;color:#fca5a5}"
+                   "input{display:block;width:100%;min-height:2.75rem;"
+                   "padding:.8rem;border-radius:.6rem;border:1px solid "
+                   "#33404e;background:#0b0f14;color:#eef4f9;"
+                   "font:inherit;margin:.6rem 0}"
+                   "button{display:block;width:100%;min-height:2.75rem;"
+                   "padding:1.05rem;border:0;border-radius:.9rem;"
+                   "background:#1f8fff;color:#fff;font:inherit;"
+                   "font-size:1.1rem;font-weight:800;cursor:pointer}"
+                   "button:disabled{opacity:.55;cursor:default}"
+                   "a{color:#6cb6ff}</style></head><body><main>"
+                   "<h1>droneviewer</h1>"
+                   "<p class=\"sub\">Nouveau mot de passe</p>"
+                   + body + "</main></body></html>")
 
     def _temp_gate(self, path):
         """True si la requete doit etre bloquee : un mot de passe
@@ -3727,6 +3893,13 @@ class Handler(BaseHTTPRequestHandler):
         return mac
 
     def _recovery_redirect(self, ok, message):
+        # Meme composant publique/admin : retour exact selon la
+        # page d'origine, pas selon le cache Basic Auth.
+        referer = urllib.parse.urlparse(
+            self.headers.get("Referer", "")).path
+        if referer == "/" or referer.startswith("/admin"):
+            self._redirect(ok, message)
+            return
         loc = "/recovery?flash=%s&msg=%s" % (
             "ok" if ok else "err", urllib.parse.quote(message))
         self.send_response(303)
@@ -3741,9 +3914,8 @@ class Handler(BaseHTTPRequestHandler):
         self._record_requester()
         status = recovery_status()
         if status["active"]:
-            state = ("Mot de passe temporaire actif : connectez-vous "
-                     "à l'admin avec celui du fichier. Changement "
-                     "demandé aussitôt.")
+            state = ("Mot de passe temporaire actif : Changer le "
+                     "mot de passe, collez celui du fichier.")
         elif status["confirmed"]:
             state = ("Appareil confirmé : envoyez le mot de "
                      "passe temporaire à cet appareil.")
@@ -3813,6 +3985,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/recovery":
             self._recovery_page()
+            return
+        if path == "/recovery/change":
+            self._recovery_change_page()
             return
         if path == "/recovery/status.json":
             self._send(200, json.dumps(recovery_status()),
@@ -4198,14 +4373,20 @@ class Handler(BaseHTTPRequestHandler):
         self._form_get = get
         self._flash_ok = True
         self._flash_msg = "Action effectuée."
+        if path == "/recovery/change":
+            ok, message = change_password_with_temp(
+                get("temp"), get("new"), get("confirm"))
+            if ok:
+                record_admin_mac(self._client_ip())
+            self._recovery_change_page(message, ok=ok)
+            return
         if path == "/recovery/presence":
             # Bouton public « je suis a cote de la carte » :
             # l'appareil est determine par la carte, sans saisie.
             self._record_requester()
             self._recovery_redirect(True, "Appareil repéré.")
             return
-        if path == "/recovery/bt-test" and \
-                not self.headers.get("Authorization"):
+        if path == "/recovery/bt-test":
             # Test public : le bouton ouvre la fenetre Bluetooth,
             # fichier sans secret, 3 tests par fenetre au plus.
             mac = self._record_requester()
@@ -4214,8 +4395,7 @@ class Handler(BaseHTTPRequestHandler):
                 _bt_test_state("err", message)
             self._recovery_redirect(ok, message)
             return
-        if path == "/recovery/send-temp" and \
-                not self.headers.get("Authorization"):
+        if path == "/recovery/send-temp":
             # Envoi public : appareil confirmé par le test exigé,
             # activation après transfert confirmé.
             self._record_requester()
@@ -4224,8 +4404,7 @@ class Handler(BaseHTTPRequestHandler):
                 _recovery_send_state("err", message)
             self._recovery_redirect(ok, message)
             return
-        if path == "/recovery/cancel" and \
-                not self.headers.get("Authorization"):
+        if path == "/recovery/cancel":
             ok, message = cancel_recovery()
             self._recovery_redirect(ok, message)
             return
