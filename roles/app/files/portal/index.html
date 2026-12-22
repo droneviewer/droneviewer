@@ -19,9 +19,9 @@
          aria-hidden="true"></video>
   <video id="video" autoplay muted playsinline></video>
   <canvas id="sbsCanvas"></canvas>
-  <!-- Cible regard Cardboard : un point au centre de chaque oeil.
-       Le menu SBS bouge avec la tete (gyroscope), viser un bouton
-       environ une seconde le declenche. -->
+  <!-- Cible regard Cardboard : boutons fixes dans chaque oeil, la
+       cible suit la tete (gyroscope). Viser un bouton environ une
+       seconde le declenche, comme le bouton du casque en natif. -->
   <div id="reticles" aria-hidden="true">
     <span class="reticle left"><span class="ring"></span></span>
     <span class="reticle right"><span class="ring"></span></span>
@@ -285,14 +285,16 @@ function startSbs() {
 function stopSbs() { sbsRunning = false; }
 
 /* ---------- Regard Cardboard et masquage au repos ----------
-   Menu SBS duplique par oeil, deplace par le gyroscope : la cible
-   reste au centre de chaque oeil, c'est le menu qui vient sous le
-   regard. Viser un bouton ~1,1 s le declenche (anneau de progression).
+   Boutons fixes dans chaque oeil, cible mobile : elle suit la tete
+   (gyroscope), comme la visee du SDK Cardboard natif ou l'on regarde
+   l'objet puis on confirme. Ici la confirmation est la visee tenue
+   ~1,1 s (anneau de progression), faute de bouton casque en web.
    Sans mouvement de tete ni toucher pendant 3 s, toute l'interface
    disparait ; un mouvement la fait revenir.
    Limite navigateur : gyroscope/accelerometre peuvent exiger un
    contexte securise ou une autorisation (iOS) ; en http local selon
-   le navigateur, le toucher reste alors le moyen de commande. */
+   le navigateur, aucun evenement capteur n'arrive. Le glisser deplace
+   alors la cible (jamais les boutons), meme regle de visee. */
 const sbsMenu = document.getElementById("sbsMenu");
 const reticles = document.getElementById("reticles");
 const sbsActions = [
@@ -311,17 +313,28 @@ for (const eye of sbsMenu.querySelectorAll(".eye")) {
 }
 let headBase = null, headNow = null, dwellBtn = null, dwellSince = 0;
 let sensorSeen = false, sensorTimer = null;
-let dragX = 0, dragY = 0, dragStart = null;
+/* Position de la cible, en ecart depuis le centre de l'oeil gauche.
+   La meme valeur est appliquee aux deux yeux : symetrie par
+   construction, les boutons ne bougent jamais. */
+let gazeX = 0, gazeY = 0, dragStart = null;
 function angleDelta(a, b) {
   let d = a - b;
   while (d > 180) d -= 360;
   while (d < -180) d += 360;
   return d;
 }
-function applyMenuOffset(yawDeg, pitchDeg) {
-  const x = Math.max(-220, Math.min(220, -yawDeg * 7 + dragX));
-  const y = Math.max(-180, Math.min(180, pitchDeg * 7 + dragY));
-  sbsMenu.style.transform = "translate(" + x + "px," + y + "px)";
+function clampGaze() {
+  // Rester dans l'oeil, avec une marge pour garder la cible visible.
+  const maxX = Math.max(60, innerWidth / 4 - 44);
+  const maxY = Math.max(60, innerHeight / 2 - 44);
+  gazeX = Math.max(-maxX, Math.min(maxX, gazeX));
+  gazeY = Math.max(-maxY, Math.min(maxY, gazeY));
+}
+function applyGaze() {
+  clampGaze();
+  reticles.querySelectorAll(".reticle").forEach((r) => {
+    r.style.transform = "translate(" + gazeX + "px," + gazeY + "px)";
+  });
   checkDwell();
 }
 function onOrientation(e) {
@@ -339,14 +352,22 @@ function onOrientation(e) {
   if (!headBase) headBase = now;
   /* Axes selon l'orientation de l'ecran : en paysage (masque), le
      tangage se lit sur gamma et le roulis sur beta ; en portrait,
-     tangage sur beta. Le lacet reste alpha dans les deux cas. */
+     tangage sur beta. Le lacet reste alpha dans les deux cas.
+     Tourner la tete a gauche fait partir la cible a gauche sur les
+     boutons fixes ; lever la tete la fait monter. */
   const angle = (screen.orientation && screen.orientation.angle) || 0;
   const yaw = angleDelta(now.alpha, headBase.alpha);
   let pitch;
   if (angle === 90) pitch = -(now.gamma - headBase.gamma);
   else if (angle === 270 || angle === -90) pitch = now.gamma - headBase.gamma;
   else pitch = now.beta - headBase.beta;
-  applyMenuOffset(yaw, pitch);
+  /* Zone morte 1,5 degre (tremblement), puis 7 px par degre, lissage
+     leger pour eviter les sauts sans ajouter de retard sensible. */
+  const dead = (d) => Math.abs(d) < 1.5 ? 0 : d - Math.sign(d) * 1.5;
+  const targetX = dead(yaw) * 7, targetY = -dead(pitch) * 7;
+  gazeX += (targetX - gazeX) * 0.45;
+  gazeY += (targetY - gazeY) * 0.45;
+  applyGaze();
 }
 function checkDwell() {
   const buttons = sbsMenu.querySelectorAll(".eye.left button");
@@ -356,8 +377,8 @@ function checkDwell() {
     buttons.forEach((b) => b.classList.remove("hit"));
     return;
   }
-  // Cible = centre de l'oeil gauche ; les deux yeux sont symetriques.
-  const cx = innerWidth / 4, cy = innerHeight / 2;
+  // Point vise = centre de l'oeil gauche + ecart de la cible.
+  const cx = innerWidth / 4 + gazeX, cy = innerHeight / 2 + gazeY;
   let hit = null;
   for (const b of buttons) {
     const r = b.getBoundingClientRect();
@@ -394,22 +415,22 @@ addEventListener("devicemotion", (e) => {
   }
   lastAccel = { x: a.x, y: a.y, z: a.z };
 }, { passive: true });
-/* Secours toucher : glisser deplace le menu sous la cible fixe,
+/* Secours toucher : glisser deplace la cible sur les boutons fixes,
    meme regle de visee 1,1 s. Indispensable quand le navigateur
    refuse les capteurs, cas frequent en http local (contexte non
    securise : Chrome Android n'emet alors aucun evenement capteur). */
 const stage = document.getElementById("stage");
 stage.addEventListener("pointerdown", (e) => {
   if (!document.body.classList.contains("sbs")) return;
-  dragStart = { x: e.clientX, y: e.clientY, dx: dragX, dy: dragY };
+  dragStart = { x: e.clientX, y: e.clientY, gx: gazeX, gy: gazeY };
   poke();
 }, { passive: true });
 stage.addEventListener("pointermove", (e) => {
   if (!dragStart || !document.body.classList.contains("sbs")) return;
-  dragX = Math.max(-220, Math.min(220, dragStart.dx + e.clientX - dragStart.x));
-  dragY = Math.max(-180, Math.min(180, dragStart.dy + e.clientY - dragStart.y));
+  gazeX = dragStart.gx + e.clientX - dragStart.x;
+  gazeY = dragStart.gy + e.clientY - dragStart.y;
   poke();
-  applyMenuOffset(0, 0);
+  applyGaze();
 }, { passive: true });
 ["pointerup", "pointercancel"].forEach((ev) =>
   stage.addEventListener(ev, () => { dragStart = null; }, { passive: true }));
@@ -420,7 +441,8 @@ function showSensorNote() {
     const note = document.createElement("div");
     note.className = "sensor-note";
     note.textContent = "Capteurs indisponibles dans ce navigateur " +
-      "(page http locale) : glissez pour viser, ou touchez un bouton.";
+      "(page http locale) : glissez pour deplacer la cible, " +
+      "ou touchez un bouton.";
     eye.prepend(note);
   }
   poke();
@@ -435,9 +457,9 @@ function requestMotionPermission() {
 btnSbs.addEventListener("click", () => {
   const on = document.body.classList.contains("sbs");
   sbsMenu.hidden = !on;
-  headBase = headNow;                  // recentrer le menu sur le regard
-  dragX = 0; dragY = 0; dragStart = null;
-  sbsMenu.style.transform = "";
+  headBase = headNow;                  // regard de reference a l'entree
+  gazeX = 0; gazeY = 0; dragStart = null;
+  applyGaze();
   clearTimeout(sensorTimer);
   if (on) {
     requestMotionPermission(); poke();

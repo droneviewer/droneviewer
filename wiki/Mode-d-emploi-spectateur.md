@@ -15,15 +15,15 @@ aucun mot de passe Wi-Fi.
    de passe.
 4. La vidéo s'affiche. Icônes : plein écran, masque SBS pour visionnage
    type Cardboard, correction lentille, galerie des vidéos enregistrées.
-   En masque, une petite cible au centre de chaque œil sert à viser :
-   bougez la tête, le menu vient sous la cible, visez un bouton environ
-   une seconde pour le déclencher. Sans mouvement, l'interface
+   En masque, les boutons sont fixes dans chaque œil et une petite
+   cible suit votre tête : visez un bouton environ une seconde pour
+   le déclencher. Sans mouvement, l'interface
    disparaît pour libérer la vue ; un mouvement la fait revenir.
    Selon le navigateur, le gyroscope peut demander une autorisation
    ou rester indisponible en http local (Chrome Android refuse les
    capteurs hors contexte sécurisé) : un message le dit dans le
-   masque, glissez alors le doigt pour amener un bouton sous la
-   cible, ou touchez directement le bouton.
+   masque, glissez alors le doigt pour déplacer la cible sur les
+   boutons, ou touchez directement le bouton.
 5. Si le bouton ne bascule pas, tapez à la main l'adresse indiquée sur la
    page d'accueil : `http://192.168.4.1/` en mode point d'accès, ou
    `droneviewer.local`.

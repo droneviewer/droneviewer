@@ -103,8 +103,12 @@ import os, re
 html = open("roles/app/files/portal/index.html").read()
 for needle in ("attente.mp4", "waitVideo", "reticle", "sbsMenu",
                "deviceorientation", "devicemotion",
-               "isSecureContext", "sensor-note", "pointermove"):
+               "isSecureContext", "sensor-note", "pointermove",
+               "applyGaze", "gazeX", "boutons fixes"):
     assert needle in html, needle
+# Boutons fixes, cible mobile : plus aucun deplacement du menu.
+assert "applyMenuOffset" not in html
+assert "sbsMenu.style.transform" not in html
 size = os.path.getsize("roles/app/files/portal/attente.mp4")
 # Plafond releve le 2026-12-22 : village recree 2560x1440, video 1920x1080 boucle 40 s, net de pres.
 # Fichier local, en pause des que le direct joue.

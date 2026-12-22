@@ -22,7 +22,8 @@ body.idle #hud, body.idle #orga, body.idle #status,
 body.idle #sbsMenu, body.idle #reticles {
   opacity: 0; pointer-events: none; }
 #hud, #orga, #status, #sbsMenu, #reticles { transition: opacity .4s; }
-/* Cible regard : point + anneau de progression, centre de chaque oeil. */
+/* Cible regard : point + anneau de progression, deplacee par la tete
+   (transform pose par le script) sur des boutons fixes. */
 #reticles { display: none; }
 body.sbs #reticles { display: block; }
 .reticle { position: absolute; top: 50%; width: 34px; height: 34px;
@@ -39,7 +40,7 @@ body.sbs #reticles { display: block; }
               transparent 0);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
           mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
-/* Menu masque : meme menu dans chaque oeil, centre de la vue.
+/* Menu masque : meme menu fixe dans chaque oeil, centre de la vue.
    Quatre boutons : la cible tombe dans l'intervalle central au repos,
    aucun declenchement sans mouvement de tete ou glisser. */
 #sbsMenu { position: absolute; inset: 0; display: none; touch-action: none; }
