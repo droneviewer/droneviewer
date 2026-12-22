@@ -310,14 +310,23 @@ for (const eye of sbsMenu.querySelectorAll(".eye")) {
   }
 }
 let headBase = null, headNow = null, dwellBtn = null, dwellSince = 0;
+let sensorSeen = false, sensorTimer = null;
+let dragX = 0, dragY = 0, dragStart = null;
 function angleDelta(a, b) {
   let d = a - b;
   while (d > 180) d -= 360;
   while (d < -180) d += 360;
   return d;
 }
+function applyMenuOffset(yawDeg, pitchDeg) {
+  const x = Math.max(-220, Math.min(220, -yawDeg * 7 + dragX));
+  const y = Math.max(-180, Math.min(180, pitchDeg * 7 + dragY));
+  sbsMenu.style.transform = "translate(" + x + "px," + y + "px)";
+  checkDwell();
+}
 function onOrientation(e) {
   if (e.alpha === null && e.beta === null && e.gamma === null) return;
+  sensorSeen = true;
   const now = { alpha: e.alpha || 0, beta: e.beta || 0, gamma: e.gamma || 0 };
   if (headNow) {
     const moved = Math.abs(angleDelta(now.alpha, headNow.alpha)) +
@@ -328,24 +337,34 @@ function onOrientation(e) {
   headNow = now;
   if (!document.body.classList.contains("sbs")) return;
   if (!headBase) headBase = now;
-  // Le menu suit la tete a contre-sens, borne, pour etre vise par la cible.
+  /* Axes selon l'orientation de l'ecran : en paysage (masque), le
+     tangage se lit sur gamma et le roulis sur beta ; en portrait,
+     tangage sur beta. Le lacet reste alpha dans les deux cas. */
+  const angle = (screen.orientation && screen.orientation.angle) || 0;
   const yaw = angleDelta(now.alpha, headBase.alpha);
-  const pitch = now.beta - headBase.beta;
-  const x = Math.max(-160, Math.min(160, -yaw * 7));
-  const y = Math.max(-110, Math.min(110, pitch * 7));
-  sbsMenu.style.transform = "translate(" + x + "px," + y + "px)";
-  checkDwell();
+  let pitch;
+  if (angle === 90) pitch = -(now.gamma - headBase.gamma);
+  else if (angle === 270 || angle === -90) pitch = now.gamma - headBase.gamma;
+  else pitch = now.beta - headBase.beta;
+  applyMenuOffset(yaw, pitch);
 }
 function checkDwell() {
+  const buttons = sbsMenu.querySelectorAll(".eye.left button");
   if (!document.body.classList.contains("sbs") ||
-      document.body.classList.contains("idle")) { dwellBtn = null; return; }
+      document.body.classList.contains("idle")) {
+    dwellBtn = null;
+    buttons.forEach((b) => b.classList.remove("hit"));
+    return;
+  }
   // Cible = centre de l'oeil gauche ; les deux yeux sont symetriques.
   const cx = innerWidth / 4, cy = innerHeight / 2;
   let hit = null;
-  for (const b of sbsMenu.querySelectorAll(".eye.left button")) {
+  for (const b of buttons) {
     const r = b.getBoundingClientRect();
     if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) hit = b;
   }
+  sbsMenu.querySelectorAll("button").forEach((b) =>
+    b.classList.toggle("hit", !!hit && b.dataset.label === hit.dataset.label));
   const rings = reticles.querySelectorAll(".ring");
   if (!hit) {
     dwellBtn = null;
@@ -367,6 +386,7 @@ let lastAccel = null;
 addEventListener("devicemotion", (e) => {
   const a = e.accelerationIncludingGravity;
   if (!a || a.x === null) return;
+  sensorSeen = true;
   if (lastAccel) {
     const d = Math.abs(a.x - lastAccel.x) + Math.abs(a.y - lastAccel.y) +
               Math.abs(a.z - lastAccel.z);
@@ -374,6 +394,37 @@ addEventListener("devicemotion", (e) => {
   }
   lastAccel = { x: a.x, y: a.y, z: a.z };
 }, { passive: true });
+/* Secours toucher : glisser deplace le menu sous la cible fixe,
+   meme regle de visee 1,1 s. Indispensable quand le navigateur
+   refuse les capteurs, cas frequent en http local (contexte non
+   securise : Chrome Android n'emet alors aucun evenement capteur). */
+const stage = document.getElementById("stage");
+stage.addEventListener("pointerdown", (e) => {
+  if (!document.body.classList.contains("sbs")) return;
+  dragStart = { x: e.clientX, y: e.clientY, dx: dragX, dy: dragY };
+  poke();
+}, { passive: true });
+stage.addEventListener("pointermove", (e) => {
+  if (!dragStart || !document.body.classList.contains("sbs")) return;
+  dragX = Math.max(-220, Math.min(220, dragStart.dx + e.clientX - dragStart.x));
+  dragY = Math.max(-180, Math.min(180, dragStart.dy + e.clientY - dragStart.y));
+  poke();
+  applyMenuOffset(0, 0);
+}, { passive: true });
+["pointerup", "pointercancel"].forEach((ev) =>
+  stage.addEventListener(ev, () => { dragStart = null; }, { passive: true }));
+function showSensorNote() {
+  if (sensorSeen || !document.body.classList.contains("sbs")) return;
+  for (const eye of sbsMenu.querySelectorAll(".eye")) {
+    if (eye.querySelector(".sensor-note")) continue;
+    const note = document.createElement("div");
+    note.className = "sensor-note";
+    note.textContent = "Capteurs indisponibles dans ce navigateur " +
+      "(page http locale) : glissez pour viser, ou touchez un bouton.";
+    eye.prepend(note);
+  }
+  poke();
+}
 function requestMotionPermission() {
   // iOS : autorisation explicite, a demander sur un geste utilisateur.
   for (const Ev of [window.DeviceOrientationEvent, window.DeviceMotionEvent]) {
@@ -385,7 +436,16 @@ btnSbs.addEventListener("click", () => {
   const on = document.body.classList.contains("sbs");
   sbsMenu.hidden = !on;
   headBase = headNow;                  // recentrer le menu sur le regard
-  if (on) { requestMotionPermission(); poke(); }
+  dragX = 0; dragY = 0; dragStart = null;
+  sbsMenu.style.transform = "";
+  clearTimeout(sensorTimer);
+  if (on) {
+    requestMotionPermission(); poke();
+    /* Aucun evenement capteur sous 2,5 s : le navigateur les refuse
+       (http local, autorisation) ; le dire clairement, glisser actif. */
+    if (!window.isSecureContext && !sensorSeen) showSensorNote();
+    else sensorTimer = setTimeout(showSensorNote, 2500);
+  }
 });
 
 /* Analytics legeres (troubleshoot) : beacon ~1,5 Ko, heartbeat 15 s,

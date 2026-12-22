@@ -39,11 +39,19 @@ body.sbs #reticles { display: block; }
               transparent 0);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
           mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
-/* Menu masque : meme menu dans chaque oeil, bas de la vue. */
-#sbsMenu { position: absolute; inset: 0; display: none; }
+/* Menu masque : meme menu dans chaque oeil, centre de la vue.
+   Quatre boutons : la cible tombe dans l'intervalle central au repos,
+   aucun declenchement sans mouvement de tete ou glisser. */
+#sbsMenu { position: absolute; inset: 0; display: none; touch-action: none; }
 body.sbs #sbsMenu:not([hidden]) { display: block; }
-#sbsMenu .eye { position: absolute; bottom: 7%; width: 50%;
+#sbsMenu .eye { position: absolute; top: 50%; width: 50%;
+  transform: translateY(-50%);
   display: flex; flex-direction: column; align-items: center; gap: .55rem; }
+#sbsMenu button.hit { background: rgba(28,109,217,.9);
+  border-color: #fff; }
+#sbsMenu .sensor-note { max-width: 78%; text-align: center;
+  background: rgba(10,14,18,.78); border: 1px solid rgba(255,255,255,.45);
+  border-radius: 1rem; padding: .7rem .9rem; font-size: .98rem; }
 #sbsMenu .eye.left { left: 0; }
 #sbsMenu .eye.right { right: 0; }
 #sbsMenu button { min-width: 11rem; padding: .8rem 1.1rem; border-radius: 999px;

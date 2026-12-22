@@ -102,12 +102,13 @@ python3 - <<'PYEOF'
 import os, re
 html = open("roles/app/files/portal/index.html").read()
 for needle in ("attente.mp4", "waitVideo", "reticle", "sbsMenu",
-               "deviceorientation", "devicemotion"):
+               "deviceorientation", "devicemotion",
+               "isSecureContext", "sensor-note", "pointermove"):
     assert needle in html, needle
 size = os.path.getsize("roles/app/files/portal/attente.mp4")
-# Plafond releve le 2026-12-22 : village net de pres, boucle 30 s.
+# Plafond releve le 2026-12-22 : village recree 2560x1440, video 1920x1080 boucle 40 s, net de pres.
 # Fichier local, en pause des que le direct joue.
-assert 0 < size < 3_000_000, size
+assert 0 < size < 5_000_000, size
 for rel in ("scripts/install.sh", "roles/app/tasks/main.yml",
             "roles/app/files/updater.py"):
     assert "attente.mp4" in open(rel).read(), rel

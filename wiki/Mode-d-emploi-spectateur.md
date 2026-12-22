@@ -20,7 +20,10 @@ aucun mot de passe Wi-Fi.
    une seconde pour le déclencher. Sans mouvement, l'interface
    disparaît pour libérer la vue ; un mouvement la fait revenir.
    Selon le navigateur, le gyroscope peut demander une autorisation
-   ou rester indisponible en http local : le toucher fonctionne alors.
+   ou rester indisponible en http local (Chrome Android refuse les
+   capteurs hors contexte sécurisé) : un message le dit dans le
+   masque, glissez alors le doigt pour amener un bouton sous la
+   cible, ou touchez directement le bouton.
 5. Si le bouton ne bascule pas, tapez à la main l'adresse indiquée sur la
    page d'accueil : `http://192.168.4.1/` en mode point d'accès, ou
    `droneviewer.local`.
