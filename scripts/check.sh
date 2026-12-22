@@ -105,7 +105,9 @@ for needle in ("attente.mp4", "waitVideo", "reticle", "sbsMenu",
                "deviceorientation", "devicemotion"):
     assert needle in html, needle
 size = os.path.getsize("roles/app/files/portal/attente.mp4")
-assert 0 < size < 900_000, size
+# Plafond releve le 2026-12-22 : village net de pres, boucle 30 s.
+# Fichier local, en pause des que le direct joue.
+assert 0 < size < 3_000_000, size
 for rel in ("scripts/install.sh", "roles/app/tasks/main.yml",
             "roles/app/files/updater.py"):
     assert "attente.mp4" in open(rel).read(), rel
