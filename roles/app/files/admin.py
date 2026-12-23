@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import certmode
 import dvconfig
+import request_origin
 
 # URL et parametres partages : config/droneviewer.conf, lu par
 # dvconfig. Aucune URL en dur dans ce fichier.
@@ -2339,7 +2340,7 @@ def _recovery_watcher():
         time.sleep(2)
 
 
-def cert_info_html():
+def cert_info_html(called_links=None):
     """Gestion du certificat, trois choix sobres.
 
     HTTP et HTTPS ecoutent toujours, provisionnes d'avance quel
@@ -2370,17 +2371,24 @@ def cert_info_html():
                " disabled" if disabled else "", label, note))
     voluntary = ""
     if kind == "selfsigned":
-        host = certmode._conf("DV_LOCAL_HOSTNAME",
-                              "droneviewer.local")
-        base = CONF["DV_HTTPS_URL_TEMPLATE"].format(
-            host=host, port=certmode.https_port())
+        if called_links:
+            https_admin = called_links["https_admin"]
+            https_mask = called_links["https_mask"]
+        else:
+            host = certmode._conf("DV_LOCAL_HOSTNAME",
+                                  "droneviewer.local")
+            base = CONF["DV_HTTPS_URL_TEMPLATE"].format(
+                host=host, port=certmode.https_port())
+            https_admin = base + "/admin"
+            https_mask = base + "/"
         voluntary = (
             "<p>Les spectateurs restent en HTTP, sans alerte. "
             "Pour l'opérateur et le masque, ouvrez volontairement "
-            '<a href="%s/admin">l’administration en HTTPS</a> ou '
-            '<a href="%s/">la vue masque en HTTPS</a>, puis '
+            '<a href="%s">l’administration en HTTPS</a> ou '
+            '<a href="%s">la vue masque en HTTPS</a>, puis '
             "acceptez l'alerte du navigateur.</p>"
-            % (base, base))
+            % (html.escape(https_admin, quote=True),
+               html.escape(https_mask, quote=True)))
     # Parentheses autour de toute la concatenation : sans elles,
     # le % ne s'applique qu'au dernier morceau et le rendu de
     # l'admin authentifiee plante (vu le 2026-12-23).
@@ -4058,6 +4066,41 @@ class Handler(BaseHTTPRequestHandler):
             self.client_address[0],
             self.headers.get("X-Droneviewer-Client-IP", ""))
 
+    def _called_base(self):
+        """URL réellement appelée par le navigateur, validée.
+
+        Via le portail, celui-ci transmet le protocole, le nom
+        et le port appelés ; ils ne sont crus que depuis la
+        boucle locale, car le port d'administration direct peut
+        aussi être exposé au réseau. En direct, l'en-tête Host
+        de la requête fait foi, après validation stricte.
+        """
+        fallback = (CONF["DV_AP_IP"]
+                    if current_mode() == "ap"
+                    else CONF["DV_LOCAL_HOSTNAME"])
+        if self.client_address[0] in ("127.0.0.1", "::1"):
+            scheme = self.headers.get(
+                "X-Droneviewer-Called-Scheme", "")
+            host = self.headers.get(
+                "X-Droneviewer-Called-Host", "")
+            port = self.headers.get(
+                "X-Droneviewer-Called-Port", "")
+            if scheme in ("http", "https") and host and port:
+                return request_origin.called_base(
+                    scheme, host, port, fallback,
+                    via_portal=self.headers.get(
+                        "X-Droneviewer-Via-Portal") == "1")
+        return request_origin.called_base(
+            "http", self.headers.get("Host", ""),
+            self.server.server_address[1], fallback)
+
+    def _called_links(self):
+        return request_origin.links(
+            self._called_base(),
+            portal_port=dvconfig.get_int("DV_PORTAL_PORT", 80),
+            admin_port=dvconfig.get_int("DV_ADMIN_PORT", 8080),
+            https_port=certmode.https_port())
+
     def _record_requester(self):
         """Appareil qui demande la recuperation depuis la page
         publique : IP reliee a sa MAC par la carte, sans saisie.
@@ -4138,9 +4181,11 @@ class Handler(BaseHTTPRequestHandler):
                    + recovery_block_html(status) +
                    "<p class=\"links\"><a id=\"adminlink\" "
                    "href=\"/admin\">Ouvrir l'admin</a> · "
-                   "<a href=\"/\">Retour à la vidéo</a></p>"
-                   "<script>if(location.port)document.getElementById("
-                   "'adminlink').href='/';</script>"
+                   "<a href=\"/\">Retour à la vidéo</a></p>" +
+                   ("<script>if(location.port===\"%d\")"
+                    "document.getElementById('adminlink')"
+                    ".href='/';</script>"
+                    % dvconfig.get_int("DV_ADMIN_PORT", 8080)) +
                    "</main></body></html>")
 
     def do_GET(self):
@@ -4466,6 +4511,7 @@ class Handler(BaseHTTPRequestHandler):
                     media_used += os.path.getsize(os.path.join(MEDIA, n))
         except OSError:
             pass
+        called_links = self._called_links()
         self._send(200, PAGE.format(svc_dlna_rows=svc_dlna_rows,
             svc_sys_rows=svc_sys_rows,
             portal_port=html.escape(str(CONF["DV_PORTAL_PORT"]), quote=True),
@@ -4477,12 +4523,14 @@ class Handler(BaseHTTPRequestHandler):
             cap_gb="%.1f" % (sd_total * 0.70 / 1e9),
             media_used="%.2f" % (media_used / 1e9),
             mode=html.escape(str(state.get("mode", "?"))),
-            url_line=('<a href="%s">%s</a> · admin <a href="%s">%s</a>'
-                      % (state["url"], state["url"],
-                         state["admin_url"], state["admin_url"]))
-            if state.get("url") else
-            "mode AP : <code>%s</code> · <code>%s</code>"
-            % (CONF["DV_PORTAL_AP_URL"], CONF["DV_PORTAL_LOCAL_URL"]),
+            url_line=('<a href="%s">%s</a> · admin '
+                      '<a href="%s">%s</a>'
+                      % (html.escape(called_links["portal"],
+                                     quote=True),
+                         html.escape(called_links["portal"]),
+                         html.escape(called_links["admin"],
+                                     quote=True),
+                         html.escape(called_links["admin"]))),
             ip=html.escape(str(state.get("ip", "?"))),
             engine=html.escape(str(cfg.get("video_engine", "go2rtc"))),
             sel_go2rtc=(" selected" if cfg.get("video_engine", "go2rtc") != "mediamtx" else ""),
@@ -4523,11 +4571,11 @@ class Handler(BaseHTTPRequestHandler):
             # sont en attente, compteur detaille dans Mise a jour.
             **({"ord_relais": 1, "ord_rec": 2, "ord_mode": 3,
                 "ord_ssid": 4, "ord_dlna": 5, "ord_demo": 6,
-                "cert_info": cert_info_html()}
+                "cert_info": cert_info_html(called_links)}
                if state.get("mode") == "ap" else
                {"ord_rec": 1, "ord_demo": 2, "ord_relais": 3,
                 "ord_dlna": 4, "ord_mode": 5, "ord_ssid": 6,
-                "cert_info": cert_info_html()}),
+                "cert_info": cert_info_html(called_links)}),
             social_state=html.escape(social_state_text()),
             drone_spot_url=html.escape(CONF["DV_DRONE_SPOT_URL"], quote=True),
             osm_tile_base=CONF["DV_OSM_TILE_BASE"],

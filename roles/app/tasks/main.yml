@@ -1,7 +1,7 @@
 ---
 - name: Code applicatif
   ansible.builtin.copy: {src: "{{ item }}", dest: "/usr/local/lib/droneviewer/{{ item }}", mode: "0755"}
-  loop: [dvconfig.py, certmode.py, manager.py, button.py, bt_agent.py, admin.py, portal.py, recorder.py, relay.py, demo.py, analytics.py, dlna.py, silence_aac.py, updater.py, video.sh]
+  loop: [dvconfig.py, certmode.py, request_origin.py, manager.py, button.py, bt_agent.py, admin.py, portal.py, recorder.py, relay.py, demo.py, analytics.py, dlna.py, silence_aac.py, updater.py, video.sh]
   notify: restart droneviewer
 - name: Configuration unique (URL et parametres, config/droneviewer.conf)
   ansible.builtin.copy: {src: "{{ playbook_dir }}/config/droneviewer.conf", dest: /usr/local/lib/droneviewer/droneviewer.conf, mode: "0644"}

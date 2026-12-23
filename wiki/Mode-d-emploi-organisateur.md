@@ -23,6 +23,15 @@
 | Flux DrVr (RTMP) | `rtmp://192.168.4.1:1935/DrVr` en AP, `rtmp://droneviewer.local:1935/DrVr` en client, à saisir en RTMP personnalisé dans l'application de vol, 720P recommandé |
 | SSH | `ssh droneviewer@192.168.4.1` en AP |
 
+Les liens affichés par le portail et l'administration suivent
+l'adresse réellement appelée dans le navigateur, avec son
+protocole et son port. Si vous arrivez par un autre nom ou une
+autre adresse de la carte, les liens du portail, de
+l'administration, de la récupération et du masque gardent ce
+même nom, au lieu de revenir au nom déduit du réseau local.
+En point d'accès, l'adresse fixe des spectateurs reste
+`192.168.4.1`.
+
 ## Les deux moments
 
 - **Point d'accès (AP)** : le rush, l'action, le grand moment. Sur le

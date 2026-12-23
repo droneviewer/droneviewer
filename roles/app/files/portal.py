@@ -24,6 +24,7 @@ import time
 
 import certmode
 import dvconfig
+import request_origin
 
 CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
 ROOT = CONF["DV_PORTAL_DIR"]
@@ -461,6 +462,90 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _called_base(self):
+        """URL réellement appelée, validée, pour tous les liens.
+
+        Le nom déduit du réseau local ne doit jamais remplacer
+        le nom utilisé par le navigateur. En point d'accès, le
+        repli reste l'adresse fixe des spectateurs ; en client,
+        le nom mDNS local.
+        """
+        scheme = ("https" if isinstance(self.connection,
+                                        ssl.SSLSocket)
+                  else "http")
+        fallback = (CONF["DV_AP_IP"] if self._wifi_mode() == "ap"
+                    else CONF["DV_LOCAL_HOSTNAME"])
+        return request_origin.called_base(
+            scheme, self.headers.get("Host", ""),
+            self.server.server_address[1], fallback,
+            via_portal=True)
+
+    def _called_links(self):
+        return request_origin.links(
+            self._called_base(),
+            portal_port=dvconfig.get_int("DV_PORTAL_PORT", 80),
+            admin_port=dvconfig.get_int("DV_ADMIN_PORT", 8080),
+            https_port=certmode.https_port())
+
+    def _proxy_headers(self):
+        """En-têtes transmis à l'administration locale.
+
+        L'IP réelle et l'URL appelée sont posées par ce proxy
+        en écrasant toute valeur entrante ; l'administration ne
+        les croit que venant de la boucle locale.
+        """
+        blocked = ("host", "content-length", "connection",
+                   "x-droneviewer-client-ip",
+                   "x-droneviewer-called-scheme",
+                   "x-droneviewer-called-host",
+                   "x-droneviewer-called-port",
+                   "x-droneviewer-via-portal")
+        headers = {k: v for k, v in self.headers.items()
+                   if k.lower() not in blocked}
+        base = self._called_base()
+        headers["X-Droneviewer-Client-IP"] = self.client_address[0]
+        headers["X-Droneviewer-Called-Scheme"] = base["scheme"]
+        headers["X-Droneviewer-Called-Host"] = base["host"]
+        headers["X-Droneviewer-Called-Port"] = str(base["port"])
+        headers["X-Droneviewer-Via-Portal"] = "1"
+        return headers
+
+    def _captive_page(self):
+        """Page d'accueil captive, adresse appelée en client.
+
+        En point d'accès, les sondes des téléphones arrivent
+        sous des noms de contrôle : on garde alors l'adresse
+        fixe et le nom local annoncés aux spectateurs. En mode
+        client, l'adresse affichée est celle réellement
+        appelée, sauf nom de sonde connu.
+        """
+        base = self._called_base()
+        probe_hosts = {
+            "connectivitycheck.gstatic.com",
+            "clients3.google.com", "captive.apple.com",
+            "www.apple.com", "www.msftconnecttest.com",
+            "www.msftncsi.com", "detectportal.firefox.com",
+        }
+        if (self._wifi_mode() != "client"
+                or base["hostname"] in probe_hosts):
+            return CAPTIVE_PAGE
+        origin = html_mod.escape(base["origin"], quote=True)
+        page = CAPTIVE_PAGE.replace(
+            "tapez <code>%s</code> ou <code>%s</code>"
+            % (CONF["DV_PORTAL_AP_URL"],
+               CONF["DV_PORTAL_LOCAL_URL"]),
+            "tapez <code>%s/</code>" % origin)
+        page = page.replace(
+            'href="intent://%s/#Intent;scheme=http;'
+            % CONF["DV_AP_IP"],
+            'href="intent://%s%s/#Intent;scheme=%s;'
+            % (base["host"],
+               "" if base["port"] in (80, 443)
+               else ":%d" % base["port"], base["scheme"]))
+        page = page.replace(
+            'href="%s">Continuer ici' % CONF["DV_PORTAL_AP_URL"],
+            'href="%s/">Continuer ici' % origin)
+        return page
 
     def _proxy_admin(self):
         """Reverse proxy /admin -> admin service on 127.0.0.1:8080, so
@@ -475,14 +560,7 @@ class Handler(BaseHTTPRequestHandler):
             upstream = "/" + upstream
         length = int(self.headers.get("Content-Length", 0) or 0)
         body = self.rfile.read(length) if length else None
-        headers = {k: v for k, v in self.headers.items()
-                   if k.lower() not in ("host", "content-length",
-                                        "connection",
-                                        "x-droneviewer-client-ip")}
-        # IP reelle du navigateur pour l'historique MAC admin :
-        # ecrase tout en-tete entrant, l'admin ne le croit que
-        # venant de loopback (ce proxy).
-        headers["X-Droneviewer-Client-IP"] = self.client_address[0]
+        headers = self._proxy_headers()
         conn = http.client.HTTPConnection("127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080), timeout=10)
         try:
             conn.request(self.command, upstream, body=body,
@@ -527,14 +605,7 @@ class Handler(BaseHTTPRequestHandler):
         Bluetooth confirme vers l'appareil teste."""
         length = int(self.headers.get("Content-Length", 0) or 0)
         body = self.rfile.read(length) if length else None
-        headers = {k: v for k, v in self.headers.items()
-                   if k.lower() not in ("host", "content-length",
-                                        "connection",
-                                        "x-droneviewer-client-ip")}
-        # IP reelle du navigateur pour l'historique MAC admin :
-        # ecrase tout en-tete entrant, l'admin ne le croit que
-        # venant de loopback (ce proxy).
-        headers["X-Droneviewer-Client-IP"] = self.client_address[0]
+        headers = self._proxy_headers()
         conn = http.client.HTTPConnection(
             "127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080),
             timeout=10)
@@ -887,7 +958,6 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/cast/"):
             self._proxy_cast_hls()
             return
-        host = self.headers.get("Host", "192.168.4.1").split(":")[0]
         if path == "/media":
             self._media_list()
             return
@@ -899,7 +969,7 @@ class Handler(BaseHTTPRequestHandler):
             # Android/iOS captive-portal mini-browsers render the full
             # portal poorly and often block WebRTC/fullscreen: serve a
             # light landing page that hands off to the real browser.
-            self._send(200, CAPTIVE_PAGE)
+            self._send(200, self._captive_page())
             return
         if path == "/api/state.json":
             state = {}
@@ -913,6 +983,11 @@ class Handler(BaseHTTPRequestHandler):
                     state["config"] = json.load(f)
             except Exception:
                 pass
+            called = self._called_links()
+            state["called_origin"] = called["origin"]
+            state["url"] = called["portal"]
+            state["admin_url"] = called["admin"]
+            state["recovery_url"] = called["recovery"]
             state["cert_mode"] = certmode.mode()
             state["https_port"] = certmode.https_port()
             state["public_config"] = {
@@ -929,7 +1004,8 @@ class Handler(BaseHTTPRequestHandler):
         rel = os.path.normpath(path).lstrip("/")
         full = os.path.join(ROOT, rel)
         if not full.startswith(ROOT) or not os.path.isfile(full):
-            self._send(302, "", extra={"Location": "http://%s/" % host})
+            self._send(302, "", extra={
+                "Location": self._called_links()["portal"]})
             return
         ctype = "text/html; charset=utf-8"
         if rel.endswith(".js"):
