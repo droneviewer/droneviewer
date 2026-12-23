@@ -183,20 +183,29 @@ def main():
         log("no demo file configured")
         write_state("arrêtée (aucun fichier)", name)
         return
-    # Do not fight a real stream already present.
-    try:
-        with urllib.request.urlopen(
-                CONF["DV_GO2RTC_API_STREAMS_URL"], timeout=3) as r:
-            d = json.load(r)
-        if (d.get(CONF["DV_STREAM_NAME"]) or {}).get("producers"):
-            log("real stream present, demo not started")
-            write_state("arrêtée (flux réel présent)", name)
-            return
-    except Exception:
+    # Do not fight a real stream already present. Au demarrage,
+    # go2rtc peut ne pas encore repondre : reessayer une
+    # trentaine de secondes avant de conclure a l'incertain.
+    verified = False
+    for _attempt in range(15):
+        try:
+            with urllib.request.urlopen(
+                    CONF["DV_GO2RTC_API_STREAMS_URL"],
+                    timeout=3) as r:
+                d = json.load(r)
+            verified = True
+            break
+        except Exception:
+            time.sleep(2)
+    if not verified:
         # Impossible de verifier qu'aucun flux reel n'est la :
         # ne pas demarrer plutot que se battre avec lui.
         log("cannot verify stream state, demo not started")
         write_state("arrêtée (état du flux incertain)", name)
+        return
+    if (d.get(CONF["DV_STREAM_NAME"]) or {}).get("producers"):
+        log("real stream present, demo not started")
+        write_state("arrêtée (flux réel présent)", name)
         return
     f, (timescale, delta, avcc, pos, ctts) = parse_mp4(path)
     log("demo loop", name, len(pos), "samples, timescale", timescale)
