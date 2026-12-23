@@ -19,16 +19,16 @@ assert links["admin"] == (
 assert links["recovery"] == (
     "http://droneviewer.example.net/recovery")
 assert links["https_mask"] == (
-    "https://droneviewer.example.net:8443/")
+    "https://droneviewer.example.net/")
 assert links["https_admin"] == (
-    "https://droneviewer.example.net:8443/admin")
+    "https://droneviewer.example.net/admin")
 
 # HTTPS appelé : protocole et port conservés.
-base = ro.called_base("https", "droneviewer.local:8443", 8443,
+base = ro.called_base("https", "droneviewer.local", 443,
                       "192.168.4.1", via_portal=True)
 links = ro.links(base)
-assert links["portal"] == "https://droneviewer.local:8443/"
-assert links["admin"] == "https://droneviewer.local:8443/admin"
+assert links["portal"] == "https://droneviewer.local/"
+assert links["admin"] == "https://droneviewer.local/admin"
 
 # Administration directe : même nom, portail sans le port admin.
 base = ro.called_base("http", "192.168.1.23:8080", 8080,

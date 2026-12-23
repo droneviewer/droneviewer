@@ -24,7 +24,7 @@ catégorie en soi :
 
 - **Pas de certificat** : les spectateurs restent en HTTP sans
   alerte et aucun lien HTTPS n'est proposé, mais l'adresse
-  HTTPS sur le port 8443 répond si on la saisit.
+  HTTPS sur le port standard 443 répond si on la saisit.
 - **Certificat auto-signé** : l'administration et le menu
   organisateur proposent volontairement les liens HTTPS pour
   l'opérateur et la vue masque, avec l'alerte du navigateur à

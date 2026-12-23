@@ -22,7 +22,7 @@ certmode.CONF.update({
     "DV_CERT_KNOWN_IPS": "192.168.4.1,192.168.1.23,100.123.209.85",
     "DV_CERT_MAX_NAMES": "32",
     "DV_RUN_DIR": tmp,
-    "DV_HTTPS_PORT": "8443",
+    "DV_HTTPS_PORT": "443",
 })
 
 # Detection simulee : adresse cliente et nom Tailscale connus
@@ -90,7 +90,7 @@ class FakeTls:
         self.context = None
         self.local_ip = local_ip
     def getsockname(self):
-        return (self.local_ip, 8443)
+        return (self.local_ip, 443)
 fake = FakeTls("192.168.1.23")
 certmode._sni_callback(fake, "droneviewer.home", ctx)
 assert fake.context is certmode._context_cache["droneviewer.home"]
@@ -136,8 +136,8 @@ called = request_origin.links(request_origin.called_base(
     "droneviewer.local", via_portal=True))
 certmode.save_mode("selfsigned")
 bloc = admin.cert_info_html(called)
-assert "https://droneviewer.example.net:8443/admin" in bloc, bloc
-assert "https://droneviewer.example.net:8443/" in bloc, bloc
+assert "https://droneviewer.example.net/admin" in bloc, bloc
+assert "https://droneviewer.example.net/" in bloc, bloc
 assert "droneviewer.local" not in bloc, bloc
 certmode.save_mode("none")
 

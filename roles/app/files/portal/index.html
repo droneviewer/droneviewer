@@ -855,7 +855,7 @@ async function refreshCastVisibility() {
       const tpl = (castState.public_config || {})
         .DV_HTTPS_URL_TEMPLATE || "";
       httpsLink.href = tpl.replace("{host}", location.hostname)
-        .replace("{port}", castState.https_port || 8443) + "/";
+        .replace("{port}", castState.https_port || 443) + "/";
     }
   }
   castBox.hidden = !client;      // jamais en point d'acces

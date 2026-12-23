@@ -88,9 +88,9 @@ def mode():
 
 def https_port():
     try:
-        return int(_conf("DV_HTTPS_PORT", "8443"))
+        return int(_conf("DV_HTTPS_PORT", "443"))
     except ValueError:
-        return 8443
+        return 443
 
 
 def paths(kind):
