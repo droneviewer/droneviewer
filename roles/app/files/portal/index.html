@@ -6,6 +6,41 @@
 <title>droneviewer — vidéo du drone</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <link rel="stylesheet" href="style.css">
+<script>
+/* Journaux client pour le bouton debug (admin Systeme, desactive
+   par defaut) : erreurs et evenements de cette page seulement,
+   en memoire, aucun envoi, aucun mot de passe ni secret. */
+window.__dvLogs = [];
+(function () {
+  const t0 = Date.now();
+  const push = (kind, msg) => {
+    try {
+      const clean = String(msg == null ? "" : msg)
+        .replace(/https?:\/\/[^\s"']+/g, (u) => {
+          try { const x = new URL(u); return x.protocol + "//" + x.host + x.pathname; }
+          catch (e) { return "[url]"; } })
+        .slice(0, 500);
+      window.__dvLogs.push(
+        ((Date.now() - t0) / 1000).toFixed(1) + "s " + kind + " " + clean);
+      if (window.__dvLogs.length > 200) window.__dvLogs.shift();
+    } catch (e) { /* jamais casser la page pour un journal */ }
+  };
+  window.__dvLog = push;
+  for (const kind of ["error", "warn"]) {
+    const orig = console[kind].bind(console);
+    console[kind] = (...args) => { push(kind, args.join(" ")); orig(...args); };
+  }
+  window.addEventListener("error", (e) =>
+    push("error", (e.message || "erreur") + " @" +
+      String(e.filename || "").split("/").pop() + ":" + (e.lineno || "")));
+  window.addEventListener("unhandledrejection", (e) =>
+    push("error", "promesse rejetee: " +
+      ((e.reason && e.reason.message) || e.reason || "")));
+  push("info", "page " + location.protocol + "//" + location.host +
+    location.pathname + " " + innerWidth + "x" + innerHeight +
+    " " + navigator.userAgent);
+})();
+</script>
 <script src="config.js"></script>
 </head>
 <body>
@@ -41,6 +76,7 @@
        organisateur discret. Le bouton Cast n'apparait qu'en mode
        Wi-Fi client, jamais en point d'acces (voir script). -->
   <div id="topRight">
+  <button id="btnDebugLogs" type="button" hidden>Copier les logs</button>
   <div id="cast" hidden>
     <button id="btnCast" type="button" aria-pressed="false"
       aria-label="Envoyer la vidéo vers un écran (Chromecast, Android TV)"
@@ -858,8 +894,39 @@ async function refreshCastVisibility() {
     }
   }
   castBox.hidden = !client;      // jamais en point d'acces
+  refreshDebugVisibility();
   if (!client) { castPanel.hidden = true; setCastConnected(null); }
 }
+
+/* ---------- Bouton debug : copier les logs client ----------
+   Affiche seulement si l'operateur l'a active dans l'admin
+   (Systeme > Debug), desactive par defaut. Un clic copie les
+   journaux de cette page dans le presse-papiers. */
+const btnDebugLogs = document.getElementById("btnDebugLogs");
+async function copyDebugLogs() {
+  const lines = ["droneviewer — logs client",
+    new Date().toISOString(),
+    "mode: " + ((castState && castState.mode) || "?") +
+      " protocole: " + location.protocol,
+    ...(window.__dvLogs || [])];
+  const text = lines.join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e2) { /* repli */ }
+    ta.remove();
+  }
+  btnDebugLogs.textContent = "Logs copiés";
+  setTimeout(() => { btnDebugLogs.textContent = "Copier les logs"; }, 2000);
+}
+btnDebugLogs.addEventListener("click", copyDebugLogs);
+function refreshDebugVisibility() {
+  btnDebugLogs.hidden = !(castState && castState.debug_logs);
+}
+
 refreshCastVisibility();
 setInterval(refreshCastVisibility, 10000);
 
@@ -878,10 +945,12 @@ async function castSend(device) {
     setCastConnected(data.name);
     castActions.hidden = false;
     castShow("Vidéo sur " + data.name + ".");
+    window.__dvLog("info", "cast: video sur TV");
   } catch (e) {
     castFallback.hidden = false;
     castFallback.open = true;
     castUrlEl.textContent = castHlsUrl();
+    window.__dvLog("warn", "cast: " + ((e && e.message) || "echec"));
     castShow((e && e.message) ||
       "La TV n'a pas pris la vidéo. Réessayez.");
   } finally { castBusy = false; }

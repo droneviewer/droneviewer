@@ -2404,6 +2404,62 @@ def cert_info_html(called_links=None):
         "<button>Enregistrer</button></form></details>")
         % (html.escape(state), radios))
 
+def debug_logs_enabled():
+    """Bouton debug public, desactive par defaut, relu a chaque
+    affichage dans la surcharge operateur (aucun redemarrage)."""
+    try:
+        with open(CONF["DV_OPERATOR_CONF_FILE"]) as f:
+            for raw in f:
+                raw = raw.strip()
+                if raw.startswith("DV_DEBUG_LOGS="):
+                    return raw.split("=", 1)[1].strip().strip('"') == "1"
+    except OSError:
+        pass
+    return CONF.get("DV_DEBUG_LOGS", "0") == "1"
+
+
+def save_debug_logs(enabled):
+    path = CONF["DV_OPERATOR_CONF_FILE"]
+    line = ('DV_DEBUG_LOGS="%s" # bouton public Copier les logs : '
+            "1 = affiche, 0 = masque (defaut)\n"
+            % ("1" if enabled else "0"))
+    try:
+        with open(path) as f:
+            lines = f.readlines()
+    except OSError:
+        lines = []
+    lines = [l for l in lines
+             if not l.strip().startswith("DV_DEBUG_LOGS=")]
+    lines.append(line)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.writelines(lines)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def debug_info_html():
+    """Carte Debug de l'onglet Systeme : un interrupteur sobre."""
+    checked = " checked" if debug_logs_enabled() else ""
+    return (
+        '<details class="card" style="order:6">'
+        '<summary id="debug">Debug</summary>'
+        "<p>Affiche sur la page publique un bouton « Copier les "
+        "logs », pour récupérer en un clic les journaux du "
+        "navigateur du spectateur (erreurs et événements de la "
+        "page, sans mot de passe ni secret). Désactivé par "
+        "défaut, à éteindre après diagnostic.</p>"
+        '<form method="post" action="/debug-logs">'
+        '<input type="hidden" name="_anchor" value="debug">'
+        '<input type="hidden" name="_tab" value="systeme">'
+        '<label><input type="checkbox" name="debug" value="1"%s> '
+        "Bouton « Copier les logs » sur la page publique</label>"
+        "<button>Enregistrer</button></form></details>" % checked)
+
+
 def load(path, default):
     try:
         with open(path) as f:
@@ -3289,7 +3345,8 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <button>Déconnecter de l'admin</button></form></details>
 </details>
 {cert_info}
-<details class="card danger" style="order:6"><summary id="systeme">Système — redémarrage / arrêt</summary>
+{debug_info}
+<details class="card danger" style="order:7"><summary id="systeme">Système — redémarrage / arrêt</summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
 <button name="action" value="reboot">Redémarrer</button>
@@ -3998,7 +4055,7 @@ class Handler(BaseHTTPRequestHandler):
             # dans Systeme comme dans Direct.
             tab = {"maj": "systeme", "retour-arriere": "systeme",
                    "moteur": "systeme", "services": "systeme",
-                   "motdepasse": "systeme", "certificat": "systeme",
+                   "motdepasse": "systeme", "certificat": "systeme", "debug": "systeme",
                    "systeme": "systeme",
                    "ssid": "direct", "mode": "direct",
                    "enregistrement": "direct", "relais": "direct",
@@ -4571,11 +4628,13 @@ class Handler(BaseHTTPRequestHandler):
             # sont en attente, compteur detaille dans Mise a jour.
             **({"ord_relais": 1, "ord_rec": 2, "ord_mode": 3,
                 "ord_ssid": 4, "ord_dlna": 5, "ord_demo": 6,
-                "cert_info": cert_info_html(called_links)}
+                "cert_info": cert_info_html(called_links),
+                "debug_info": debug_info_html()}
                if state.get("mode") == "ap" else
                {"ord_rec": 1, "ord_demo": 2, "ord_relais": 3,
                 "ord_dlna": 4, "ord_mode": 5, "ord_ssid": 6,
-                "cert_info": cert_info_html(called_links)}),
+                "cert_info": cert_info_html(called_links),
+                "debug_info": debug_info_html()}),
             social_state=html.escape(social_state_text()),
             drone_spot_url=html.escape(CONF["DV_DRONE_SPOT_URL"], quote=True),
             osm_tile_base=CONF["DV_OSM_TILE_BASE"],
@@ -5009,6 +5068,14 @@ class Handler(BaseHTTPRequestHandler):
             restart_admin_soon()
             self._flash_msg = ("Accès admin enregistré, "
                                "redémarrage de l'admin…")
+        elif path == "/debug-logs":
+            save_debug_logs(get("debug") == "1")
+            self._flash_msg = (
+                "Debug activé : bouton « Copier les logs » "
+                "visible sur la page publique."
+                if get("debug") == "1" else
+                "Debug désactivé : bouton masqué sur la page "
+                "publique.")
         elif path == "/cert-mode":
             # Trois choix sobres, persistant durable. L'ecoute
             # HTTPS est deja provisionnee quel que soit le choix :

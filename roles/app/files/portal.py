@@ -471,6 +471,20 @@ def cast_stop(device, session):
         sock.close()
 
 
+def debug_logs_enabled():
+    """Bouton debug public, desactive par defaut, relu a chaque
+    requete d'etat dans la surcharge operateur."""
+    try:
+        with open(CONF["DV_OPERATOR_CONF_FILE"]) as f:
+            for raw in f:
+                raw = raw.strip()
+                if raw.startswith("DV_DEBUG_LOGS="):
+                    return raw.split("=", 1)[1].strip().strip('"') == "1"
+    except OSError:
+        pass
+    return CONF.get("DV_DEBUG_LOGS", "0") == "1"
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1021,6 +1035,7 @@ class Handler(BaseHTTPRequestHandler):
             state["admin_url"] = called["admin"]
             state["recovery_url"] = called["recovery"]
             state["cert_mode"] = certmode.mode()
+            state["debug_logs"] = debug_logs_enabled()
             state["https_port"] = certmode.https_port()
             state["public_config"] = {
                 k: CONF[k] for k in (
