@@ -1,5 +1,14 @@
 # droneviewer-server
 
+
+> **Architecture contestée, à trancher.** Le serveur social
+> actuel stocke des données personnelles dans une base SQLite.
+> Ce choix est contesté par le porteur du projet : la cible est
+> que tout passe par l'invitation du calendrier kSuite, sans
+> persistance de données personnelles sur le serveur. Tant que
+> cette architecture n'est pas tranchée, ne pas étendre la base
+> SQLite ni présenter le social comme réglé ou prêt à publier.
+
 Serveur de rendez-vous de vol de la fonctionnalité sociale
 droneviewer : les opérateurs publient volontairement une session
 (pseudo, position, horaires) comme un rendez-vous, à l'avance ou

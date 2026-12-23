@@ -3,6 +3,15 @@
 Statut : serveur développé et testé localement dans `server/`,
 onglet Social présent dans l'admin, rien n'est publié ni déployé.
 
+> **Architecture contestée, à trancher.** Le serveur social
+> actuel stocke des données personnelles dans une base SQLite.
+> Ce choix est contesté par le porteur du projet : la cible est
+> que tout passe par l'invitation du calendrier kSuite, sans
+> persistance de données personnelles sur le serveur. Tant que
+> cette architecture n'est pas tranchée, ne pas étendre la base
+> SQLite ni présenter le social comme réglé ou prêt à publier.
+
+
 ## Idée
 
 Un opérateur droneviewer peut, s'il le choisit explicitement,

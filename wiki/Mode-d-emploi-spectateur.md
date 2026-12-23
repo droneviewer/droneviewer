@@ -32,8 +32,11 @@ aucun mot de passe Wi-Fi.
    ne prend pas de référence décalée.
    L'entrée en masque demande le plein écran paysage ; quitter le
    plein écran ne quitte pas le masque. Les boutons Lentille − et +
-   règlent la correction optique : le réglage est conservé dans le
-   navigateur, plein écran ou fenêtre, d'une visite à l'autre.
+   du menu masque règlent la correction optique : le réglage est
+   conservé dans le navigateur, plein écran ou fenêtre, d'une
+   visite à l'autre. Lentille − ne rallume jamais une correction
+   éteinte. Un glisser manuel déplace la cible et prend la main
+   sur les capteurs jusqu'à la sortie du masque.
 5. Si le bouton ne bascule pas, tapez à la main l'adresse indiquée sur la
    page d'accueil : `http://192.168.4.1/` en mode point d'accès, ou
    `droneviewer.local`.

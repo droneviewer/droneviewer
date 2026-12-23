@@ -103,8 +103,9 @@ Le prototype de référence sait notamment :
 - émettre un point d’accès Wi-Fi ouvert `droneviewer` et servir un portail
   captif dont la page d’accueil explique l’usage en langage grand public ;
 - recevoir un flux RTMP H.264, par exemple depuis DJI Fly, et le ressortir
-  en WebRTC sans réencodage, via go2rtc (MediaMTX reste une alternative
-  étudiée) ;
+  en WebRTC sans réencodage, via go2rtc (MediaMTX reste une
+  alternative dont le binaire et la configuration doivent être
+  installés avant toute bascule de moteur) ;
 - afficher la vidéo en plein écran et en SBS centré pour masque Cardboard ;
 - basculer, au démarrage selon les réseaux connus et ensuite par bouton ou
   administration, entre mode point d’accès et mode client Wi-Fi ;
@@ -118,6 +119,12 @@ Le prototype de référence sait notamment :
 - relayer éventuellement le flux vers une plateforme RTMP externe, avec une
   piste audio silencieuse optionnelle pour les plateformes qui l’exigent ;
 - jouer une vidéo de la galerie en mode démo pour tester sans drone ;
+- en mode client Wi-Fi seulement, envoyer le direct vers un écran
+  Cast du réseau maison (choix explicite si plusieurs écrans), avec
+  repli par le navigateur de la TV quand l'écran refuse l'envoi ;
+- servir la page en HTTP (portail captif, jamais redirigé) et en
+  HTTPS, certificat auto-signé local volontaire ou aucun par
+  défaut ; le certificat standard attend un domaine stable.
 - fournir une administration web protégée, un « now playing » lisible d’un
   coup d’œil et des analytics légères de dépannage.
 

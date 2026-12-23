@@ -63,13 +63,12 @@ window.__dvLogs = [];
   </div>
   <nav id="sbsMenu" aria-label="Commandes masque" hidden>
     <div class="eye left"></div>
-    <div class="eye right"></div>
+    <div class="eye right" aria-hidden="true"></div>
   </nav>
   <div id="status"><span class="dot"></span><span id="statusText">Connexion à la vidéo…</span></div>
   <nav id="hud" aria-label="Commandes">
     <button id="btnFullscreen" class="icon-btn" type="button" aria-label="Plein écran" title="Plein écran"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button id="btnSbs" class="icon-btn" type="button" aria-pressed="false" aria-label="Mode masque (SBS)" title="Mode masque (SBS)"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v6a2.5 2.5 0 0 1-2.5 2.5h-2.2a2 2 0 0 1-1.6-.8l-1.2-1.5a2.2 2.2 0 0 0-3 0l-1.2 1.5a2 2 0 0 1-1.6.8H5.5A2.5 2.5 0 0 1 3 14.5z"/><circle cx="8" cy="11.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="16" cy="11.5" r="1.6" fill="currentColor" stroke="none"/></svg></button>
-    <button id="btnDistort" class="icon-btn" type="button" aria-pressed="true" aria-label="Correction lentille" title="Correction lentille" hidden><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg></button>
     <a href="/media" class="icon-btn" aria-label="Vidéos enregistrées" title="Vidéos enregistrées" style="color:#fff;align-self:center"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 5v14M17 5v14"/></svg></a>
   </nav>
   <!-- Coin haut droit : envoi vers un ecran Cast, puis acces
@@ -78,14 +77,15 @@ window.__dvLogs = [];
   <div id="topRight">
   <button id="btnDebugLogs" type="button" hidden>Copier les logs</button>
   <div id="cast" hidden>
-    <button id="btnCast" type="button" aria-pressed="false"
+    <button id="btnCast" type="button" aria-expanded="false"
+      aria-controls="castPanel"
       aria-label="Envoyer la vidéo vers un écran (Chromecast, Android TV)"
       title="Envoyer vers un écran">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-6"/><path d="M3 12a7 7 0 0 1 7 7"/><path d="M3 16a3 3 0 0 1 3 3"/><circle cx="3.5" cy="19.5" r="1" fill="currentColor" stroke="none"/></svg>
     </button>
-    <div id="castPanel" hidden>
+    <div id="castPanel" hidden role="region" aria-label="Envoi à la TV">
       <p class="cast-title">Envoyer à la TV</p>
-      <p id="castText">Recherche…</p>
+      <p id="castText" aria-live="polite">Recherche…</p>
       <div id="castDevices"></div>
       <details id="castFallback" hidden>
         <summary>Autre façon de voir sur la TV</summary>
@@ -93,6 +93,8 @@ window.__dvLogs = [];
         <p class="cast-url"><code id="castUrl"></code></p>
         <p><button id="btnCastCopy" type="button">Copier le lien TV</button></p>
       </details>
+      <p><button id="btnCastRefresh" type="button">Rafraîchir les écrans</button>
+         <button id="btnCastClose" type="button">Fermer</button></p>
     </div>
   </div>
   <div id="orga">
@@ -223,7 +225,6 @@ document.addEventListener("keydown", (e) => {
    masque continue en fenêtre, réglages intacts. */
 const stage = document.getElementById("stage");
 const btnSbs = document.getElementById("btnSbs");
-const btnDistort = document.getElementById("btnDistort");
 const btnFullscreen = document.getElementById("btnFullscreen");
 const OPTICS_KEY = "droneviewer.optics.v1";
 const optics = { distort: true, lensK: 0.22 };
@@ -243,9 +244,6 @@ const view = {
   fullscreenBusy: false
 };
 function syncOpticsUi() {
-  btnDistort.setAttribute("aria-pressed", String(optics.distort));
-  btnDistort.title = "Correction lentille : " +
-    (optics.distort ? "oui" : "non");
   document.querySelectorAll("[data-optics-label]").forEach((b) => {
     b.textContent = b.dataset.opticsLabel === "distort"
       ? "Correction lentille : " + (optics.distort ? "oui" : "non")
@@ -260,10 +258,11 @@ function setDistort(on) {
 function stepLens(delta) {
   optics.lensK = Math.max(0, Math.min(0.42,
     Math.round((optics.lensK + delta) * 100) / 100));
-  if (optics.lensK > 0) optics.distort = true;
+  // Lentille + peut rallumer la correction ; Lentille - ne
+  // rallume jamais une correction eteinte volontairement.
+  if (delta > 0 && optics.lensK > 0) optics.distort = true;
   saveOptics(); syncOpticsUi(); poke();
 }
-btnDistort.addEventListener("click", () => setDistort(!optics.distort));
 
 async function requestStageFullscreen() {
   if (document.fullscreenElement || view.fullscreenBusy) return true;
@@ -314,7 +313,8 @@ function poke() {
     if (!panelOpen()) document.body.classList.add("idle");
   }, 3000);
 }
-["pointerdown", "pointermove", "touchstart"].forEach((e) =>
+["pointerdown", "pointermove", "touchstart", "keydown",
+ "focusin"].forEach((e) =>
   document.addEventListener(e, poke, { passive: true }));
 poke();
 
@@ -458,11 +458,13 @@ const sbsActions = [
   ["Vidéos enregistrées", () => { location.href = "/media"; }, null]
 ];
 for (const eye of sbsMenu.querySelectorAll(".eye")) {
+  const duplicate = eye.classList.contains("right");
   for (const [label, action, opticsLabel] of sbsActions) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = label; b.dataset.label = label;
     if (opticsLabel) b.dataset.opticsLabel = opticsLabel;
     b.addEventListener("click", action);
+    if (duplicate) b.tabIndex = -1;  // doublon visuel, oeil droit
     eye.appendChild(b);
   }
 }
@@ -653,6 +655,7 @@ function onOrientation(e) {
   }
   headNow = now;
   if (!view.sbs) return;
+  if (manualGaze) return;  // glisser manuel : capteurs en pause
   updateHeadPosture();
   if (!headReady) {
     poke();
@@ -733,7 +736,11 @@ stage.addEventListener("pointerdown", (e) => {
 stage.addEventListener("pointermove", (e) => {
   if (!dragStart || !view.sbs) return;
   if (Math.abs(e.clientX - dragStart.x) +
-      Math.abs(e.clientY - dragStart.y) > 8) dragMoved = true;
+      Math.abs(e.clientY - dragStart.y) > 8) {
+    dragMoved = true;
+    manualGaze = true;  // le glisser reprend la main sur les capteurs
+    removePostureNote();
+  }
   gazeX = dragStart.gx + e.clientX - dragStart.x;
   gazeY = dragStart.gy + e.clientY - dragStart.y;
   poke();
@@ -777,12 +784,11 @@ async function setSbs(on) {
   setOrga(false);
   document.body.classList.toggle("sbs", on);
   btnSbs.setAttribute("aria-pressed", String(on));
-  btnDistort.hidden = !on;
   sbsMenu.hidden = !on;
   dwellBtn = null; dwellLocked = null; dragStart = null;
   clearTimeout(sensorTimer);
   if (on) {
-    if (!gl && !initGl()) btnDistort.hidden = true;
+    if (!gl) initGl();
     gazeX = 0; gazeY = 0;
     manualGaze = false;
     resetHead();
@@ -872,7 +878,13 @@ function setCastConnected(names) {
 function castShow(text) {
   castText.textContent = text;
   castPanel.hidden = false;
+  btnCast.setAttribute("aria-expanded", "true");
   poke();
+}
+function closeCastPanel() {
+  castPanel.hidden = true;
+  btnCast.setAttribute("aria-expanded", "false");
+  btnCast.focus();
 }
 async function refreshCastVisibility() {
   try {
@@ -894,7 +906,11 @@ async function refreshCastVisibility() {
   }
   castBox.hidden = !client;      // jamais en point d'acces
   refreshDebugVisibility();
-  if (!client) { castPanel.hidden = true; setCastConnected(null); }
+  if (!client) {
+    castPanel.hidden = true;
+    btnCast.setAttribute("aria-expanded", "false");
+    setCastConnected(null);
+  }
 }
 
 /* ---------- Bouton debug : copier les logs client ----------
@@ -909,16 +925,28 @@ async function copyDebugLogs() {
       " protocole: " + location.protocol,
     ...(window.__dvLogs || [])];
   const text = lines.join("\n");
+  let copied = false;
   try {
     await navigator.clipboard.writeText(text);
+    copied = true;
   } catch (e) {
     const ta = document.createElement("textarea");
     ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
     document.body.appendChild(ta); ta.select();
-    try { document.execCommand("copy"); } catch (e2) { /* repli */ }
+    try { copied = document.execCommand("copy"); }
+    catch (e2) { copied = false; }
+    if (!copied) {
+      // Honnete : rien n'est copie, texte laisse selectionne
+      // a l'ecran pour copie manuelle.
+      ta.style.opacity = "1"; ta.style.inset = "10%";
+      ta.style.width = "80%"; ta.style.height = "70%";
+      ta.style.zIndex = "99";
+      btnDebugLogs.textContent = "Copie impossible : sélectionnez";
+      return;
+    }
     ta.remove();
   }
-  btnDebugLogs.textContent = "Logs copiés";
+  btnDebugLogs.textContent = copied ? "Logs copiés" : "Copie impossible";
   setTimeout(() => { btnDebugLogs.textContent = "Copier les logs"; }, 2000);
 }
 btnDebugLogs.addEventListener("click", copyDebugLogs);
@@ -1055,8 +1083,22 @@ async function castOpen() {
 
 btnCast.addEventListener("click", () => {
   setOrga(false);
-  if (!castPanel.hidden && !castBusy) { castPanel.hidden = true; return; }
+  if (!castPanel.hidden && !castBusy) { closeCastPanel(); return; }
   castOpen();
+});
+document.getElementById("btnCastClose").addEventListener(
+  "click", closeCastPanel);
+document.getElementById("btnCastRefresh").addEventListener(
+  "click", async () => {
+    if (castBusy) return;
+    castBusy = true;
+    castShow("Recherche des écrans…");
+    try { await castRefresh(false, true); }
+    catch (e) { castShow("Recherche impossible. Réessayez."); }
+    finally { castBusy = false; }
+  });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !castPanel.hidden) closeCastPanel();
 });
 document.getElementById("btnCastCopy").addEventListener("click",
   async () => {

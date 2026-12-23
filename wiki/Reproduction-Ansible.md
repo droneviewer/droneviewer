@@ -46,7 +46,7 @@ ansible-playbook site.yml --tags app       # déploiement partiel
 Aucun secret dans ce dépôt. SSID/mots de passe Wi-Fi, hash admin et clés de stream vivent dans `group_vars/vault.yml` (chiffré) ou sont saisis dans l'admin. `.gitignore` couvre inventory réel et vault. Ne versionnez jamais `all.yml` rempli de secrets en clair.
 
 ## Variables principales
-Voir `group_vars/all.example.yml` commenté : utilisateur, interface Wi-Fi, SSID/IP/canal AP, pays, moteur vidéo, fonctions optionnelles (bouton, LED, Bluetooth, DLNA, analytics, enregistreur, relais, démo, Avahi), réseaux connus, versions go2rtc/MediaMTX et checksums à épingler.
+Voir `group_vars/all.example.yml` commenté : utilisateur, interface Wi-Fi, SSID/IP/canal AP, pays, moteur vidéo, bouton optionnel (LED, Bluetooth, DLNA, analytics, enregistreur, relais, démo et Avahi sont toujours installés et se règlent dans l'admin), réseaux connus, versions go2rtc/MediaMTX et checksums à épingler.
 
 ## Limites OS/board, honnêtement
 - Testé à l'origine sur Banana Pi M2 Zero, Armbian Debian 13 armhf, AP6212 2,4 GHz.
@@ -54,6 +54,7 @@ Voir `group_vars/all.example.yml` commenté : utilisateur, interface Wi-Fi, SSID
 - NetworkManager/systemd-networkd sont désactivés car droneviewer pilote hostapd/wpa_supplicant/dhcpcd lui-même : n'appliquez pas sur une machine dont le réseau doit rester géré autrement.
 - Le flux DJI réel, la thermique et la portée radio dépendent du matériel, pas du playbook.
 - Épinglez les checksums des binaires go2rtc/MediaMTX depuis les releases officielles avant production.
+- MediaMTX est une alternative, pas un moteur livré prêt : son binaire et `/etc/droneviewer/mediamtx.yml` doivent être installés et vérifiés avant de basculer le moteur dans l'admin. Sans eux, la bascule échoue et il faut revenir à go2rtc.
 
 ## Licence
 Code sous licence MIT, documentation sous CC BY 4.0 (voir `LICENSE` et `LICENSE-docs.md` dans le dépôt principal).

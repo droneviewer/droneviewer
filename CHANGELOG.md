@@ -6,19 +6,32 @@ Une version n'est publiée (tag + release GitHub) qu'après test sur la
 carte de référence, plusieurs jours et itérations, dans les contextes
 d'usage réels — voir le processus de release dans le wiki.
 
-## [0.9.1] - 2026-12-21
-
-### Modifié
-- News : flux des derniers commits du dépôt GitHub à la place
-  d'Helicomicro, lien « droneviewer server » en tête.
-- Social : lieu de session plaçable à l'avance sur une vignette
-  OpenStreetMap déplaçable (cible H fixe), email organisateur
-  obligatoire, serveur par défaut et bouton « Enregistrer le
-  serveur ».
-- Page captive : image d'en-tête du projet ; DLNA « hors vol ».
-- Mise à jour : l'image d'en-tête du portail est installée aussi.
-
 ## [Non publié]
+
+### Sécurité et robustesse
+- API et RTSP de go2rtc en boucle locale seulement (RTMP et
+  WebRTC restent ouverts pour le drone et les spectateurs),
+  protection CSRF par origine sur les POST admin, corps HTTP
+  bornés, Range invalide en 416, état public réduit, confirmations
+  avant arrêt, redémarrage, bascules et suppressions.
+- Mise à jour : verrou, HTTPS et hôtes autorisés, téléchargement
+  borné en flux, extraction qui refuse liens et fichiers spéciaux,
+  rollback récursif complet, marqueur d'installation incomplète,
+  contrôle de santé vidéo et HTTP après installation.
+
+### Terrain et performance
+- Watchdog nourri pendant les longues attentes réseau, scan Wi-Fi
+  filtré par signal avant score, pas de scan complet Internet
+  Gateway pendant un flux, baux dnsmasq en mémoire vive, caches
+  admin, fichiers statiques servis en flux avec ETag, découverte
+  Cast en cache, segments d'enregistrement orphelins nettoyés,
+  relais et démo fermés en cas d'état incertain.
+
+### Interface
+- Glisser manuel SBS prioritaire sur les capteurs, Lentille −
+  ne rallume plus une correction éteinte, menu masque compact en
+  paysage bas, panneau Cast accessible (Échap, rafraîchir),
+  copie des logs de debug honnête.
 
 ### Modifié
 - Admin alignée sur le style de la page kiosque : fond sombre,
@@ -46,6 +59,18 @@ d'usage réels — voir le processus de release dans le wiki.
   (archive, checksum, notes), déploiement par le bouton de mise à
   jour, porte humaine de test terrain avant tout tag, gabarits de
   pull request et de retour d'expérience, Dependabot.
+
+## [0.9.1] - 2026-12-21
+
+### Modifié
+- News : flux des derniers commits du dépôt GitHub à la place
+  d'Helicomicro, lien « droneviewer server » en tête.
+- Social : lieu de session plaçable à l'avance sur une vignette
+  OpenStreetMap déplaçable (cible H fixe), email organisateur
+  obligatoire, serveur par défaut et bouton « Enregistrer le
+  serveur ».
+- Page captive : image d'en-tête du projet ; DLNA « hors vol ».
+- Mise à jour : l'image d'en-tête du portail est installée aussi.
 
 ## [0.9.0] - 2026-12-19
 

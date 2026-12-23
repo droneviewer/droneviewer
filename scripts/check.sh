@@ -10,7 +10,7 @@ python3 -W error::SyntaxWarning -m py_compile \
     roles/app/files/*.py tools/serve_docs.py \
     server/server.py server/dvconfig.py server/test_server.py
 
-echo "== JavaScript admin =="
+echo "== JavaScript (admin, publique, minimale, config) =="
 python3 scripts/check-js.py
 echo "== Récupération mot de passe =="
 python3 scripts/test_recovery.py
@@ -20,6 +20,12 @@ echo "== Liens selon URL appelée =="
 python3 scripts/test_request_origin.py
 echo "== Certificat, trois choix =="
 python3 scripts/test_certmode.py
+echo "== Rationalisation (Range, CSRF, updater, scan, recorder, cast) =="
+python3 scripts/test_rationalisation.py
+echo "== Deconnexion admin =="
+python3 scripts/test_logout.py
+echo "== Serveur social (tests) =="
+python3 server/test_server.py
 
 echo "== Listes de fichiers coherentes =="
 python3 - <<'PYEOF'
@@ -212,7 +218,7 @@ portal = open("roles/app/files/portal.py").read()
 for needle in ("_proxy_cast_hls", '_wifi_mode() != "client"',
                "_cast_discover", "cast_send_to",
                "Access-Control-Allow-Origin",
-               "_cast_sessions", '"active": d["id"] in _cast_sessions'):
+               "_cast_sessions", '"active": d["id"] in sessions'):
     assert needle in portal, needle
 assert "_cast_session." not in portal
 print("cast client seulement : OK")

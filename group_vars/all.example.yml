@@ -1,7 +1,6 @@
 ---
 # Copiez en group_vars/all.yml et adaptez. Secrets : ansible-vault (voir README).
 droneviewer_user: droneviewer
-droneviewer_hostname: droneviewer
 droneviewer_timezone: Europe/Paris
 droneviewer_wifi_iface: wlan0
 droneviewer_ap_ssid: droneviewer
@@ -12,15 +11,9 @@ droneviewer_stream_name: DrVr
 droneviewer_video_engine: go2rtc   # ou mediamtx
 # Fonctions materielles optionnelles selon board
 droneviewer_enable_button: false    # bouton GPIO/evdev (Banana Pi M2 Zero : true)
-droneviewer_enable_led: false
-droneviewer_led_path: ""            # ex /sys/class/leds/.../brightness
-droneviewer_enable_bluetooth: true
-droneviewer_enable_dlna: true
-droneviewer_enable_analytics: true
-droneviewer_enable_recorder: true
-droneviewer_enable_relay: true
-droneviewer_enable_demo: true
-droneviewer_enable_avahi: true
+# LED, Bluetooth, DLNA, analytics, enregistreur, relais, demo
+# et Avahi sont toujours installes ; ils se reglent dans
+# l'admin et config/droneviewer.conf, pas par Ansible.
 # Reseaux connus : mettez les vrais mots de passe dans vault.yml, jamais ici en clair versionne.
 droneviewer_known_networks: []
 # Exemple fictif :
