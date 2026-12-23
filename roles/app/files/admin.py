@@ -2369,9 +2369,14 @@ def cert_info_html():
             % (value, " checked" if kind == value else "",
                label, note))
     return (
-        '<details><summary>Certificat</summary>'
+        '<details class="card" style="order:5">'
+        '<summary id="certificat">Certificat</summary>'
         "<p>%s</p>"
-        '<form method="post" action="/cert-mode">%s'
+        '<form method="post" action="/cert-mode">'
+        '<input type="hidden" name="_anchor" '
+        'value="certificat">'
+        '<input type="hidden" name="_tab" '
+        'value="systeme">%s'
         "<button>Enregistrer</button></form></details>"
         % (html.escape(state), radios))
 
@@ -3254,12 +3259,12 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <button>Changer le mot de passe</button></form>
 </fieldset>
 {recovery_block}
-{cert_info}
 <details><summary>Se déconnecter de l'admin</summary>
 <form method="post" action="/logout">
 <button>Déconnecter de l'admin</button></form></details>
 </details>
-<details class="card danger" style="order:5"><summary id="systeme">Système — redémarrage / arrêt</summary>
+{cert_info}
+<details class="card danger" style="order:6"><summary id="systeme">Système — redémarrage / arrêt</summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
 <button name="action" value="reboot">Redémarrer</button>
@@ -3968,7 +3973,8 @@ class Handler(BaseHTTPRequestHandler):
             # dans Systeme comme dans Direct.
             tab = {"maj": "systeme", "retour-arriere": "systeme",
                    "moteur": "systeme", "services": "systeme",
-                   "motdepasse": "systeme", "systeme": "systeme",
+                   "motdepasse": "systeme", "certificat": "systeme",
+                   "systeme": "systeme",
                    "ssid": "direct", "mode": "direct",
                    "enregistrement": "direct", "relais": "direct",
                    "dlna": "direct", "demo": "direct"}.get(anchor, "")
