@@ -81,6 +81,8 @@ CAST_NS_HEARTBEAT = "urn:x-cast:com.google.cast.tp.heartbeat"
 CAST_NS_RECEIVER = "urn:x-cast:com.google.cast.receiver"
 CAST_NS_MEDIA = "urn:x-cast:com.google.cast.media"
 _cast_lock = threading.Lock()
+_cast_cache = {"ts": 0.0, "devices": []}
+CAST_CACHE_TTL = 20  # decouverte mDNS/DIAL couteuse, cache court
 _cast_sessions = {}         # TV servies, par id : nom, session
 # Plusieurs ecrans peuvent recevoir le direct en meme temps :
 # chaque envoi et chaque arret vise un appareil, jamais le
@@ -256,6 +258,19 @@ def _cast_discover_dial(board_ip, seconds=2.5):
                                ).hexdigest()[:12]
         devices.append({"id": ident, "name": name, "model": model,
                         "ip": ip, "port": 8009})
+    return devices
+
+
+def _cast_cached_devices(board_ip, refresh=False):
+    """Decouverte en cache 20 s : ouvrir le panneau ou relire
+    l'etat ne relance pas mDNS+DIAL a chaque fois. refresh=True
+    (bouton Rafraichir) force une vraie decouverte."""
+    now = time.time()
+    if not refresh and _cast_cache["devices"] and \
+            now - _cast_cache["ts"] < CAST_CACHE_TTL:
+        return [dict(d) for d in _cast_cache["devices"]]
+    devices = _cast_all_devices(board_ip)
+    _cast_cache.update(ts=now, devices=[dict(d) for d in devices])
     return devices
 
 
@@ -636,9 +651,9 @@ class Handler(BaseHTTPRequestHandler):
         """Reverse proxy /admin -> admin service on 127.0.0.1:8080, so
         the admin is reachable on the portal port (no :8080 to type).
         Basic auth and POST forms pass through; absolute links in the
-        admin HTML are rewritten under /admin. When a stream is live
-        the admin service is stopped (calm/live partitioning): answer
-        502 with a plain explanation instead of hanging."""
+        admin HTML are rewritten under /admin. HTML borne en
+        memoire, tout le reste (videos galerie) en flux chunk par
+        chunk, Range transmis tel quel."""
         path = self.path
         upstream = path[len("/admin"):] or "/"
         if not upstream.startswith("/"):
@@ -647,42 +662,68 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return
         headers = self._proxy_headers()
-        conn = http.client.HTTPConnection("127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080), timeout=10)
+        conn = http.client.HTTPConnection(
+            "127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080),
+            timeout=10)
         try:
             conn.request(self.command, upstream, body=body,
                          headers=headers)
             resp = conn.getresponse()
-            data = resp.read()
         except OSError:
+            conn.close()
             self._send(502, "<h1>Admin indisponible</h1><p>L'admin ne "
                             "répond pas pour le moment, réessayez dans "
                             "quelques secondes.</p>")
             return
+        try:
+            ctype = resp.getheader(
+                "Content-Type", "text/html; charset=utf-8")
+            extra = {}
+            for h in ("WWW-Authenticate", "Content-Disposition",
+                      "Location", "Content-Range", "Accept-Ranges"):
+                v = resp.getheader(h)
+                if v:
+                    if h == "Location" and v.startswith("/"):
+                        v = "/admin" + ("" if v == "/" else v)
+                    extra[h] = v
+            if "text/html" in ctype:
+                data = resp.read(2097153)
+                if len(data) > 2097152:
+                    self._send(502, "<h1>Admin indisponible</h1>")
+                    return
+                text = data.decode("utf-8", "replace")
+                text = text.replace('href="/analytics',
+                                    'href="/admin/analytics')
+                text = text.replace('href="/media', 'href="/admin/media')
+                text = text.replace("href='/media", "href='/admin/media")
+                text = text.replace("src='/media", "src='/admin/media")
+                text = text.replace('href="/"', 'href="/admin"')
+                text = text.replace('action="/', 'action="/admin/')
+                text = text.replace("action='/", "action='/admin/")
+                text = text.replace('fetch("/analytics',
+                                    'fetch("/admin/analytics')
+                self._send(resp.status, text.encode(), ctype, extra)
+                return
+            length = resp.getheader("Content-Length")
+            self.send_response(resp.status)
+            self.send_header("Content-Type", ctype)
+            if length:
+                self.send_header("Content-Length", length)
+            self.send_header("Cache-Control", "no-store")
+            for k, v in extra.items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except (OSError, http.client.HTTPException):
+            pass
         finally:
             conn.close()
-        ctype = resp.getheader("Content-Type", "text/html; charset=utf-8")
-        if "text/html" in ctype:
-            text = data.decode("utf-8", "replace")
-            text = text.replace('href="/analytics', 'href="/admin/analytics')
-            text = text.replace('href="/media', 'href="/admin/media')
-            text = text.replace("href='/media", "href='/admin/media")
-            text = text.replace("src='/media", "src='/admin/media")
-            text = text.replace('href="/"', 'href="/admin"')
-            text = text.replace('action="/', 'action="/admin/')
-            text = text.replace("action='/", "action='/admin/")
-            text = text.replace('fetch("/analytics', 'fetch("/admin/analytics')
-            data = text.encode()
-        extra = {}
-        for h in ("WWW-Authenticate", "Content-Disposition", "Location"):
-            v = resp.getheader(h)
-            if v:
-                if h == "Location" and v.startswith("/"):
-                    # admin redirects to its own root: keep the browser
-                    # under /admin instead of bouncing to the portal
-                    v = "/admin" + ("" if v == "/" else v)
-                extra[h] = v
-        self._send(resp.status, data, ctype, extra)
-
 
     def _proxy_recovery(self):
         """Page publique de recuperation, servie par le service
@@ -700,7 +741,9 @@ class Handler(BaseHTTPRequestHandler):
             conn.request(self.command, self.path, body=body,
                          headers=headers)
             resp = conn.getresponse()
-            data = resp.read()
+            data = resp.read(1048577)
+            if len(data) > 1048576:
+                raise OSError("reponse trop grande")
         except OSError:
             self._send(502, "<h1>Récupération indisponible</h1>"
                             "<p>Réessayez dans quelques secondes.</p>")
@@ -724,7 +767,9 @@ class Handler(BaseHTTPRequestHandler):
                          body=body,
                          headers={"Content-Type": "application/sdp"})
             resp = conn.getresponse()
-            data = resp.read()
+            data = resp.read(262145)
+            if len(data) > 262144:
+                raise OSError("reponse trop grande")
         except OSError:
             self._send(502, "", "text/plain")
             return
@@ -755,11 +800,17 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, json.dumps({"error": "client seulement"}),
                        "application/json")
             return
-        devices = _cast_all_devices(self._board_state().get("ip"))
+        query = urllib.parse.parse_qs(
+            urllib.parse.urlparse(self.path).query)
+        devices = _cast_cached_devices(
+            self._board_state().get("ip"),
+            refresh=query.get("refresh", [""])[0] == "1")
         seen = {d["id"] for d in devices}
         # Un ecran deja servi mais plus decouvert reste dans la
         # liste, pour pouvoir l'arreter depuis le panneau.
-        for ident, served in _cast_sessions.items():
+        with _cast_lock:
+            sessions = {k: dict(v) for k, v in _cast_sessions.items()}
+        for ident, served in sessions.items():
             if ident not in seen:
                 devices.append({"id": ident,
                                 "name": served["name"],
@@ -767,7 +818,7 @@ class Handler(BaseHTTPRequestHandler):
         devices.sort(key=lambda d: d["name"].lower())
         public = [{"id": d["id"], "name": d["name"],
                    "model": d.get("model", ""),
-                   "active": d["id"] in _cast_sessions}
+                   "active": d["id"] in sessions}
                   for d in devices]
         self._send(200, json.dumps({
             "devices": public,
@@ -775,7 +826,11 @@ class Handler(BaseHTTPRequestHandler):
             "application/json")
 
     def _cast_action(self, action):
-        """Envoyer le direct a une TV choisie, ou arreter."""
+        """Envoyer le direct a une TV choisie, ou arreter.
+
+        Decouverte et dialogue TV hors verrou : un envoi lent ne
+        bloque ni la liste des ecrans ni un arret. Le verrou ne
+        protege que le dictionnaire des sessions, par instantane."""
         if self._wifi_mode() != "client":
             self._send(404, json.dumps({"error": "client seulement"}),
                        "application/json")
@@ -790,75 +845,78 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             body = {}
         state = self._board_state()
-        with _cast_lock:
-            try:
-                if action == "stop":
-                    # Arret par appareil : sans id, seulement si
-                    # un seul ecran est servi, sinon le choix
-                    # appartient au spectateur.
-                    ident = body.get("id")
-                    if not ident and len(_cast_sessions) == 1:
-                        ident = next(iter(_cast_sessions))
-                    served = _cast_sessions.get(ident or "")
-                    if served is None:
-                        self._send(404, json.dumps(
-                            {"error": "Choisissez l'écran à arrêter."}),
-                            "application/json")
-                        return
-                    cast_stop({"ip": served["ip"],
-                               "port": served["port"]},
-                              served.get("session", ""))
-                    del _cast_sessions[ident]
-                    self._send(200, json.dumps(
-                        {"ok": True, "name": served["name"]}),
-                        "application/json")
-                    return
-                devices = _cast_all_devices(state.get("ip"))
-                device = next((d for d in devices
-                               if d["id"] == body.get("id")), None)
-                if device is None and len(devices) == 1:
-                    device = devices[0]
-                if device is None:
+        try:
+            if action == "stop":
+                with _cast_lock:
+                    sessions = {k: dict(v)
+                                for k, v in _cast_sessions.items()}
+                ident = body.get("id")
+                if not ident and len(sessions) == 1:
+                    ident = next(iter(sessions))
+                served = sessions.get(ident or "")
+                if served is None:
                     self._send(404, json.dumps(
-                        {"error": "TV introuvable"}),
+                        {"error": "Choisissez l'écran à arrêter."}),
                         "application/json")
                     return
-                board_ip = state.get("ip") or socket.gethostbyname(
-                    socket.gethostname())
-                media_url = "http://%s%s" % (
-                    board_ip, CONF.get("DV_CAST_HLS_PATH",
-                                       "/cast/live.m3u8"))
-                if device["id"] in _cast_sessions:
-                    # Deja servi : ne pas relancer le recepteur.
-                    self._send(200, json.dumps(
-                        {"ok": True, "name": device["name"]}),
-                        "application/json")
-                    return
-                session = cast_send_to(device, media_url)
+                cast_stop({"ip": served["ip"],
+                           "port": served["port"]},
+                          served.get("session", ""))
+                with _cast_lock:
+                    _cast_sessions.pop(ident, None)
+                self._send(200, json.dumps(
+                    {"ok": True, "name": served["name"]}),
+                    "application/json")
+                return
+            devices = _cast_cached_devices(state.get("ip"))
+            device = next((d for d in devices
+                           if d["id"] == body.get("id")), None)
+            if device is None and len(devices) == 1:
+                device = devices[0]
+            if device is None:
+                self._send(404, json.dumps(
+                    {"error": "TV introuvable"}),
+                    "application/json")
+                return
+            with _cast_lock:
+                already = device["id"] in _cast_sessions
+            if already:
+                self._send(200, json.dumps(
+                    {"ok": True, "name": device["name"]}),
+                    "application/json")
+                return
+            board_ip = state.get("ip") or socket.gethostbyname(
+                socket.gethostname())
+            media_url = "http://%s%s" % (
+                board_ip, CONF.get("DV_CAST_HLS_PATH",
+                                   "/cast/live.m3u8"))
+            session = cast_send_to(device, media_url)
+            with _cast_lock:
                 _cast_sessions[device["id"]] = {
                     "name": device["name"],
                     "model": device.get("model", ""),
                     "ip": device["ip"], "port": device["port"],
                     "session": session}
-                print("droneviewer-portal: direct envoye a la TV",
-                      device["name"], flush=True)
-                self._send(200, json.dumps(
-                    {"ok": True, "name": device["name"]}),
-                    "application/json")
-            except Exception as exc:
-                print("droneviewer-portal: envoi TV refuse :",
-                      exc, flush=True)
-                if "APP_UNAVAILABLE" in str(exc) or \
-                        "NOT_FOUND" in str(exc):
-                    message = ("Cette TV n'accepte pas l'envoi "
-                               "direct du flux. Ouvrez l'adresse "
-                               "ci-dessous dans le navigateur de "
-                               "la TV.")
-                else:
-                    message = "La TV n'a pas pris la vidéo. Réessayez."
-                self._send(502, json.dumps({"error": message}),
-                           "application/json")
-
+            print("droneviewer-portal: direct envoye a la TV",
+                  flush=True)
+            self._send(200, json.dumps(
+                {"ok": True, "name": device["name"]}),
+                "application/json")
+        except Exception as exc:
+            # Journal sobre : type d'erreur seulement, ni nom
+            # d'appareil ni adresse dans les logs publics.
+            print("droneviewer-portal: envoi TV refuse :",
+                  type(exc).__name__, flush=True)
+            if "APP_UNAVAILABLE" in str(exc) or \
+                    "NOT_FOUND" in str(exc):
+                message = ("Cette TV n'accepte pas l'envoi "
+                           "direct du flux. Ouvrez l'adresse "
+                           "ci-dessous dans le navigateur de "
+                           "la TV.")
+            else:
+                message = "La TV n'a pas pris la vidéo. Réessayez."
+            self._send(502, json.dumps({"error": message}),
+                       "application/json")
     def _proxy_cast_hls(self, head_only=False):
         """Flux HLS du direct pour Chromecast / Android TV.
 
@@ -904,40 +962,69 @@ class Handler(BaseHTTPRequestHandler):
         try:
             conn.request("GET", upstream)
             resp = conn.getresponse()
-            data = resp.read()
         except OSError:
+            conn.close()
             self._send(502, "", "text/plain")
             return
-        finally:
-            conn.close()
-        ctype = resp.getheader(
-            "Content-Type", "application/vnd.apple.mpegurl")
-        if parsed.path.endswith(".m3u8") and resp.status == 200:
-            # Garder playlist et segments sous /cast/ : le recepteur
-            # ne connait que l'adresse du portail, pas go2rtc.
-            text = data.decode("utf-8", "replace")
-            text = text.replace("/api/hls/", "/cast/hls/")
-            text = text.replace("hls/playlist.m3u8",
-                                "/cast/hls/playlist.m3u8")
-            text = text.replace("hls/segment.", "/cast/hls/segment.")
-            text = text.replace("hls/init.mp4", "/cast/hls/init.mp4")
-            if "/cast/hls/playlist.m3u8" not in text:
-                text = text.replace("playlist.m3u8?id=",
-                                    "/cast/hls/playlist.m3u8?id=")
-            data = text.encode()
-        extra = {"Access-Control-Allow-Origin": "*",
-                 "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS"}
-        if head_only:
+        try:
+            ctype = resp.getheader(
+                "Content-Type", "application/vnd.apple.mpegurl")
+            extra = {"Access-Control-Allow-Origin": "*",
+                     "Access-Control-Allow-Methods":
+                         "GET, HEAD, OPTIONS"}
+            if parsed.path.endswith(".m3u8"):
+                data = resp.read(262145)
+                if len(data) > 262144:
+                    self._send(502, "", "text/plain")
+                    return
+                if resp.status == 200:
+                    # Garder playlist et segments sous /cast/ : le
+                    # recepteur ne connait que l'adresse du portail.
+                    text = data.decode("utf-8", "replace")
+                    text = text.replace("/api/hls/", "/cast/hls/")
+                    text = text.replace("hls/playlist.m3u8",
+                                        "/cast/hls/playlist.m3u8")
+                    text = text.replace("hls/segment.",
+                                        "/cast/hls/segment.")
+                    text = text.replace("hls/init.mp4",
+                                        "/cast/hls/init.mp4")
+                    if "/cast/hls/playlist.m3u8" not in text:
+                        text = text.replace(
+                            "playlist.m3u8?id=",
+                            "/cast/hls/playlist.m3u8?id=")
+                    data = text.encode()
+                if head_only:
+                    self.send_response(resp.status)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    for k, v in extra.items():
+                        self.send_header(k, v)
+                    self.end_headers()
+                    return
+                self._send(resp.status, data, ctype, extra)
+                return
+            # Segments : flux chunk par chunk, jamais en memoire.
             self.send_response(resp.status)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
+            length = resp.getheader("Content-Length")
+            if length:
+                self.send_header("Content-Length", length)
             self.send_header("Cache-Control", "no-store")
             for k, v in extra.items():
                 self.send_header(k, v)
             self.end_headers()
-            return
-        self._send(resp.status, data, ctype, extra)
-
+            if head_only:
+                return
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            conn.close()
     def do_OPTIONS(self):
         if urllib.parse.urlparse(self.path).path.startswith("/cast/"):
             self._send(204, "", "text/plain", {
@@ -948,10 +1035,81 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, "", "text/plain")
 
     def do_HEAD(self):
-        if urllib.parse.urlparse(self.path).path.startswith("/cast/"):
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/cast/"):
             self._proxy_cast_hls(head_only=True)
             return
+        if path == "/":
+            path = "/index.html"
+        rel = os.path.normpath(path).lstrip("/")
+        full = os.path.join(ROOT, rel)
+        if full.startswith(ROOT) and os.path.isfile(full):
+            self._send_static(full, rel, head_only=True)
+            return
         self._send(404, "", "text/plain")
+
+    def _send_static(self, full, rel, head_only=False):
+        """Fichier statique en flux, Range, ETag et cache.
+
+        Page et scripts en no-cache (revalidation ETag : une
+        mise a jour est vue tout de suite, sans retelecharger
+        si rien n'a change). Images et video d'attente en cache
+        un jour. attente.mp4 n'est jamais chargee en memoire."""
+        st = os.stat(full)
+        size = st.st_size
+        etag = '"%x-%x"' % (int(st.st_mtime), size)
+        ctype = "text/html; charset=utf-8"
+        cache = "no-cache"
+        if rel.endswith(".js"):
+            ctype = "text/javascript"
+        elif rel.endswith(".css"):
+            ctype = "text/css"
+        elif rel.endswith(".json"):
+            ctype = "application/json"
+        elif rel.endswith(".jpg"):
+            ctype, cache = "image/jpeg", "public, max-age=86400"
+        elif rel.endswith(".png"):
+            ctype, cache = "image/png", "public, max-age=86400"
+        elif rel.endswith(".ico"):
+            ctype, cache = "image/x-icon", "public, max-age=86400"
+        elif rel.endswith(".mp4"):
+            ctype, cache = "video/mp4", "public, max-age=86400"
+        if self.headers.get("If-None-Match", "").strip() == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        parsed = parse_range(self.headers.get("Range", ""), size)
+        if parsed is None:
+            self.send_response(416)
+            self.send_header("Content-Range", "bytes */%d" % size)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        start, end, code = parsed
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", cache)
+        if code == 206:
+            self.send_header("Content-Range",
+                             "bytes %d-%d/%d" % (start, end, size))
+        self.end_headers()
+        if head_only:
+            return
+        with open(full, "rb") as f:
+            f.seek(start)
+            remaining = end - start + 1
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
 
     MEDIA_DIR = "/var/lib/droneviewer/media"
 
@@ -1146,24 +1304,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(302, "", extra={
                 "Location": self._called_links()["portal"]})
             return
-        ctype = "text/html; charset=utf-8"
-        if rel.endswith(".js"):
-            ctype = "text/javascript"
-        elif rel.endswith(".css"):
-            ctype = "text/css"
-        elif rel.endswith(".json"):
-            ctype = "application/json"
-        elif rel.endswith(".jpg"):
-            ctype = "image/jpeg"
-        elif rel.endswith(".png"):
-            ctype = "image/png"
-        elif rel.endswith(".ico"):
-            ctype = "image/x-icon"
-        elif rel.endswith(".mp4"):
-            ctype = "video/mp4"
-        with open(full, "rb") as f:
-            self._send(200, f.read(), ctype)
-
+        self._send_static(full, rel)
 
 if __name__ == "__main__":
     # Portail captif HTTP toujours : c'est lui que les telephones

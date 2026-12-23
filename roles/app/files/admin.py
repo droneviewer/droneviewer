@@ -62,7 +62,7 @@ RECOVERY_REQUESTER = CONF["DV_RUN_DIR"] + "/recovery-requester.json"
 RECOVERY_BT_TEST = CONF["DV_RUN_DIR"] + "/recovery-bt-test.json"
 MAC_HISTORY = CONF.get("DV_MAC_HISTORY_FILE",
                        CONF["DV_DATA_DIR"] + "/mac-history.json")
-_mac_lock = threading.Lock()
+_mac_lock = threading.RLock()
 MAX_POST_BYTES = 65536  # formulaires admin, jamais de gros corps
 _admin_mac_last_record = {}
 _recovery_cancel = {"test": threading.Event(),
@@ -118,9 +118,9 @@ _internet_cache = {"ts": 0, "ok": False}
 
 def internet_status():
     """True if the board itself reaches the internet (any mode: box
-    client, or AP with IG uplink). Cached 10 s, short timeout."""
+    client, or AP with IG uplink). Cached 15 s, short timeout."""
     now = time.time()
-    if now - _internet_cache["ts"] < 5:
+    if now - _internet_cache["ts"] < 15:
         return _internet_cache["ok"]
     ok = False
     # Several probes: some mobile hotspots filter TCP/53 to public
@@ -167,9 +167,24 @@ def weather_status():
 _now_cache = {"ts": 0, "bytes": 0, "pid": None, "since": 0, "mbps": None}
 
 
+_svc_cache = {}
+
+
 def _svc_active(name):
-    return subprocess.run(["systemctl", "is-active", name],
-                          capture_output=True, text=True).stdout.strip() == "active"
+    """Etat service cache 10 s : Now playing sonde toutes les
+    3 s, systemctl a chaque fois ne sert a rien."""
+    now = time.time()
+    cached = _svc_cache.get(name)
+    if cached and now - cached[0] < 10:
+        return cached[1]
+    try:
+        active = subprocess.run(
+            ["systemctl", "is-active", name], capture_output=True,
+            text=True, timeout=5).stdout.strip() == "active"
+    except Exception:
+        active = False
+    _svc_cache[name] = (now, active)
+    return active
 
 
 def now_playing():
@@ -516,7 +531,21 @@ def _macs_in(text):
         r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", text or "")} - {""}
 
 
+_neighbor_cache = {"ts": 0.0, "macs": {}}
+
+
 def _neighbor_macs():
+    """Cache IP->MAC 10 s : ARP/baux/ip neigh ne changent pas
+    a chaque requete admin."""
+    now = time.time()
+    if now - _neighbor_cache["ts"] < 10:
+        return dict(_neighbor_cache["macs"])
+    found = _neighbor_macs_uncached()
+    _neighbor_cache.update(ts=now, macs=found)
+    return dict(found)
+
+
+def _neighbor_macs_uncached():
     """MAC du voisinage IP : table ARP et baux DHCP du point
     d'acces. En mode client, c'est la source qui relie l'adresse
     IP d'un acces admin a l'appareil de l'operateur."""
@@ -530,7 +559,14 @@ def _neighbor_macs():
         if len(parts) >= 4 and _mac_norm(parts[3]):
             found[parts[0]] = _mac_norm(parts[3])
     try:
-        lines = open("/var/lib/misc/dnsmasq.leases").read().splitlines()
+        lines = []
+        for lease_path in (CONF["DV_RUN_DIR"] + "/dnsmasq.leases",
+                           "/var/lib/misc/dnsmasq.leases"):
+            try:
+                lines = open(lease_path).read().splitlines()
+                break
+            except OSError:
+                continue
     except OSError:
         lines = []
     for line in lines:
@@ -596,21 +632,55 @@ def _seen_macs():
     return seen
 
 
+_mac_history_cache = {"history": None, "dirty": False,
+                      "last_flush": 0.0, "saved": ""}
+
+
 def _mac_history_load():
-    history = load(MAC_HISTORY, {})
-    return history if isinstance(history, dict) else {}
+    """Historique en memoire, fusionne avec les observations
+    pas encore ecrites : les lecteurs (scoring) voient tout,
+    la SD ne voit qu'une ecriture regroupee."""
+    with _mac_lock:
+        if _mac_history_cache["history"] is None:
+            history = load(MAC_HISTORY, {})
+            _mac_history_cache["history"] = \
+                history if isinstance(history, dict) else {}
+            _mac_history_cache["saved"] = json.dumps(
+                _mac_history_cache["history"], sort_keys=True)
+        if _mac_history_cache["dirty"] and \
+                time.time() - _mac_history_cache["last_flush"] >= 60:
+            _mac_history_flush()
+        return _mac_history_cache["history"]
 
 
-def _mac_history_save(history):
+def _mac_history_flush():
+    history = _mac_history_cache["history"] or {}
     # Borne simple : 90 jours, 200 appareils les plus recents.
     cutoff = time.time() - 90 * 86400
     items = [(mac, rec) for mac, rec in history.items()
              if isinstance(rec, dict) and rec.get("last", 0) >= cutoff]
     items.sort(key=lambda item: item[1].get("last", 0), reverse=True)
+    pruned = dict(items[:200])
+    serialized = json.dumps(pruned, sort_keys=True)
+    _mac_history_cache["history"] = pruned
+    _mac_history_cache["dirty"] = False
+    _mac_history_cache["last_flush"] = time.time()
+    if serialized == _mac_history_cache["saved"]:
+        return  # aucun changement utile : pas d'ecriture SD
     os.makedirs(os.path.dirname(MAC_HISTORY), exist_ok=True)
-    save(MAC_HISTORY, dict(items[:200]), 0o600)
+    save(MAC_HISTORY, pruned, 0o600)
+    _mac_history_cache["saved"] = serialized
 
 
+def _mac_history_save(history, force=False):
+    """Note l'historique en memoire ; ecriture SD regroupee
+    (60 s) sauf evenement utile immediat (admin, appairage)."""
+    with _mac_lock:
+        _mac_history_cache["history"] = history
+        _mac_history_cache["dirty"] = True
+        if force or time.time() \
+                - _mac_history_cache["last_flush"] >= 60:
+            _mac_history_flush()
 def record_mac(mac, source, admin=False, now=None):
     """Note une observation. Historique local seulement, jamais
     publie. Les acces admin reussis sont la reference du scoring."""
@@ -631,7 +701,7 @@ def record_mac(mac, source, admin=False, now=None):
             rec["admin"] = rec.get("admin", 0) + 1
             rec["last_admin"] = now
         history[mac] = rec
-        _mac_history_save(history)
+        _mac_history_save(history, force=admin)
 
 
 def record_admin_mac(ip):
@@ -739,7 +809,7 @@ def record_bt_pairing(mac, now=None):
             rec["bt_unpaired_at"] = 0
             rec["bt_paired_seen"] = now
         rec["last"] = max(rec.get("last", 0), now)
-        _mac_history_save(history)
+        _mac_history_save(history, force=True)
 
 
 def _bt_name_norm(name):
@@ -1047,7 +1117,14 @@ def operator_share_signals():
         names.append(ig["ssid"])
     if state.get("mode") == "ap":
         try:
-            lines = open("/var/lib/misc/dnsmasq.leases").read()                 .splitlines()
+            lines = []
+            for lease_path in (CONF["DV_RUN_DIR"] + "/dnsmasq.leases",
+                               "/var/lib/misc/dnsmasq.leases"):
+                try:
+                    lines = open(lease_path).read().splitlines()
+                    break
+                except OSError:
+                    continue
         except OSError:
             lines = []
         for line in lines:
@@ -2385,6 +2462,21 @@ def _recovery_watcher():
         time.sleep(2)
 
 
+_cert_state_cache = {"ts": 0.0, "state": ""}
+
+
+def _cert_state_cached():
+    """Etat certificat cache 60 s : https_context relit les
+    certificats provisionnes, inutile a chaque affichage."""
+    now = time.time()
+    if _cert_state_cache["state"] and \
+            now - _cert_state_cache["ts"] < 60:
+        return _cert_state_cache["state"]
+    _ctx, state = certmode.https_context()
+    _cert_state_cache.update(ts=now, state=state)
+    return state
+
+
 def cert_info_html(called_links=None):
     """Gestion du certificat, trois choix sobres.
 
@@ -2394,7 +2486,7 @@ def cert_info_html(called_links=None):
     masque en selfsigned, standard grise coming soon.
     """
     kind = certmode.mode()
-    _ctx, state = certmode.https_context()
+    state = _cert_state_cached()
     rows = [
         ("none", "Pas de certificat",
          "spectateurs en HTTP sans alerte, aucun lien HTTPS "

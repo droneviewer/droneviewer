@@ -83,7 +83,9 @@ def enforce_quota(cfg):
         except OSError:
             pass
     quota = quota_bytes(cfg)
-    total = sum(v[1] for v in vids)
+    # Le segment en cours compte dans le quota : on evince les
+    # plus anciennes avant de remplir la SD, pas apres.
+    total = sum(v[1] for v in vids) + part_bytes()
     while vids and total > quota:
         old = vids.pop(0)
         try:
@@ -115,9 +117,52 @@ def demo_active():
             capture_output=True, text=True, timeout=5)
         active = r.stdout.strip() == "active"
     except Exception:
-        active = False
+        # Incertain = ferme : ne jamais enregistrer une demo
+        # possible faute de pouvoir verifier.
+        active = True
     _demo_cache.update(ts=now, active=active)
     return active
+
+
+def cleanup_orphan_parts(max_age_sec=None):
+    """Segments .part orphelins (coupure, redemarrage) : supprimes
+    au demarrage, puis quand ils sont trop vieux pour etre le
+    segment en cours. Ils ne comptent ni en galerie ni en DLNA."""
+    removed = 0
+    try:
+        names = os.listdir(MEDIA)
+    except OSError:
+        return 0
+    now = time.time()
+    for name in names:
+        if not name.endswith(".part.mp4"):
+            continue
+        path = os.path.join(MEDIA, name)
+        try:
+            if max_age_sec is not None and \
+                    now - os.path.getmtime(path) < max_age_sec:
+                continue
+            os.unlink(path)
+            removed += 1
+        except OSError:
+            pass
+    if removed:
+        log("orphan .part removed:", removed)
+    return removed
+
+
+def part_bytes():
+    total = 0
+    try:
+        for name in os.listdir(MEDIA):
+            if name.endswith(".part.mp4"):
+                try:
+                    total += os.path.getsize(os.path.join(MEDIA, name))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total
 
 
 def producer_active():
@@ -137,8 +182,10 @@ def record_segment(cfg):
     name = time.strftime("drone-%Y%m%d-%H%M%S.mp4")
     part = os.path.join(MEDIA, name[:-4] + ".part.mp4")
     final = os.path.join(MEDIA, name)
+    cleanup_orphan_parts(max_age_sec=seg + 180)
     conn = http.client.HTTPConnection(*GO2RTC, timeout=seg + 30)
     written = 0
+    since_check = 0
     try:
         conn.request("GET", "/api/stream.mp4?src=%s&duration=%d" % (CONF["DV_STREAM_NAME"], seg))
         resp = conn.getresponse()
@@ -155,19 +202,35 @@ def record_segment(cfg):
                 # socket buffer drops recording data, not live data.
                 f.write(chunk)
                 written += len(chunk)
-                if demo_active():
-                    log("demo started, discarding segment")
-                    written = 0
-                    break
-                if shutil.disk_usage(MEDIA).free < RESERVE:
-                    log("reserve reached, stopping segment")
-                    break
+                since_check += len(chunk)
+                if since_check >= 4194304:
+                    since_check = 0
+                    if demo_active():
+                        log("demo started, discarding segment")
+                        written = 0
+                        break
+                    if shutil.disk_usage(MEDIA).free < RESERVE:
+                        log("reserve reached, stopping segment")
+                        break
+            if written > 65536:
+                # fsync en fin de segment seulement : durable
+                # apres coupure, sans ralentir l'ecriture du flux.
+                f.flush()
+                os.fsync(f.fileno())
     except Exception as e:
         log("segment error", repr(e))
     finally:
         conn.close()
     if written > 65536:
         os.replace(part, final)
+        try:
+            dfd = os.open(MEDIA, os.O_DIRECTORY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
         log("recorded", name, written, "bytes")
         enforce_quota(cfg)
         return True
@@ -180,6 +243,7 @@ def record_segment(cfg):
 
 def main():
     os.makedirs(MEDIA, exist_ok=True)
+    cleanup_orphan_parts()  # aucun segment en cours au demarrage
     log("started, media", MEDIA)
     while True:
         cfg = load_config()

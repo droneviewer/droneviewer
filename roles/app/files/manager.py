@@ -116,16 +116,38 @@ def sd_notify(msg):
         pass
 
 
+def feed_watchdog():
+    """Nourrit le watchdog systemd pendant les longues attentes
+    (scan, association, DHCP, bascule) : un manager qui travaille
+    ne doit pas etre tue comme un manager gele."""
+    sd_notify("WATCHDOG=1")
+
+
+def wait_sleep(seconds):
+    """Attente longue decoupee, watchdog nourri chaque seconde."""
+    end = time.monotonic() + seconds
+    while True:
+        feed_watchdog()
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(1.0, remaining))
+
+
 def run(cmd, timeout=20):
+    feed_watchdog()
     try:
         # input="" (empty pipe), never inherited stdin: under systemd
         # stdin is /dev/null and btmgmt hangs on it until timeout,
         # which silently killed every Bluetooth advertising step
         # (proven on the board 2026-12-22: DEVNULL=timeout, pipe=0.01s).
-        return subprocess.run(cmd, capture_output=True, text=True,
-                              input="", timeout=timeout)
+        result = subprocess.run(cmd, capture_output=True, text=True,
+                                input="", timeout=timeout)
+        feed_watchdog()
+        return result
     except Exception as e:  # noqa: BLE001
         log("run failed", cmd, e)
+        feed_watchdog()
         return None
 
 
@@ -192,7 +214,26 @@ def ig_network():
     return None
 
 
-_fqdn_cache = {}
+_fqdn_cache = {}  # ip -> (ts, fqdn), TTL 10 min
+FQDN_CACHE_TTL = 600
+
+
+def _resolve_bounded(func, arg, seconds=2.0):
+    """Resolution DNS bornee dans le temps : un serveur DNS de
+    box muet ne doit pas geler la boucle du manager."""
+    box = {}
+
+    def work():
+        try:
+            box["value"] = func(arg)
+        except Exception:
+            box["value"] = None
+
+    thread = threading.Thread(target=work, daemon=True,
+                              name="fqdn-resolve")
+    thread.start()
+    thread.join(seconds)
+    return box.get("value")
 
 
 def deduce_fqdn(ip):
@@ -204,35 +245,31 @@ def deduce_fqdn(ip):
     2. candidats hostname.<tld> usuels, acceptes seulement si leur
        resolution donne notre IP ;
     3. repli mDNS hostname.local.
-    Resultat mis en cache par IP (le bail change rarement)."""
+    Cache par IP avec TTL, resolutions bornees a 2 s chacune."""
     if not ip:
         return None
-    if ip in _fqdn_cache:
-        return _fqdn_cache[ip]
+    cached = _fqdn_cache.get(ip)
+    if cached and time.time() - cached[0] < FQDN_CACHE_TTL:
+        return cached[1]
     host = socket.gethostname().split(".")[0]
     found = None
-    try:
-        name = socket.gethostbyaddr(ip)[0].rstrip(".")
-        if name and socket.gethostbyname(name) == ip:
+    reverse = _resolve_bounded(socket.gethostbyaddr, ip)
+    if reverse:
+        name = reverse[0].rstrip(".")
+        if name and _resolve_bounded(socket.gethostbyname, name) == ip:
             found = name
-    except OSError:
-        pass
     if not found:
         for tld in ("home", "lan", "localdomain", "box", "internal",
                     "home.arpa"):
             cand = "%s.%s" % (host, tld)
-            try:
-                if socket.gethostbyname(cand) == ip:
-                    found = cand
-                    break
-            except OSError:
-                continue
+            if _resolve_bounded(socket.gethostbyname, cand) == ip:
+                found = cand
+                break
     if not found:
         found = host + ".local"
     _fqdn_cache.clear()
-    _fqdn_cache[ip] = found
+    _fqdn_cache[ip] = (time.time(), found)
     return found
-
 
 def write_state(extra=None):
     os.makedirs(RUN, exist_ok=True)
@@ -455,8 +492,10 @@ def ble_announce(ip, md):
 def start_proc(name, cmd):
     stop_proc(name)
     log("start", name, " ".join(cmd))
-    procs[name] = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.STDOUT)
+    # Sorties heritees : les journaux des demons reseau
+    # (hostapd, dnsmasq, wpa_supplicant, dhcpcd) vont au journal
+    # systemd, plafonne, au lieu d'etre perdus en /dev/null.
+    procs[name] = subprocess.Popen(cmd, stderr=subprocess.STDOUT)
 
 
 def stop_proc(name):
@@ -514,7 +553,7 @@ def kill_stale_network(include_ap=False):
         except OSError:
             pass
     if victims:
-        time.sleep(1)
+        wait_sleep(1)
         for pid, exe in victims:
             try:
                 os.kill(pid, 0)
@@ -550,7 +589,7 @@ def wait_association(iface, ssid, timeout=30):
         seen = associated_ssid(iface)
         if seen == ssid:
             return True
-        time.sleep(1)
+        wait_sleep(1)
     if seen:
         log("association mismatch: expected %r, associated to %r"
             % (ssid, seen))
@@ -578,7 +617,7 @@ def wait_iface(timeout=60):
     while time.time() - t0 < timeout:
         if os.path.exists("/sys/class/net/" + IFACE):
             return True
-        time.sleep(1)
+        wait_sleep(1)
     return False
 
 
@@ -606,6 +645,8 @@ def enter_ap(channel=None):
                 log("AP channel %s = last known IG channel" % channel)
     led_set("blink")
     stop_all_network()
+    # Spectateurs jamais forwarded vers un eventuel uplink IG.
+    run(["sysctl", "-w", "net.ipv4.ip_forward=0"])
     os.makedirs(RUN, exist_ok=True)
     hostapd_conf = os.path.join(RUN, "hostapd.conf")
     with open(hostapd_conf, "w") as f:
@@ -649,15 +690,17 @@ def enter_ap(channel=None):
             "no-resolv\n"
             "no-hosts\n"
             "dhcp-authoritative\n"
+            # Baux en tmpfs : pas d'ecriture SD a chaque bail.
+            "dhcp-leasefile=%s/dnsmasq.leases\n"
             % (AP_IFACE, c["ap_ip"], c["ap_ip"], c["ap_ip"], c["ap_ip"],
-               c["ap_ip"]))
+               c["ap_ip"], RUN))
     # Verified AP (2026-12-22): never declare AP ready on faith.
     # hostapd/dnsmasq must be alive and the AP iface present, else
     # reset the radio and retry; the LED blinks only once verified.
     for attempt in (1, 2, 3):
         if attempt > 1:
             stop_all_network()
-            time.sleep(2)
+            wait_sleep(2)
         run(["iw", "dev", IFACE, "set", "type", "managed"])
         prepare_radio()
         # virtual AP iface first, then hostapd (brcmfmac AP+STA order)
@@ -667,10 +710,10 @@ def enter_ap(channel=None):
         tune_wlan_queues()
         run(["ip", "addr", "add", c["ap_ip"] + "/24", "dev", AP_IFACE])
         start_proc("hostapd", ["/usr/sbin/hostapd", hostapd_conf])
-        time.sleep(2)
+        wait_sleep(2)
         start_proc("dnsmasq", ["/usr/sbin/dnsmasq", "-k",
                                "--conf-file=" + dnsmasq_conf])
-        time.sleep(1)
+        wait_sleep(1)
         alive = all(n in procs and procs[n].poll() is None
                     for n in ("hostapd", "dnsmasq"))
         if alive and os.path.exists("/sys/class/net/" + AP_IFACE):
@@ -703,14 +746,44 @@ def wifi_history():
     return h if isinstance(h, dict) else {}
 
 
-def wifi_score(net, ssid, bssid, signal):
+def parse_scan(stdout, nets, min_signal):
+    """Meilleur candidat connu d'un scan iw, ou None.
+
+    Le signal filtre AVANT le score : un SSID connu trop faible
+    n'est jamais score ni choisi, meme avec un gros historique.
+    Fonction pure, testee."""
+    hist = wifi_history()
+    best = None
+    ssid = signal = bssid = None
+    for line in (stdout or "").splitlines() + ["BSS end"]:
+        line = line.strip()
+        if line.startswith("BSS "):
+            if ssid in nets and signal is not None \
+                    and signal >= min_signal:
+                cand = (wifi_score(nets[ssid], ssid, bssid, signal,
+                                   hist), signal, ssid)
+                if best is None or cand > best:
+                    best = cand
+            ssid, signal = None, None
+            m = re.match(r"BSS ([0-9a-f:]{17})", line)
+            bssid = m.group(1) if m else None
+        elif line.startswith("SSID:"):
+            ssid = line[5:].strip()
+        elif line.startswith("signal:"):
+            m = re.search(r"(-?\d+)", line)
+            if m:
+                signal = int(m.group(1))
+    return best
+
+
+def wifi_score(net, ssid, bssid, signal, hist=None):
     """History score, same principle as Bluetooth scoring
     (operator rule 2026-12-22): access points used before score
     higher, so the choice among known SSIDs is guided by proven
     use, not only by declared priority and instant signal.
     Priority stays dominant, then past joins, known BSSID,
     then signal."""
-    hist = wifi_history().get(ssid, {})
+    hist = (wifi_history() if hist is None else hist).get(ssid, {})
     joins = min(int(hist.get("joins", 0)), 20)
     bssids = hist.get("bssids", {}) if isinstance(hist, dict) else {}
     known_bssid = 15 if bssid and bssid in bssids else 0
@@ -776,38 +849,18 @@ def scan_known():
         if ap_requested():
             log("scan aborted: AP requested by operator")
             return None
-        time.sleep(1 if attempt == 1 else 2)
+        wait_sleep(1 if attempt == 1 else 2)
         t0 = time.monotonic()
         r = run(["iw", "dev", IFACE, "scan"], timeout=20)
         dur = time.monotonic() - t0
-        nbss = 0
-        ssid = None
-        signal = None
-        bssid = None
-        if r:
-            for line in r.stdout.splitlines() + ["BSS end"]:
-                line = line.strip()
-                if line.startswith("BSS "):
-                    if line != "BSS end":
-                        nbss += 1
-                    if ssid in nets and signal is not None:
-                        cand = (wifi_score(nets[ssid], ssid,
-                                           bssid, signal),
-                                signal, ssid)
-                        if best is None or cand > best:
-                            best = cand
-                    ssid, signal = None, None
-                    m = re.match(r"BSS ([0-9a-f:]{17})", line)
-                    bssid = m.group(1) if m else None
-                elif line.startswith("SSID:"):
-                    ssid = line[5:].strip()
-                elif line.startswith("signal:"):
-                    m = re.search(r"(-?\d+)", line)
-                    if m:
-                        signal = int(m.group(1))
+        nbss = (r.stdout.count("\nBSS ") + 1) if r and r.stdout else 0
+        cand = parse_scan(r.stdout if r else "", nets,
+                          c["min_signal_dbm"])
+        if cand and (best is None or cand > best):
+            best = cand
         log("scan attempt %d: %d BSS in %.1fs, best known %s"
             % (attempt, nbss, dur, best))
-        if best and best[1] >= c["min_signal_dbm"]:
+        if best:
             log("scan: known SSID %r score %d signal %d dBm"
                 % (best[2], best[0], best[1]))
             return best[2]
@@ -864,7 +917,7 @@ def enter_client(ssid):
             return False
         if current_ip():
             break
-        time.sleep(1)
+        wait_sleep(1)
     ip = current_ip()
     if not ip:
         log("client: no DHCP lease on %r" % ssid)
@@ -924,7 +977,7 @@ def _channel_freq(channel):
     return 2412 + (channel - 1) * 5 if 1 <= channel <= 13 else None
 
 
-def scan_ig():
+def scan_ig(full=True):
     """Scan for the IG SSID while the AP is up. Targeted first:
     directed probe on the AP channel and the last known IG
     channel only (no off-channel excursion when the hotspot kept
@@ -949,6 +1002,11 @@ def scan_ig():
             found = _parse_ig_scan(r.stdout, net["ssid"])
             if found:
                 return found
+    if not full:
+        # Pendant un flux : jamais de scan complet hors canal,
+        # il met l'AP en pause et peut deconnecter les
+        # spectateurs. Les canaux cibles ci-dessus suffisent.
+        return None
     r = run(["iw", "dev", UPLINK, "scan", "ssid", net["ssid"]],
             timeout=30)
     if not r:
@@ -984,14 +1042,27 @@ def attach_ig(net, channel):
         if r and "OK" in (r.stdout or ""):
             log("IG: AP channel switch %s -> %s via CSA"
                 % (ap_channel, channel))
-            time.sleep(1)
-            ap_channel = channel
-            write_state()
+            wait_sleep(1)
+            # Verification du repli : CSA annonce OK ne suffit
+            # pas, hostapd et l'interface AP doivent etre la.
+            if "hostapd" in procs \
+                    and procs["hostapd"].poll() is None \
+                    and os.path.exists("/sys/class/net/" + AP_IFACE):
+                ap_channel = channel
+                write_state()
+            else:
+                log("IG: CSA sans AP vivant, repli redemarrage AP "
+                    "canal %s" % channel)
+                if not enter_ap(channel=channel):
+                    return False
+                if not _ensure_uplink_iface():
+                    return False
         else:
             log("IG: CSA refused (%s), restarting AP on channel %s"
                 % ((r.stdout or r.stderr or "?").strip()
                    if r else "no freq", channel))
-            enter_ap(channel=channel)
+            if not enter_ap(channel=channel):
+                return False
             if not _ensure_uplink_iface():
                 return False
     os.makedirs(RUN, exist_ok=True)
@@ -1041,7 +1112,7 @@ def attach_ig(net, channel):
     while time.time() - t0 < 35:
         if _uplink_ip():
             break
-        time.sleep(1)
+        wait_sleep(1)
     ig_ip = _uplink_ip()
     if not ig_ip:
         log("IG attach FAILED: no DHCP lease on %r" % net["ssid"])
@@ -1106,27 +1177,9 @@ def ap_rescan_tick():
     r = run(["iw", "dev", UPLINK, "scan"], timeout=30)
     if not r:
         return
-    best = None
-    ssid = signal = bssid = None
-    for line in r.stdout.splitlines() + ["BSS end"]:
-        line = line.strip()
-        if line.startswith("BSS "):
-            if ssid in nets and signal is not None:
-                cand = (wifi_score(nets[ssid], ssid, bssid, signal),
-                        signal, ssid)
-                if best is None or cand > best:
-                    best = cand
-            ssid, signal = None, None
-            m = re.match(r"BSS ([0-9a-f:]{17})", line)
-            bssid = m.group(1) if m else None
-        elif line.startswith("SSID:"):
-            ssid = line[5:].strip()
-        elif line.startswith("signal:"):
-            m = re.search(r"(-?\d+)", line)
-            if m:
-                signal = int(m.group(1))
+    best = parse_scan(r.stdout, nets, cfg()["min_signal_dbm"])
     log("AP rescan: best known %s" % (best,))
-    if best and best[1] >= cfg()["min_signal_dbm"]:
+    if best:
         log("AP rescan: known SSID %r seen, switching to client"
             % best[2])
         switch_to_client("AP rescan, known box appeared")
@@ -1157,7 +1210,7 @@ def ig_tick():
     if time.time() - last_ig_scan < IG_SCAN_EVERY:
         return
     last_ig_scan = time.time()
-    found = scan_ig()
+    found = scan_ig(full=not stream_active())
     if found and found[0] >= cfg()["min_signal_dbm"]:
         log("IG seen: ssid=%r signal %d dBm channel %s, attaching"
             % (net["ssid"], found[0], found[1]))
@@ -1332,6 +1385,7 @@ def toggle_mode(req):
 def main():
     global client_lost_since, ap_auto_rescan_until
     os.makedirs(RUN, exist_ok=True)
+    run(["sysctl", "-w", "net.ipv4.ip_forward=0"])
     # /run is tmpfs, so no toggle request survives a reboot; a
     # request written while this manager was restarting is fresh
     # operator intent and is honoured below, never deleted unread.

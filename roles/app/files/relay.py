@@ -114,7 +114,7 @@ def demo_active():
             capture_output=True, text=True, timeout=5)
         active = r.stdout.strip() == "active"
     except Exception:
-        active = False
+        active = True  # incertain = ferme, jamais relayer une demo
     _demo_cache.update(ts=now, active=active)
     return active
 
@@ -140,8 +140,12 @@ def internet_ok():
     if now - _internet["ts"] < 15:
         return _internet["ok"]
     ok = False
-    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53),
-                       ("connectivitycheck.gstatic.com", 80)):
+    probes = []
+    for item in CONF.get("DV_INTERNET_PROBES", "").split(","):
+        host, sep, port = item.rpartition(":")
+        if sep and host and port.isdigit():
+            probes.append((host, int(port)))
+    for host, port in probes:
         try:
             with socket.create_connection((host, port), timeout=2):
                 ok = True
@@ -233,9 +237,12 @@ def main():
                     last_state = state
             elif active_url and time.time() - active_since > 20 \
                     and not publish_consumer(stream_info(src_name(active_silent))):
-                # Publish connection dropped (uplink/platform): let
-                # the next loop restart it if conditions still hold.
+                # Publish connection dropped (uplink/platform):
+                # stop the publish explicitly before forgetting
+                # it, then let the next loop restart it if
+                # conditions still hold.
                 log("relay connection lost ->", host_of(active_url))
+                publish_stop(active_url, active_silent)
                 active_url = ""
                 active_silent = False
                 active_hash = ""

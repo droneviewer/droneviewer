@@ -168,7 +168,7 @@ def real_producer_present():
         prods = (d.get(CONF["DV_STREAM_NAME"]) or {}).get("producers") or []
         return len(prods) > 1
     except Exception:
-        return False
+        return True  # incertain = ferme : la demo cede la place
 
 
 def main():
@@ -193,7 +193,11 @@ def main():
             write_state("arrêtée (flux réel présent)", name)
             return
     except Exception:
-        pass
+        # Impossible de verifier qu'aucun flux reel n'est la :
+        # ne pas demarrer plutot que se battre avec lui.
+        log("cannot verify stream state, demo not started")
+        write_state("arrêtée (état du flux incertain)", name)
+        return
     f, (timescale, delta, avcc, pos, ctts) = parse_mp4(path)
     log("demo loop", name, len(pos), "samples, timescale", timescale)
     write_state("en cours", name)

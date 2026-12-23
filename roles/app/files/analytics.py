@@ -23,6 +23,10 @@ import socket
 import subprocess
 import time
 
+import dvconfig
+
+CONF = dvconfig.CONF
+
 DATA_DIR = "/var/lib/droneviewer"
 DATA = os.path.join(DATA_DIR, "analytics.jsonl")
 SOCK = "/run/droneviewer/analytics.sock"
@@ -129,7 +133,9 @@ def stations():
     """AP stations via iw (best effort, only sampled when clients>0)."""
     out = {}
     try:
-        r = subprocess.run(["iw", "dev", "wlan0", "station", "dump"],
+        r = subprocess.run(
+            ["iw", "dev", CONF.get("DV_AP_IFACE", "wlan0ap"),
+             "station", "dump"],
                            capture_output=True, text=True, timeout=5)
     except Exception:
         return out
@@ -155,7 +161,9 @@ def stations():
 def leases():
     """ip -> (mac, hostname) from dnsmasq leases + ARP table."""
     out = {}
-    for line in read("/var/lib/misc/dnsmasq.leases").splitlines():
+    lease_text = read("/run/droneviewer/dnsmasq.leases") or \
+        read("/var/lib/misc/dnsmasq.leases")
+    for line in lease_text.splitlines():
         f = line.split()
         if len(f) >= 4:
             out[f[2]] = (f[1].lower(), None if f[3] == "*" else f[3])
@@ -267,6 +275,10 @@ class Collector:
         return rec
 
     def beacon(self, raw):
+        # Datagramme et champs bornes : un client bavard ou
+        # malveillant ne gonfle ni le journal ni la memoire.
+        if len(raw) > 8192:
+            return
         try:
             data = json.loads(raw.decode("utf-8", "replace"))
         except Exception:
@@ -275,8 +287,25 @@ class Collector:
             return
         rec = {"t": int(time.time()), "kind": "client"}
         for k in BEACON_FIELDS + ("ip", "ua", "os", "browser", "ualang"):
-            if k in data:
-                rec[k] = data[k]
+            if k not in data:
+                continue
+            value = data[k]
+            if isinstance(value, str):
+                rec[k] = value[:300 if k == "ua" else 64]
+            elif isinstance(value, bool) or value is None:
+                rec[k] = value
+            elif isinstance(value, (int, float)):
+                rec[k] = max(-1000000, min(1000000, value))
+            elif isinstance(value, list):
+                rec[k] = [max(0, min(100000, int(v)))
+                          for v in value[:2]
+                          if isinstance(v, (int, float))]
+            elif isinstance(value, dict) and k == "rtc":
+                rec[k] = {
+                    str(rk)[:24]: max(-1000000, min(1000000, rv))
+                    for rk, rv in list(value.items())[:12]
+                    if isinstance(rv, (int, float))
+                    and not isinstance(rv, bool)}
         self.store.add(self.enrich(rec))
 
 
@@ -305,7 +334,7 @@ def main():
         if r:
             try:
                 while True:
-                    col.beacon(sock.recv(16384))
+                    col.beacon(sock.recv(8193))
             except BlockingIOError:
                 pass
         if time.time() >= next_sample:

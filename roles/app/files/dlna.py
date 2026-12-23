@@ -13,6 +13,7 @@ Media directory: /var/lib/droneviewer/media (future recording gallery).
 Listing is rebuilt on each Browse (calm mode, tiny directory), which
 replaces inotify and any on-disk cache.
 """
+import hashlib
 import json
 import mimetypes
 import os
@@ -103,6 +104,27 @@ def location():
 
 
 # ---------------------------------------------------------------- media
+_scan_cache = {"ts": 0.0, "media": []}
+
+
+def scan_media_cached():
+    now = time.time()
+    if now - _scan_cache["ts"] < 5:
+        return list(_scan_cache["media"])
+    media = scan_media()
+    _scan_cache.update(ts=now, media=media)
+    return list(media)
+
+
+def system_update_id():
+    """UpdateID qui change quand la galerie change : les TV
+    relisent la liste apres un nouvel enregistrement."""
+    media = scan_media_cached()
+    seed = "|".join("%s:%d:%d" % item for item in media)
+    return int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) \
+        % 2147483647 or 1
+
+
 def scan_media():
     """[(relpath, size, mtime)] sorted by name, recursive, capped."""
     out = []
@@ -152,11 +174,11 @@ def didl_container(host):
         '<container id="0" parentID="-1" restricted="1" '
         'childCount="%d"><dc:title>%s</dc:title>'
         "<upnp:class>object.container.storageFolder</upnp:class>"
-        "</container>" % (len(scan_media()), escape(FRIENDLY)))
+        "</container>" % (len(scan_media_cached()), escape(FRIENDLY)))
 
 
 def browse(object_id, flag, start, count, host):
-    media = scan_media()
+    media = scan_media_cached()
     if flag == "BrowseMetadata":
         if object_id in ("0", ""):
             result = didl_container(host)
@@ -542,13 +564,15 @@ class Handler(BaseHTTPRequestHandler):
                     ' xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
                     + result + "</DIDL-Lite>")
             inner = ("<Result>%s</Result><NumberReturned>%d</NumberReturned>"
-                     "<TotalMatches>%d</TotalMatches><UpdateID>1</UpdateID>"
-                     % (escape(didl), returned, total))
+                     "<TotalMatches>%d</TotalMatches><UpdateID>%d</UpdateID>"
+                     % (escape(didl), returned, total,
+                        system_update_id()))
             self._send(200, soap_response("ContentDirectory",
                                           "Browse", inner))
         elif path == "/control/cds" and action == "GetSystemUpdateID":
             self._send(200, soap_response(
-                "ContentDirectory", action, "<Id>1</Id>"))
+                "ContentDirectory", action,
+                "<Id>%d</Id>" % system_update_id()))
         elif path == "/control/cds" and action == "GetSearchCapabilities":
             self._send(200, soap_response(
                 "ContentDirectory", action, "<SearchCaps></SearchCaps>"))

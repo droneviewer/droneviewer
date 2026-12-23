@@ -7,6 +7,8 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
                                 "roles", "app", "files"))
 import admin  # noqa: E402
+import manager  # noqa: E402
+import recorder  # noqa: E402
 import updater  # noqa: E402
 import dlna  # noqa: E402
 import portal  # noqa: E402
@@ -102,8 +104,69 @@ def test_updater():
     print("Updater HTTPS/hotes/extraction/fichier manquant : OK")
 
 
+def test_scan():
+    nets = {"Box": {"ssid": "Box", "priority": 0},
+            "Faible": {"ssid": "Faible", "priority": 99}}
+    stdout = """BSS aa:bb:cc:dd:ee:01(on wlan0)
+\tsignal: -80.00 dBm
+\tSSID: Faible
+BSS aa:bb:cc:dd:ee:02(on wlan0)
+\tsignal: -50.00 dBm
+\tSSID: Box
+BSS aa:bb:cc:dd:ee:03(on wlan0)
+\tsignal: -40.00 dBm
+\tSSID: Inconnu
+"""
+    # Signal filtre avant score : Faible, malgre sa priorite,
+    # est sous le seuil et ne doit jamais gagner.
+    best = manager.parse_scan(stdout, nets, -70)
+    assert best and best[2] == "Box" and best[1] == -50, best
+    assert manager.parse_scan(stdout, nets, -30) is None
+    print("Scan signal avant score : OK")
+
+
+def test_recorder():
+    import tempfile
+    import time as time_mod
+    with tempfile.TemporaryDirectory() as tmp:
+        old_media = recorder.MEDIA
+        recorder.MEDIA = tmp
+        try:
+            part = os.path.join(tmp, "drone-x.part.mp4")
+            final = os.path.join(tmp, "drone-y.mp4")
+            open(part, "wb").write(b"x" * 10)
+            open(final, "wb").write(b"y" * 10)
+            # Trop recent : conserve pendant un segment possible.
+            assert recorder.cleanup_orphan_parts(3600) == 0
+            assert os.path.exists(part)
+            old = time_mod.time() - 7200
+            os.utime(part, (old, old))
+            assert recorder.cleanup_orphan_parts(3600) == 1
+            assert not os.path.exists(part)
+            assert os.path.exists(final)
+            assert recorder.part_bytes() == 0
+        finally:
+            recorder.MEDIA = old_media
+    print("Enregistreur .part orphelins : OK")
+
+
+def test_cast_parsing():
+    # Nom DNS compresse et message Cast minimal.
+    packet = bytes([3]) + b"www" + bytes([7]) + b"example" + b"\x00"
+    name, pos = portal._dns_name(packet, 0)
+    assert name == "www.example" and pos == len(packet)
+    assert portal._varint(0) == b"\x00"
+    assert portal._varint(300) == b"\xac\x02"
+    field = portal._cast_field(4, "ns")
+    assert field == bytes([(4 << 3) | 2, 2]) + b"ns"
+    print("Parsing Cast/DNS : OK")
+
+
 if __name__ == "__main__":
     test_range()
     test_csrf()
     test_updater()
+    test_scan()
+    test_recorder()
+    test_cast_parsing()
     print("Rationalisation : tests OK.")
