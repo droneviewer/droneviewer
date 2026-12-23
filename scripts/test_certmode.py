@@ -63,6 +63,17 @@ for mode in ("none", "selfsigned"):
     bloc = admin.cert_info_html()
     assert "Certificat" in bloc and "Enregistrer" in bloc, bloc
     assert ("volontairement" in bloc) == (mode == "selfsigned"), bloc
+# Liens HTTPS volontaires : même nom que l'URL appelée, pas
+# retour au nom local déduit du réseau.
+import request_origin
+called = request_origin.links(request_origin.called_base(
+    "http", "droneviewer.example.net", 80,
+    "droneviewer.local", via_portal=True))
+certmode.save_mode("selfsigned")
+bloc = admin.cert_info_html(called)
+assert "https://droneviewer.example.net:8443/admin" in bloc, bloc
+assert "https://droneviewer.example.net:8443/" in bloc, bloc
+assert "droneviewer.local" not in bloc, bloc
 certmode.save_mode("none")
 
 print("certificat : HTTPS provisionne quel que soit le choix, cle 600, bloc admin rendu")
