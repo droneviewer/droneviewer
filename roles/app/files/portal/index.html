@@ -55,9 +55,8 @@
         <button id="btnCastStop" type="button">Arrêter sur la TV</button>
       </p>
       <details id="castFallback" hidden>
-        <summary>La TV n'apparaît pas ?</summary>
-        <p>Vérifiez qu'elle est allumée et sur le même Wi-Fi,
-          puis touchez à nouveau le bouton TV.</p>
+        <summary>Autre façon de voir sur la TV</summary>
+        <p>Ouvrez cette adresse dans le navigateur de la TV :</p>
         <p class="cast-url"><code id="castUrl"></code></p>
         <p><button id="btnCastCopy" type="button">Copier le lien TV</button></p>
       </details>
@@ -824,10 +823,10 @@ const castUrlEl = document.getElementById("castUrl");
 let castState = null, castBusy = false;
 
 function castHlsUrl() {
+  // Repli navigateur TV : la page video du portail, pas le
+  // flux HLS brut, qu'un navigateur de TV ne sait pas lire.
   const ip = castState && castState.ip;
-  const path = (castState && castState.public_config &&
-    castState.public_config.DV_CAST_HLS_PATH) || "/cast/live.m3u8";
-  const url = new URL(path, location.href);
+  const url = new URL("/", location.href);
   url.protocol = "http:"; if (ip) url.hostname = ip; url.port = "";
   return url.href;
 }
@@ -881,6 +880,7 @@ async function castSend(device) {
     castShow("Vidéo sur " + data.name + ".");
   } catch (e) {
     castFallback.hidden = false;
+    castFallback.open = true;
     castUrlEl.textContent = castHlsUrl();
     castShow((e && e.message) ||
       "La TV n'a pas pris la vidéo. Réessayez.");

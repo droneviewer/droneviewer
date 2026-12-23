@@ -411,11 +411,14 @@ def cast_send_to(device, media_url):
     sock = _cast_connect(device)
     try:
         app_id = CONF.get("DV_CAST_RECEIVER_APP_ID", "CC1AD845")
-        # Certaines TV (Philips Titan OS) repondent en Cast mais
-        # n'ouvrent le recepteur que si leur application
-        # d'ecoute est au premier plan (Casting by AirServer) :
-        # sinon disponibilite APP_UNAVAILABLE et LAUNCH_ERROR
-        # NOT_FOUND. On le dit clairement au lieu d'echouer muet.
+        # Certaines TV (Philips Titan OS via Casting by
+        # AirServer, verifie en reel le 2026-12-23) repondent
+        # en Cast mais n'acceptent qu'une liste d'applications
+        # de services connus : le recepteur media par defaut
+        # reste APP_UNAVAILABLE et LAUNCH_ERROR NOT_FOUND,
+        # meme application d'ecoute ouverte au premier plan.
+        # On le dit clairement, avec le repli navigateur TV,
+        # au lieu de renvoyer vers AirServer en boucle.
         _cast_send(sock, CAST_NS_RECEIVER, {
             "type": "GET_APP_AVAILABILITY", "requestId": 0,
             "appId": [app_id]})
@@ -751,8 +754,10 @@ class Handler(BaseHTTPRequestHandler):
                       exc, flush=True)
                 if "APP_UNAVAILABLE" in str(exc) or \
                         "NOT_FOUND" in str(exc):
-                    message = ("Ouvrez « Casting by AirServer » "
-                               "sur la TV, puis réessayez.")
+                    message = ("Cette TV n'accepte pas l'envoi "
+                               "direct du flux. Ouvrez l'adresse "
+                               "ci-dessous dans le navigateur de "
+                               "la TV.")
                 else:
                     message = "La TV n'a pas pris la vidéo. Réessayez."
                 self._send(502, json.dumps({"error": message}),
