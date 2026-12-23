@@ -2345,29 +2345,29 @@ def cert_info_html():
     Pas de certificat : situation actuelle, rien de particulier.
     Auto-signe : genere sur la carte, local seulement, aucune
     synchro serveur, avertissement navigateur. Standard : toutes
-    fonctions sans alerte, synchro serveur a prevoir quand le
-    domaine sera regle, inactive pour l'instant.
+    fonctions sans alerte, choix grise, coming soon.
     """
     kind = certmode.mode()
     _ctx, state = certmode.https_context()
     rows = [
         ("none", "Pas de certificat",
          "situation actuelle, perte de fonctionnalités liée aux "
-         "exigences des navigateurs"),
+         "exigences des navigateurs", False),
         ("selfsigned", "Certificat auto-signé",
          "valable localement seulement, messages pouvant "
-         "perturber la confiance des spectateurs"),
+         "perturber la confiance des spectateurs", False),
         ("standard", "Certificat standard",
-         "toutes fonctionnalités sans alertes, synchronisation "
-         "serveur à prévoir ultérieurement"),
+         "toutes fonctionnalités sans alertes — coming soon",
+         True),
     ]
     radios = ""
-    for value, label, note in rows:
+    for value, label, note, disabled in rows:
         radios += (
-            '<label><input type="radio" name="cert_mode" '
-            'value="%s"%s> <b>%s</b> : %s</label><br>'
-            % (value, " checked" if kind == value else "",
-               label, note))
+            '<label%s><input type="radio" name="cert_mode" '
+            'value="%s"%s%s> <b>%s</b> : %s</label><br>'
+            % (' style="opacity:.55"' if disabled else "",
+               value, " checked" if kind == value else "",
+               " disabled" if disabled else "", label, note))
     return (
         '<details class="card" style="order:5">'
         '<summary id="certificat">Certificat</summary>'
@@ -4947,10 +4947,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/cert-mode":
             # Trois choix sobres, persistant durable. Auto-signe :
             # genere sur la carte, local seulement. Standard :
-            # synchro serveur inactive pour l'instant, HTTPS en
-            # attente tant qu'aucun certificat n'est depose.
+            # grise, coming soon, refuse aussi cote serveur.
             # Le portail redemarre seul, flux et admin intacts.
             kind = get("cert_mode")
+            if kind == "standard":
+                self._redirect(False, "Certificat standard : "
+                                      "coming soon.")
+                return
             if kind not in certmode.MODES:
                 self._redirect(False, "Choix de certificat "
                                       "inconnu, rien effectué.")
@@ -4969,8 +4972,7 @@ class Handler(BaseHTTPRequestHandler):
                               "local après redémarrage du "
                               "portail.",
                 "standard": "Certificat standard : "
-                            "synchronisation serveur à prévoir, "
-                            "HTTPS en attente.",
+                            "coming soon.",
             }[kind]
         elif path == "/recovery/bt-test":
             ok, message = recovery_bt_test(

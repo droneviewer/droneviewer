@@ -9,12 +9,9 @@
   navigateur affiche un avertissement, puis le contexte devient
   securise pour les capteurs et la geolocalisation.
 - standard : certificat standard, toutes fonctions sans alerte.
-  La synchronisation depuis le serveur reste a prevoir quand le
-  nom de domaine sera regle ; pour l'instant le choix est present
-  dans l'admin, la synchro est inactive, et HTTPS ne demarre que
-  si un certificat et sa cle ont ete deposes sur la carte par
-  l'operateur. Aucun certificat ni domaine personnel dans le
-  projet public : mecanisme generique seulement.
+  Choix grise dans l'admin, coming soon, refuse cote serveur.
+  Aucun certificat ni domaine personnel dans le projet public :
+  mecanisme generique seulement.
 
 Le portail captif reste en HTTP : c'est lui que les telephones
 ouvrent tout seuls. HTTPS s'ajoute sur son propre port, meme
@@ -202,8 +199,8 @@ def https_context():
     if kind == "none":
         return None, "Pas de certificat : HTTP local seulement."
     if kind == "standard" and not standard_present():
-        return None, ("Certificat standard : synchronisation "
-                      "serveur à prévoir, HTTPS en attente.")
+        return None, ("Certificat standard : coming soon, "
+                      "HTTPS en attente.")
     cert, key = paths(kind)
     if not (os.path.isfile(cert) and os.path.isfile(key)):
         return None, "Certificat absent : HTTPS en attente."

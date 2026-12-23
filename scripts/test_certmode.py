@@ -39,12 +39,11 @@ assert ctx is not None and "auto-signé" in state, state
 ok, message = certmode.ensure_selfsigned()
 assert ok and "déjà" in message, message
 
-# Standard : choix present, synchro inactive, HTTPS en attente
-# tant qu'aucun certificat n'est depose par l'operateur.
+# Standard : choix grise coming soon, HTTPS en attente.
 certmode.save_mode("standard")
 assert certmode.mode() == "standard"
 ctx, state = certmode.https_context()
-assert ctx is None and "à prévoir" in state, state
+assert ctx is None and "coming soon" in state, state
 
 # Retour none, persistance relue depuis le fichier operateur.
 certmode.save_mode("none")
