@@ -25,7 +25,14 @@ Services by mode, applied at each switch (apply_mode_services):
                (airtime/CPU) unless force-started from the admin
                Services buttons (manual-services.json).
 Toggle requests arrive as /run/droneviewer/toggle.json
-{"cause": "button"|"admin", "at": epoch}, written by button.py/admin.
+{"cause": "button"|"admin", "target": "ap"|"client", "at": epoch,
+"id": unique}, written by button.py/admin. The target is decided at
+press time (client/transition/unknown -> AP, AP -> client), the
+request is kept until the manager acknowledges it after acting, and
+a pending AP target aborts a client attempt (scan/association/DHCP).
+Field lesson 2026-12-22: a targetless toggle pressed during a failing
+client attempt was lost or inverted, and a single 1 s boot scan that
+saw no BSS at all sent the board to AP next to a -24 dBm Livebox.
 
 Internet Gateway (IG, Iztoo 2026-12-17): at most one known SSID is
 flagged "ig": true (phone hotspot, 2.4 GHz mandatory). Boot/client
@@ -83,16 +90,40 @@ last_ig_scan = 0.0
 IG_SCAN_EVERY = 30      # s, off-channel scan while AP is up
 IG_LOST_AFTER = 30      # s hysteresis before uplink teardown
 IG_CHANNEL_FILE = CONF["DV_DATA_DIR"] + "/ig-channel.json"
+WIFI_HISTORY = CONF["DV_DATA_DIR"] + "/wifi-history.json"
+ap_auto_rescan_until = 0.0   # boot AP: recheck for a known box
+last_ap_rescan = 0.0
 
 
 def log(*a):
     print("droneviewer-net:", *a, flush=True)
 
 
+def sd_notify(msg):
+    """systemd watchdog/ready notification, no-op outside systemd.
+    A hung manager (2026-12-22: no AP, no Bluetooth, button dead)
+    must be restarted by systemd, not stay frozen until unplugged."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return
+    try:
+        if addr.startswith("@"):
+            addr = "\0" + addr[1:]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect(addr)
+            s.sendall(msg.encode())
+    except OSError:
+        pass
+
+
 def run(cmd, timeout=20):
     try:
+        # input="" (empty pipe), never inherited stdin: under systemd
+        # stdin is /dev/null and btmgmt hangs on it until timeout,
+        # which silently killed every Bluetooth advertising step
+        # (proven on the board 2026-12-22: DEVNULL=timeout, pipe=0.01s).
         return subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=timeout)
+                              input="", timeout=timeout)
     except Exception as e:  # noqa: BLE001
         log("run failed", cmd, e)
         return None
@@ -113,6 +144,39 @@ def cfg():
          "stream_name": CONF["DV_STREAM_NAME"]}
     c.update(load_json(CONFIG, {}))
     return c
+
+
+def peek_toggle():
+    """Pending toggle request dict, or None. Never deletes it: the
+    request survives until ack_toggle() after the switch is done."""
+    f = load_json(TOGGLE, None)
+    if not isinstance(f, dict) or not f.get("cause"):
+        return None
+    # /run is tmpfs: a request cannot survive a reboot. Within the
+    # boot, drop only clearly stale ones; a clock jump (fake-hwclock
+    # then NTP) must not kill a fresh press, so future stamps pass.
+    at = f.get("at") or 0
+    if at and time.time() - at > 600:
+        log("toggle request stale, dropped:", f.get("cause"),
+            f.get("target"))
+        ack_toggle(f)
+        return None
+    return f
+
+
+def ack_toggle(req):
+    cur = load_json(TOGGLE, None)
+    if isinstance(cur, dict) and req and cur.get("id") != req.get("id"):
+        return  # a newer press replaced it: keep the newer one
+    try:
+        os.unlink(TOGGLE)
+    except OSError:
+        pass
+
+
+def ap_requested():
+    req = peek_toggle()
+    return bool(req and req.get("target") == "ap")
 
 
 def known_networks():
@@ -323,20 +387,46 @@ def _led_blink_stop():
     _led_blink_stop_flag.set()
 
 # ---------------------------------------------------------------- BLE
+def _bt_visible():
+    """True only if the adapter is powered, discoverable and
+    advertising: what a phone Bluetooth search actually needs."""
+    r = run(["bluetoothctl", "show"], timeout=5)
+    if not r or "Powered: yes" not in r.stdout \
+            or "Discoverable: yes" not in r.stdout:
+        return False
+    r = run(["btmgmt", "info"], timeout=5)
+    return bool(r and "advertising" in r.stdout.split(
+        "current settings:")[-1].split("\n")[0])
+
+
 def _ble_announce_worker(label):
-    # Short timeouts, best effort: a slow/absent Bluetooth stack must
-    # never delay AP/session startup (this runs in its own thread).
-    for cmd in (["bluetoothctl", "power", "on"],
-                ["bluetoothctl", "system-alias", label],
-                ["bluetoothctl", "discoverable", "on"],
-                ["btmgmt", "le", "on"],
-                ["btmgmt", "connectable", "on"],
-                ["btmgmt", "advertising", "on"]):
+    global last_ble
+    # Short timeouts, best effort, but verified: on 2026-12-22 the
+    # btmgmt steps timed out at boot and the board stayed invisible
+    # in the phone Bluetooth search while the log claimed success.
+    # Retry the whole sequence, starting bluetooth.service if needed,
+    # and log only what was actually verified.
+    for attempt in (1, 2, 3):
         if stream_active():
             log("ble announce aborted: stream active")
             return
-        run(cmd, timeout=3)
-    log("ble announce:", label)
+        run(["systemctl", "start", "bluetooth.service"], timeout=15)
+        for cmd in (["bluetoothctl", "power", "on"],
+                    ["bluetoothctl", "system-alias", label],
+                    ["bluetoothctl", "discoverable", "on"],
+                    ["bluetoothctl", "pairable", "on"],
+                    ["btmgmt", "le", "on"],
+                    ["btmgmt", "connectable", "on"],
+                    ["btmgmt", "advertising", "on"]):
+            run(cmd, timeout=5)
+        if _bt_visible():
+            log("ble announce verified (attempt %d):" % attempt, label)
+            return
+        log("ble announce attempt %d not visible yet, retrying"
+            % attempt)
+        time.sleep(2)
+    log("ble announce FAILED after 3 attempts:", label)
+    last_ble = None  # allow a later announce to retry
 
 
 def ble_announce(ip, md):
@@ -454,6 +544,9 @@ def wait_association(iface, ssid, timeout=30):
     t0 = time.time()
     seen = None
     while time.time() - t0 < timeout:
+        if ap_requested():
+            log("association aborted: AP requested by operator")
+            return False
         seen = associated_ssid(iface)
         if seen == ssid:
             return True
@@ -558,18 +651,37 @@ def enter_ap(channel=None):
             "dhcp-authoritative\n"
             % (AP_IFACE, c["ap_ip"], c["ap_ip"], c["ap_ip"], c["ap_ip"],
                c["ap_ip"]))
-    run(["iw", "dev", IFACE, "set", "type", "managed"])
-    prepare_radio()
-    # virtual AP iface first, then hostapd (brcmfmac AP+STA order)
-    run(["iw", "dev", IFACE, "interface", "add", AP_IFACE,
-         "type", "__ap"])
-    run(["ip", "link", "set", AP_IFACE, "up"])
-    tune_wlan_queues()
-    run(["ip", "addr", "add", c["ap_ip"] + "/24", "dev", AP_IFACE])
-    start_proc("hostapd", ["/usr/sbin/hostapd", hostapd_conf])
-    time.sleep(2)
-    start_proc("dnsmasq", ["/usr/sbin/dnsmasq", "-k",
-                           "--conf-file=" + dnsmasq_conf])
+    # Verified AP (2026-12-22): never declare AP ready on faith.
+    # hostapd/dnsmasq must be alive and the AP iface present, else
+    # reset the radio and retry; the LED blinks only once verified.
+    for attempt in (1, 2, 3):
+        if attempt > 1:
+            stop_all_network()
+            time.sleep(2)
+        run(["iw", "dev", IFACE, "set", "type", "managed"])
+        prepare_radio()
+        # virtual AP iface first, then hostapd (brcmfmac AP+STA order)
+        run(["iw", "dev", IFACE, "interface", "add", AP_IFACE,
+             "type", "__ap"])
+        run(["ip", "link", "set", AP_IFACE, "up"])
+        tune_wlan_queues()
+        run(["ip", "addr", "add", c["ap_ip"] + "/24", "dev", AP_IFACE])
+        start_proc("hostapd", ["/usr/sbin/hostapd", hostapd_conf])
+        time.sleep(2)
+        start_proc("dnsmasq", ["/usr/sbin/dnsmasq", "-k",
+                               "--conf-file=" + dnsmasq_conf])
+        time.sleep(1)
+        alive = all(n in procs and procs[n].poll() is None
+                    for n in ("hostapd", "dnsmasq"))
+        if alive and os.path.exists("/sys/class/net/" + AP_IFACE):
+            break
+        log("AP attempt %d failed (hostapd/dnsmasq alive=%s), %s"
+            % (attempt, alive,
+               "retrying" if attempt < 3 else "giving up for now"))
+    else:
+        mode = "transition"
+        write_state()
+        return False
     mode = "ap"
     ap_channel = channel
     last_ig_scan = 0.0  # check IG immediately on AP entry
@@ -581,9 +693,67 @@ def enter_ap(channel=None):
     write_state()
     log("AP ready ssid=%s ip=%s channel=%s"
         % (c["ap_ssid"], c["ap_ip"], channel))
+    return True
 
 
 # ---------------------------------------------------------------- client
+
+def wifi_history():
+    h = load_json(WIFI_HISTORY, {})
+    return h if isinstance(h, dict) else {}
+
+
+def wifi_score(net, ssid, bssid, signal):
+    """History score, same principle as Bluetooth scoring
+    (operator rule 2026-12-22): access points used before score
+    higher, so the choice among known SSIDs is guided by proven
+    use, not only by declared priority and instant signal.
+    Priority stays dominant, then past joins, known BSSID,
+    then signal."""
+    hist = wifi_history().get(ssid, {})
+    joins = min(int(hist.get("joins", 0)), 20)
+    bssids = hist.get("bssids", {}) if isinstance(hist, dict) else {}
+    known_bssid = 15 if bssid and bssid in bssids else 0
+    return (int(net.get("priority", 0)) * 10 + joins * 2
+            + known_bssid + max(0, signal + 90) // 2)
+
+
+def record_wifi_join(ssid):
+    """Remember a successful join (SSID + BSSID) for scoring.
+    Durable write: tmp file, fsync, replace, fsync directory,
+    so an abrupt power cut keeps either the old or the new
+    history, never a torn file."""
+    bssid = None
+    r = run(["iw", "dev", IFACE, "link"], timeout=10)
+    if r:
+        m = re.search(r"Connected to ([0-9a-f:]{17})", r.stdout)
+        if m:
+            bssid = m.group(1)
+    hist = wifi_history()
+    entry = hist.setdefault(ssid, {"joins": 0, "bssids": {}})
+    entry["joins"] = int(entry.get("joins", 0)) + 1
+    entry["last_join"] = int(time.time())
+    if bssid:
+        b = entry.setdefault("bssids", {})
+        b[bssid] = int(b.get(bssid, 0)) + 1
+    try:
+        os.makedirs(os.path.dirname(WIFI_HISTORY), exist_ok=True)
+        tmp = WIFI_HISTORY + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(hist, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, WIFI_HISTORY)
+        dfd = os.open(os.path.dirname(WIFI_HISTORY), os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError as e:
+        log("wifi history write failed", e)
+    log("wifi history: joined %r bssid %s joins %d"
+        % (ssid, bssid, entry["joins"]))
+
 def scan_known():
     """Scan, return ssid of best known network (every known SSID is a
     candidate): highest "priority" first, then strongest signal;
@@ -596,31 +766,53 @@ def scan_known():
     stop_all_network()
     run(["iw", "dev", IFACE, "set", "type", "managed"])
     prepare_radio()
-    time.sleep(1)
-    r = run(["iw", "dev", IFACE, "scan"], timeout=30)
+    # Repeated scan (2026-12-22): one boot scan returned in ~1 s with
+    # zero BSS next to a -24 dBm Livebox and the board went AP. The
+    # radio is not always ready at first scan: retry, log BSS count
+    # and duration so an empty scan is visible as such, and stop as
+    # soon as a known SSID is seen well enough or AP is requested.
     best = None
-    if r:
+    for attempt in (1, 2, 3):
+        if ap_requested():
+            log("scan aborted: AP requested by operator")
+            return None
+        time.sleep(1 if attempt == 1 else 2)
+        t0 = time.monotonic()
+        r = run(["iw", "dev", IFACE, "scan"], timeout=20)
+        dur = time.monotonic() - t0
+        nbss = 0
         ssid = None
         signal = None
-        for line in r.stdout.splitlines() + ["BSS end"]:
-            line = line.strip()
-            if line.startswith("BSS "):
-                if ssid in nets and signal is not None:
-                    cand = (nets[ssid].get("priority", 0), signal, ssid)
-                    if best is None or cand > best:
-                        best = cand
-                ssid, signal = None, None
-            elif line.startswith("SSID:"):
-                ssid = line[5:].strip()
-            elif line.startswith("signal:"):
-                m = re.search(r"(-?\d+)", line)
-                if m:
-                    signal = int(m.group(1))
-    if best and best[1] >= c["min_signal_dbm"]:
-        log("scan: known SSID %r priority %d signal %d dBm"
-            % (best[2], best[0], best[1]))
-        return best[2]
-    log("scan: no known SSID with sufficient signal", best)
+        bssid = None
+        if r:
+            for line in r.stdout.splitlines() + ["BSS end"]:
+                line = line.strip()
+                if line.startswith("BSS "):
+                    if line != "BSS end":
+                        nbss += 1
+                    if ssid in nets and signal is not None:
+                        cand = (wifi_score(nets[ssid], ssid,
+                                           bssid, signal),
+                                signal, ssid)
+                        if best is None or cand > best:
+                            best = cand
+                    ssid, signal = None, None
+                    m = re.match(r"BSS ([0-9a-f:]{17})", line)
+                    bssid = m.group(1) if m else None
+                elif line.startswith("SSID:"):
+                    ssid = line[5:].strip()
+                elif line.startswith("signal:"):
+                    m = re.search(r"(-?\d+)", line)
+                    if m:
+                        signal = int(m.group(1))
+        log("scan attempt %d: %d BSS in %.1fs, best known %s"
+            % (attempt, nbss, dur, best))
+        if best and best[1] >= c["min_signal_dbm"]:
+            log("scan: known SSID %r score %d signal %d dBm"
+                % (best[2], best[0], best[1]))
+            return best[2]
+    log("scan: no known SSID with sufficient signal after 3 scans",
+        best)
     return None
 
 
@@ -667,6 +859,9 @@ def enter_client(ssid):
                           "--noipv4ll", IFACE])
     t0 = time.time()
     while time.time() - t0 < 35:
+        if ap_requested():
+            log("DHCP wait aborted: AP requested by operator")
+            return False
         if current_ip():
             break
         time.sleep(1)
@@ -682,6 +877,7 @@ def enter_client(ssid):
     ble_announce(ip, "client " + ssid)
     write_state({"ssid": ssid})
     log("client connected ssid=%r ip=%s" % (ssid, ip))
+    record_wifi_join(ssid)
     return True
 
 
@@ -885,6 +1081,57 @@ def detach_ig(cause):
         write_state()
 
 
+
+def ap_rescan_tick():
+    """Boot AP guardrail: if the boot scan missed a known box
+    (2026-12-22: empty scan next to a strong Livebox), the AP
+    must not decide the whole session. During the first
+    10 minutes of a boot AP with no spectator and no IG,
+    recheck every 60 s on the uplink iface; a known scored SSID
+    seen strong enough switches to client. Spectators present
+    or operator-chosen AP: never touched."""
+    global last_ap_rescan
+    if not ap_auto_rescan_until or time.time() > ap_auto_rescan_until:
+        return
+    if ig_attached or ap_clients() or stream_active():
+        return
+    if time.time() - last_ap_rescan < 60:
+        return
+    last_ap_rescan = time.time()
+    if not _ensure_uplink_iface():
+        return
+    nets = {n["ssid"]: n for n in known_networks() if not n.get("ig")}
+    if not nets:
+        return
+    r = run(["iw", "dev", UPLINK, "scan"], timeout=30)
+    if not r:
+        return
+    best = None
+    ssid = signal = bssid = None
+    for line in r.stdout.splitlines() + ["BSS end"]:
+        line = line.strip()
+        if line.startswith("BSS "):
+            if ssid in nets and signal is not None:
+                cand = (wifi_score(nets[ssid], ssid, bssid, signal),
+                        signal, ssid)
+                if best is None or cand > best:
+                    best = cand
+            ssid, signal = None, None
+            m = re.match(r"BSS ([0-9a-f:]{17})", line)
+            bssid = m.group(1) if m else None
+        elif line.startswith("SSID:"):
+            ssid = line[5:].strip()
+        elif line.startswith("signal:"):
+            m = re.search(r"(-?\d+)", line)
+            if m:
+                signal = int(m.group(1))
+    log("AP rescan: best known %s" % (best,))
+    if best and best[1] >= cfg()["min_signal_dbm"]:
+        log("AP rescan: known SSID %r seen, switching to client"
+            % best[2])
+        switch_to_client("AP rescan, known box appeared")
+
+
 def ig_tick():
     """Called from the main loop in AP mode."""
     global ig_lost_since, ig_ip, last_ig_scan
@@ -1060,57 +1307,76 @@ def switch_to_ap(cause):
     apply_mode_services()
 
 
-def toggle_mode(cause):
-    """Unconditional toggle, explicit user order (button/admin):
-    no test on AP clients or stream activity."""
-    if mode == "ap":
-        switch_to_client(cause)
-    elif mode == "client":
+def toggle_mode(req):
+    """Explicit operator order (button/admin) with a target decided
+    at press time: no test on AP clients or stream activity, and a
+    request made in transition/unknown state targets AP, the safe
+    reachable mode. Acknowledged only after acting."""
+    cause = req.get("cause", "?")
+    target = req.get("target")
+    if target not in ("ap", "client"):
+        target = "client" if mode == "ap" else "ap"
+    log("toggle request: cause=%s target=%s mode=%s"
+        % (cause, target, mode))
+    if target == "ap" and mode != "ap":
         switch_to_ap(cause)
+    elif target == "client" and mode != "client":
+        switch_to_client(cause)
     else:
-        log("toggle ignored in transition (cause: %s)" % cause)
-
-
-def read_toggle():
-    f = load_json(TOGGLE, None)
-    if not f:
-        return None
-    try:
-        os.unlink(TOGGLE)
-    except OSError:
-        pass
-    return f.get("cause", "?")
+        log("toggle: already in target mode %s" % target)
+    ack_toggle(req)
+    log("toggle request acknowledged: target=%s mode=%s"
+        % (target, mode))
 
 
 def main():
-    global client_lost_since
+    global client_lost_since, ap_auto_rescan_until
     os.makedirs(RUN, exist_ok=True)
-    # stale requests from a previous boot must not fire now
-    for stale in (TOGGLE, os.path.join(RUN, "force.json")):
-        try:
-            os.unlink(stale)
-        except OSError:
-            pass
+    # /run is tmpfs, so no toggle request survives a reboot; a
+    # request written while this manager was restarting is fresh
+    # operator intent and is honoured below, never deleted unread.
+    try:
+        os.unlink(os.path.join(RUN, "force.json"))
+    except OSError:
+        pass
     if not wait_iface():
         log("no %s interface after 60s, continuing anyway" % IFACE)
-    # Boot rule: known SSID seen -> client, otherwise AP.
-    log("boot: scanning for a known SSID")
-    ssid = scan_known()
-    if ssid and enter_client(ssid):
-        log("boot: joined known SSID %r as client" % ssid)
-    else:
-        if ssid:
-            log("boot: joining %r failed, falling back to AP" % ssid)
-        else:
-            log("boot: no known SSID seen, starting AP")
+    # A fresh AP request (press during boot) wins over the scan.
+    req = peek_toggle()
+    if req and req.get("target") == "ap":
+        log("boot: AP requested by operator, skipping client scan")
         enter_ap()
-    apply_mode_services()
+        apply_mode_services()
+        ack_toggle(req)
+    else:
+        # Boot rule: known SSID seen -> client, otherwise AP.
+        log("boot: scanning for a known SSID")
+        ssid = scan_known()
+        if ssid and enter_client(ssid):
+            log("boot: joined known SSID %r as client" % ssid)
+        elif ap_requested():
+            log("boot: AP requested during client attempt")
+            enter_ap()
+        else:
+            if ssid:
+                log("boot: joining %r failed, falling back to AP"
+                    % ssid)
+            else:
+                log("boot: no known SSID seen, starting AP")
+            enter_ap()
+            ap_auto_rescan_until = time.time() + 600
+        apply_mode_services()
+        req = peek_toggle()
+        if req:
+            toggle_mode(req)
+    sd_notify("READY=1")
     while True:
         time.sleep(5)
+        sd_notify("WATCHDOG=1")
         try:
-            cause = read_toggle()
-            if cause:
-                toggle_mode(cause)
+            req = peek_toggle()
+            if req:
+                toggle_mode(req)
                 continue
             active = stream_active()
             partition_admin(active)
@@ -1124,8 +1390,10 @@ def main():
                     detach_ig("AP restart")
                     enter_ap(channel=ch)
                     continue
-                ig_tick()
-                write_state()
+                ap_rescan_tick()
+                if mode == "ap":
+                    ig_tick()
+                    write_state()
             elif mode == "client":
                 if client_still_connected():
                     client_lost_since = None
@@ -1142,8 +1410,10 @@ def main():
                         switch_to_ap("known Wi-Fi lost")
                         continue
                 write_state()
-            else:  # transition safety net
-                switch_to_ap("transition safety net")
+            else:  # transition safety net, with backoff
+                if time.time() - getattr(main, "_ap_retry", 0) > 15:
+                    main._ap_retry = time.time()
+                    switch_to_ap("transition safety net")
         except Exception as e:  # noqa: BLE001
             log("loop error", repr(e))
             time.sleep(5)

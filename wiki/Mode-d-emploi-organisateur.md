@@ -83,8 +83,12 @@ connectée à internet, et c'est refusé pendant un flux. Le bouton
 réglage de l'URL du dépôt source, sous ces boutons, ne sert qu'à
 pointer vers un autre dépôt ou un manifeste de release.
 
-Ensuite, dans l'ordre : la carte tire la dernière release publiée du
-dépôt source ; si l'archive de release et son fichier `.sha256` sont
+Ensuite, dans l'ordre : s'il y a des commits en attente sur `main`
+par rapport au code installé, la carte tire l'archive du commit
+`main` le plus récent (correctifs déployés entre deux releases
+compris, jamais de retour à une release plus ancienne que le code
+en place) ; sinon elle tire la dernière release publiée du dépôt
+source. Si l'archive de release et son fichier `.sha256` sont
 publiés, le checksum SHA-256 est vérifié avant toute installation
 (un checksum différent refuse la mise à jour ; sans checksum publié,
 l'archive source GitHub est utilisée et l'absence de checksum est

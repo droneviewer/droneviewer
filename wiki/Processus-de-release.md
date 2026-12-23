@@ -33,8 +33,10 @@ du code non éprouvé.
    release GitHub avec l'archive `droneviewer-vX.Y.Z.tar.gz` et son
    `droneviewer-vX.Y.Z.tar.gz.sha256`.
 6. **Mettre à jour les cartes** : depuis l'admin, bouton
-   **Mise à jour** — la carte tire la dernière release publiée,
-   vérifie le checksum, installe, redémarre et revient en arrière
+   **Mise à jour** — la carte tire le code le plus récent
+   (commits `main` en attente, sinon dernière release publiée),
+   vérifie le checksum quand il est publié, installe, redémarre
+   et revient en arrière
    toute seule si quelque chose casse (copie locale légère du code
    précédent sur la carte, dans
    `/var/lib/droneviewer/backup-<version-installée>-<AAAAMMJJ-HHMMSS>/`
@@ -78,8 +80,9 @@ du code non éprouvé.
   extraites du `CHANGELOG.md`, release GitHub créée avec les deux
   fichiers joints.
 - **Déploiement** : le bouton **Mise à jour** de l'admin de chaque
-  carte tire la dernière release publiée, vérifie le checksum,
-  installe, redémarre, revient en arrière en cas d'échec.
+  carte tire le code le plus récent (commits `main` en attente,
+  sinon dernière release), vérifie le checksum quand il est
+  publié, installe, redémarre, revient en arrière en cas d'échec.
   Le déploiement reste une décision de l'organisateur, jamais
   automatique pendant un vol.
 - **Modèle de pull request** : la checklist des contextes de test est

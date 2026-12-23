@@ -3,7 +3,8 @@ Description={{ droneviewer_user }} Wi-Fi AP/client state machine, LED and BLE an
 After=droneviewer-firstboot.service systemd-udevd.service dbus.service
 Wants=droneviewer-firstboot.service
 [Service]
-Type=simple
+Type=notify
+WatchdogSec=120
 ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/manager.py
 Restart=always
 RestartSec=3

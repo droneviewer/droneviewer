@@ -146,6 +146,20 @@ ExecStart=
 ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp
 EOF
 grep -q '^Class =' /etc/bluetooth/main.conf || sed -i '/^\[General\]/a Class = 0x020100' /etc/bluetooth/main.conf
+# Bouton PWR proprietaire de la touche (button.py) : logind ignore Power.
+mkdir -p /etc/systemd/logind.conf.d /etc/systemd/journald.conf.d
+cat > /etc/systemd/logind.conf.d/droneviewer.conf <<'EOF'
+[Login]
+HandlePowerKey=ignore
+HandlePowerKeyLongPress=ignore
+EOF
+# Journal synchronise toutes les 10 s : les logs survivent a une
+# coupure brutale (retour d experience terrain).
+cat > /etc/systemd/journald.conf.d/droneviewer.conf <<'EOF'
+[Journal]
+Storage=persistent
+SyncIntervalSec=10s
+EOF
 systemctl --global disable obex.service 2>/dev/null || true
 systemctl disable --now droneviewer-obex 2>/dev/null || true
 rm -f /etc/systemd/system/droneviewer-obex.service \

@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""droneviewer updater: pull the latest GitHub release and install it.
+"""droneviewer updater: install the latest GitHub code and install it.
+
+Two cases, one button: a newer release, or commits pushed on main
+since the installed commit (direct deploys between releases). In
+the second case the archive of the main head commit is installed
+and the version label stays the latest release version, so the
+button never downgrades to an older release and never loses the
+fixes that are already running on the board.
 
 Run as root from the admin web interface (buttons) or by hand:
     sudo python3 /usr/local/lib/droneviewer/updater.py check
@@ -70,7 +77,8 @@ PORTAL_FILES = ["index.html", "index-minimal.html", "style.css",
 SERVICES = ["droneviewer-net", "droneviewer-portal",
             "droneviewer-video", "droneviewer-analytics",
             "droneviewer-recorder", "droneviewer-relay",
-            "droneviewer-admin"]
+            "droneviewer-admin", "droneviewer-button",
+            "droneviewer-bt-agent"]
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -172,6 +180,39 @@ def http_get(url, timeout=20):
         return resp.read()
 
 
+def pending_main(current_version):
+    """Commits pushed on main since the installed commit.
+
+    Returns (count, head_sha); count is None when GitHub cannot
+    tell (offline, unknown base), 0 when main is already installed.
+    The base is the installed-commit marker when present, else the
+    release tag of the installed version -- same bases as the
+    pending counter shown in the admin page.
+    """
+    r = repo()
+    if not r:
+        return None, ""
+    head = resolve_commit("main")
+    if not head:
+        return None, ""
+    base = installed_commit()
+    if base and base == head:
+        return 0, head
+    try:
+        if base:
+            url = dvconfig.fill("DV_GITHUB_COMPARE_REF_API",
+                                repo=r, ref=base)
+        elif re.match(r"^\d+\.\d+\.\d+$", current_version or ""):
+            url = dvconfig.fill("DV_GITHUB_COMPARE_API", repo=r,
+                                version=current_version)
+        else:
+            return None, head
+        data = json.loads(http_get(url))
+        return int(data["ahead_by"]), head
+    except Exception:
+        return None, head
+
+
 def check():
     """Return status dict; never modifies the installation."""
     cur = installed_version()
@@ -209,13 +250,30 @@ def check():
         return save_state({
             "status": "error", "current": cur, "repo": r or src,
             "message": "Vérification impossible (internet ?) : %s" % ex})
-    available = parse_version(latest) > parse_version(cur)
+    newer_release = parse_version(latest) > parse_version(cur)
+    pending, head = pending_main(cur) if r else (None, "")
+    # Commits on main beyond the installed code win over the
+    # release archive: installing the older release would lose
+    # every fix deployed since that release. The version label
+    # stays the latest release, the commit marker becomes main.
+    if pending:
+        tarball = dvconfig.fill("DV_GITHUB_ARCHIVE_URL",
+                                repo=r, ref=head)
+        sha_url = None
+        message = ("%d commit(s) en attente : mise à jour vers "
+                   "le code main %s (base %s)."
+                   % (pending, head[:7], latest))
+    elif newer_release:
+        message = "Version %s disponible." % latest
+    else:
+        message = "Déjà à jour (%s)." % cur
+    available = newer_release or bool(pending)
     return save_state({
         "status": "update-available" if available else "up-to-date",
         "current": cur, "latest": latest, "tag": tag, "repo": r or src,
         "tarball_url": tarball, "sha256_url": sha_url,
-        "message": ("Version %s disponible." % latest if available
-                    else "Déjà à jour (%s)." % cur)})
+        "pending_commits": pending, "head_commit": head,
+        "message": message})
 
 
 def _safe_extract(tf, dest):
@@ -390,15 +448,25 @@ def apply():
         save_state(dict(st, status="installing",
                         message="Installation de %s…" % latest))
         backup = _backup()
+        # Main-head install: the marker is the head commit, not
+        # the release tag, so the pending counter falls to zero.
+        target_commit = st.get("head_commit") \
+            if st.get("pending_commits") else ""
         _install(src_files, latest,
-                 commit=resolve_commit(st.get("tag") or latest))
+                 commit=target_commit
+                 or resolve_commit(st.get("tag") or latest))
         if not _restart_and_check():
             raise RuntimeError("services en échec après redémarrage")
         return save_state({
             "status": "updated", "current": latest, "latest": latest,
             "repo": st["repo"], "backup": backup,
-            "message": "Mis à jour de %s vers %s%s."
+            "pending_commits": 0,
+            "head_commit": st.get("head_commit", ""),
+            "message": "Mis à jour de %s vers %s%s%s."
                        % (cur, latest,
+                          " (code main %s)"
+                          % st["head_commit"][:7]
+                          if st.get("pending_commits") else "",
                           " (checksum vérifié)" if verified
                           else " (sans checksum publié)")})
     except Exception as ex:
@@ -512,8 +580,8 @@ def rollback(sha):
         "status": "rolled-back", "current": label, "repo": r,
         "backup": backup,
         "message": "Retour en arrière effectué : code du commit %s "
-                   "(non releasé). Une mise à jour ramènera la "
-                   "dernière release." % sha[:7]})
+                   "(non releasé). Une mise à jour ramènera le "
+                   "code main le plus récent." % sha[:7]})
 
 
 def status():

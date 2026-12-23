@@ -1,9 +1,9 @@
 [Unit]
 Description={{ droneviewer_user }} PWR button (short press Wi-Fi toggle, long press poweroff)
-After=systemd-udevd.service droneviewer-net.service
-Wants=droneviewer-net.service
+After=systemd-udevd.service
 [Service]
-Type=simple
+Type=notify
+WatchdogSec=60
 ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/button.py
 Restart=always
 RestartSec=3

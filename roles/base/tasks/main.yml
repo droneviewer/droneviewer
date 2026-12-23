@@ -57,3 +57,26 @@
 - name: OBEX utilisateur desactive, envoi fichier direct RFCOMM
   ansible.builtin.command: systemctl --global disable obex.service
   changed_when: false
+
+# Bouton PWR proprietaire de la touche (button.py) : logind ne doit
+# jamais eteindre la carte sur un appui court, meme si le service
+# bouton n a pas encore pris le grab evdev (2026-12-22).
+- name: logind ignore la touche Power
+  ansible.builtin.copy:
+    dest: /etc/systemd/logind.conf.d/droneviewer.conf
+    mode: "0644"
+    content: |
+      [Login]
+      HandlePowerKey=ignore
+      HandlePowerKeyLongPress=ignore
+# Journal synchronise souvent : apres une coupure brutale, les logs
+# de la soiree doivent survivre pour le retour d experience. Le defaut
+# (5 min) a perdu les boots bloques du 2026-12-22 apres ~11 s.
+- name: Journal persistant synchronise toutes les 10 s
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/droneviewer.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      Storage=persistent
+      SyncIntervalSec=10s

@@ -1011,7 +1011,7 @@ def operator_share_signals():
     if attached:
         try:
             out = subprocess.run(["ip", "route", "show", "default"],
-                                 capture_output=True, text=True,
+                                 capture_output=True, input="", text=True,
                                  timeout=5).stdout
         except Exception:
             out = ""
@@ -1144,14 +1144,14 @@ def _bt_visible_candidates(scan=True):
 
     def run(cmd, timeout=10):
         try:
-            return subprocess.run(cmd, capture_output=True,
+            return subprocess.run(cmd, capture_output=True, input="",
                                   text=True,
                                   timeout=timeout).stdout
         except Exception:
             return ""
 
     if scan:
-        run(["bluetoothctl", "--timeout", "8", "scan", "on"], 14)
+        run(["bluetoothctl", "--timeout", "5", "scan", "on"], 10)
     for source, cmd in (
             ("bt_discovered", ["bluetoothctl", "devices"]),
             ("bt_connected", ["bluetoothctl", "devices", "Connected"]),
@@ -1187,7 +1187,7 @@ def _bt_device_macs(kind):
     try:
         out = subprocess.run(
             ["bluetoothctl", "devices", kind],
-            capture_output=True, text=True, timeout=10).stdout
+            capture_output=True, input="", text=True, timeout=10).stdout
     except Exception:
         return set()
     return set(_macs_in(out))
@@ -1231,7 +1231,7 @@ def _bt_purge_paired(candidates, visible=None):
                       - keep):
         try:
             subprocess.run(["bluetoothctl", "remove", mac],
-                           capture_output=True, text=True,
+                           capture_output=True, input="", text=True,
                            timeout=15)
         except Exception:
             pass
@@ -1250,7 +1250,7 @@ def _bt_prepare(mac):
     connexion fichier vers le téléphone."""
     try:
         subprocess.run(["bluetoothctl", "trust", mac],
-                       capture_output=True, text=True, timeout=10)
+                       capture_output=True, input="", text=True, timeout=10)
     except Exception:
         pass
 
@@ -1270,7 +1270,7 @@ def _opp_channel(mac):
     try:
         out = subprocess.run(
             ["sdptool", "search", "--bdaddr", mac, "OPUSH"],
-            capture_output=True, text=True, timeout=20).stdout
+            capture_output=True, input="", text=True, timeout=20).stdout
     except Exception:
         out = ""
     m = re.search(r"OBEX Object Push.*?Channel:\s*(\d+)",
@@ -1327,8 +1327,9 @@ def _obex_push(mac, text, filename=TEST_FILE):
     channel = _opp_channel(mac)
     sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM,
                          socket.BTPROTO_RFCOMM)
-    # 45 s : le temps d'accepter le fichier sur le telephone.
-    sock.settimeout(45)
+    # 30 s : le temps d'accepter le fichier sur le telephone,
+    # puis reessai rapide plutot qu'une longue attente.
+    sock.settimeout(30)
     try:
         try:
             sock.connect((mac, channel))
@@ -1397,7 +1398,7 @@ def _obex_push(mac, text, filename=TEST_FILE):
 def _bt_is_paired(mac):
     try:
         out = subprocess.run(
-            ["bluetoothctl", "info", mac], capture_output=True,
+            ["bluetoothctl", "info", mac], capture_output=True, input="",
             text=True, timeout=10).stdout
     except Exception:
         return False
@@ -1414,7 +1415,7 @@ def _bt_has_file_service(mac):
     vers de mauvais candidats pendant que le téléphone attendait."""
     try:
         out = subprocess.run(
-            ["bluetoothctl", "info", mac], capture_output=True,
+            ["bluetoothctl", "info", mac], capture_output=True, input="",
             text=True, timeout=10).stdout
     except Exception:
         return None
@@ -1435,7 +1436,7 @@ def _bt_forget(mac):
     conservé, seul l'état actuel passe à désappairé."""
     try:
         subprocess.run(["bluetoothctl", "remove", mac],
-                       capture_output=True, text=True, timeout=15)
+                       capture_output=True, input="", text=True, timeout=15)
     except Exception:
         pass
     sync_bt_pairing_history()
@@ -1463,54 +1464,61 @@ def _bt_pair(mac):
                 ["bluetoothctl", "pairable", "on"],
                 ["bluetoothctl", "discoverable", "on"]):
         try:
-            subprocess.run(cmd, capture_output=True, text=True,
+            subprocess.run(cmd, capture_output=True, input="", text=True,
                            timeout=15)
         except Exception:
             pass
-    try:
-        info = subprocess.run(["bluetoothctl", "info", mac],
-                              capture_output=True, text=True,
-                              timeout=10)
-        known = info.returncode == 0 and "not available" \
-            not in (info.stdout + info.stderr).lower()
-    except Exception:
-        known = False
-    if not known:
-        # Balayage à chaque tentative : le téléphone devient
-        # visible dès que l'opérateur ouvre son écran
-        # Bluetooth, la tentative suivante le voit. Toujours
-        # invisible après balayage : échec clair et rapide,
-        # pas d'attente sur un appareil absent.
-        for cmd in (["bluetoothctl", "--timeout", "12", "scan", "on"],
+    def try_pair(seconds):
+        try:
+            result = subprocess.run(
+                ["bluetoothctl", "--timeout", str(seconds),
+                 "pair", mac],
+                capture_output=True, input="", text=True,
+                timeout=seconds + 10)
+            return (result.stdout or "") + (result.stderr or "")
+        except Exception as exc:
+            return "association interrompue (%s)" % exc
+
+    # Demande directe a l'adresse connue d'abord, sans exiger
+    # la visibilite : un telephone Android n'est decouvrable
+    # qu'ecran Bluetooth ouvert, mais il repond au paging a son
+    # adresse Bluetooth allume. Cas reel 2026-12-22 : apres
+    # oubli de l'association residuelle, trois balayages de
+    # 12 s ont echoue "non visible" avant l'appairage, plus
+    # d'une minute perdue. Balayage court seulement si la
+    # demande directe echoue, pour les appareils vraiment
+    # inconnus de BlueZ.
+    output = try_pair(18)
+    if not (_bt_is_paired(mac)
+            or "Pairing successful" in output):
+        for cmd in (["bluetoothctl", "--timeout", "6",
+                     "scan", "on"],
                     ["bluetoothctl", "scan", "off"]):
             try:
                 subprocess.run(cmd, capture_output=True,
-                               text=True, timeout=20)
+                               input="", text=True, timeout=12)
             except Exception:
                 pass
         try:
-            info = subprocess.run(["bluetoothctl", "info", mac],
-                                  capture_output=True, text=True,
-                                  timeout=10)
+            info = subprocess.run(
+                ["bluetoothctl", "info", mac],
+                capture_output=True, input="", text=True,
+                timeout=10)
             known = info.returncode == 0 and "not available" \
                 not in (info.stdout + info.stderr).lower()
         except Exception:
             known = False
-        if not known:
+        if known:
+            output = try_pair(18)
+        elif "not available" in output.lower():
             return False, False, ("appareil non visible, ecran "
                                   "Bluetooth du telephone a ouvrir")
-    try:
-        result = subprocess.run(
-            ["bluetoothctl", "--timeout", "25", "pair", mac],
-            capture_output=True, text=True, timeout=35)
-        output = (result.stdout or "") + (result.stderr or "")
-    except Exception as exc:
-        return False, False, "association interrompue (%s)" % exc
     if _bt_is_paired(mac) or "Pairing successful" in output:
         record_bt_pairing(mac)
         try:
             subprocess.run(["bluetoothctl", "trust", mac],
-                           capture_output=True, timeout=10)
+                           capture_output=True, input="",
+                           timeout=10)
         except Exception:
             pass
         return True, False, "association reussie"
@@ -1558,7 +1566,7 @@ def _push_with_pairing(candidates, text, filename, kind,
     duration = max(1, dvconfig.get_int(
         "DV_RECOVERY_RETRY_SEC", 300))
     interval = max(1, dvconfig.get_int(
-        "DV_RECOVERY_RETRY_INTERVAL_SEC", 10))
+        "DV_RECOVERY_RETRY_INTERVAL_SEC", 3))
     deadline = time.time() + duration
     if on_start is not None:
         # Échéance vraie côté carte : le sablier camembert de
@@ -2366,8 +2374,21 @@ def save(path, data, mode=0o600):
                             threading.get_ident())
     with open(tmp, "w") as f:
         json.dump(data, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
     os.chmod(tmp, mode)
     os.replace(tmp, path)
+    # Durable apres coupure brutale : synchroniser aussi le
+    # repertoire, sinon le renommage peut se perdre au reboot.
+    try:
+        dfd = os.open(os.path.dirname(path) or ".",
+                      os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
 
 
 def admin_expose_port():
@@ -4577,11 +4598,22 @@ class Handler(BaseHTTPRequestHandler):
             was_ig = any(n.get("ssid") == get("ssid") and n.get("ig")
                          for n in old)
             nets = [n for n in old if n.get("ssid") != get("ssid")]
-            entry = {"ssid": get("ssid"), "psk": get("psk")}
+            # Normalised entry, same shape as the others: a bare
+            # {ssid, psk} entry (2026-12-22) scans at priority 0 and
+            # hides its policy. Keep an existing priority if any.
+            prio = next((n.get("priority") for n in old
+                         if n.get("ssid") == get("ssid")), None)
+            entry = {"ssid": get("ssid"), "psk": get("psk"),
+                     "policy": "auto",
+                     "priority": prio if isinstance(prio, int) else 0}
             if was_ig:
                 entry["ig"] = True
             nets.append(entry)
             save(KNOWN, nets)
+            print("droneviewer-admin: known network saved ssid=%r "
+                  "ig=%s priority=%s (password not logged)"
+                  % (get("ssid"), was_ig, entry["priority"]),
+                  flush=True)
             self._flash_msg = "Wi-Fi connu enregistré : " + get("ssid")
         elif path == "/networks/ig":
             nets = load(KNOWN, [])
@@ -4591,14 +4623,25 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     n.pop("ig", None)
             save(KNOWN, nets)
+            print("droneviewer-admin: internet gateway set to %r"
+                  % (get("ig") or None), flush=True)
             self._flash_msg = "Internet gateway enregistré."
         elif path == "/networks/delete":
             save(KNOWN, [n for n in load(KNOWN, [])
                          if n.get("ssid") != get("ssid")])
+            print("droneviewer-admin: known network deleted ssid=%r"
+                  % get("ssid"), flush=True)
             self._flash_msg = "Wi-Fi supprimé : " + get("ssid")
         elif path == "/toggle":
             os.makedirs("/run/droneviewer", exist_ok=True)
-            save(TOGGLE, {"cause": "admin", "at": int(time.time())}, 0o644)
+            mode = load("/run/droneviewer/state.json", {}).get("mode")
+            target = "client" if mode == "ap" else "ap"
+            save(TOGGLE, {"cause": "admin", "target": target,
+                          "at": int(time.time()),
+                          "id": "%d-admin" % int(time.time() * 1000)},
+                 0o644)
+            print("droneviewer-admin: toggle requested target=%s "
+                  "(mode was %s)" % (target, mode), flush=True)
             self._flash_msg = "Bascule Wi-Fi demandée."
         elif path == "/engine":
             if get("engine") not in ("mediamtx", "go2rtc"):

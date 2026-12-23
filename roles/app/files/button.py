@@ -6,7 +6,10 @@ depending on the DTS revision); RST is a hardware reset and is not
 touched. Semantics (validated by 2026-12-17):
   - short press (< 1 s): unconditional Wi-Fi toggle AP <-> client
     (2026-12-17: a toggle button, no test on AP clients or
-    stream activity), via /run/droneviewer/toggle.json.
+    stream activity), via /run/droneviewer/toggle.json. The target
+    is decided at press time from state.json (AP -> client, anything
+    else -> AP, the safe reachable mode) so a press during a failing
+    client attempt cannot be lost or inverted (2026-12-22).
   - press between 1 s and 3 s: ignored, nothing happens.
     Password recovery needs no button press: its page opens
     the Bluetooth window itself.
@@ -21,6 +24,7 @@ import fcntl
 import json
 import os
 import select
+import socket
 import struct
 import subprocess
 import time
@@ -107,14 +111,39 @@ def input_inventory():
         or "no event devices"
 
 
+def sd_notify(msg):
+    """systemd watchdog/ready notification, no-op outside systemd."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return
+    try:
+        if addr.startswith("@"):
+            addr = "\0" + addr[1:]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect(addr)
+            s.sendall(msg.encode())
+    except OSError:
+        pass
+
+
 def toggle_wifi():
+    try:
+        with open(STATE) as f:
+            mode = json.load(f).get("mode")
+    except Exception:
+        mode = None
+    target = "client" if mode == "ap" else "ap"
     os.makedirs(RUN, exist_ok=True)
     tmp = TOGGLE + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"cause": "button", "at": int(time.time())}, f)
+        json.dump({"cause": "button", "target": target,
+                   "at": int(time.time()),
+                   "id": "%d-%d" % (int(time.time() * 1000),
+                                    os.getpid())}, f)
     os.chmod(tmp, 0o644)
     os.replace(tmp, TOGGLE)
-    log("short press: Wi-Fi toggle requested (unconditional)")
+    log("short press: Wi-Fi toggle requested target=%s (mode was %s)"
+        % (target, mode))
 
 
 def poweroff():
@@ -130,7 +159,10 @@ def serve(fd):
         timeout = None
         if pressed_at is not None and not long_fired:
             timeout = max(0.0, pressed_at + LONG_MIN - time.monotonic())
+        if timeout is None or timeout > 10:
+            timeout = 10  # wake up to feed the systemd watchdog
         r, _, _ = select.select([fd], [], [], timeout)
+        sd_notify("WATCHDOG=1")
         now = time.monotonic()
         if not r:
             if pressed_at is not None and not long_fired \
@@ -191,6 +223,7 @@ def main():
             continue
         log("listening on", dev, "(%s)" % device_name(
             os.path.basename(dev)))
+        sd_notify("READY=1")
         try:
             fcntl.ioctl(fd, EVIOCGRAB, 1)
         except OSError:
