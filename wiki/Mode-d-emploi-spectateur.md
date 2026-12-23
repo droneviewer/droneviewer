@@ -24,7 +24,12 @@ aucun mot de passe Wi-Fi.
    capteurs hors contexte sécurisé) : un message le dit dans le
    masque, glissez alors le doigt pour déplacer la cible sur les
    boutons, ou touchez directement le bouton. En HTTPS (certificat
-   auto-signé accepté), les capteurs sont disponibles.
+   auto-signé accepté), les capteurs sont disponibles. La cible
+   ne s'initialise que lorsque le téléphone est en paysage et
+   vertical, dans le masque : un message sobre le demande tant
+   que cette posture n'est pas tenue, puis la cible repart au
+   centre des deux yeux. En portrait ou téléphone à plat, elle
+   ne prend pas de référence décalée.
    L'entrée en masque demande le plein écran paysage ; quitter le
    plein écran ne quitte pas le masque. Les boutons Lentille − et +
    règlent la correction optique : le réglage est conservé dans le

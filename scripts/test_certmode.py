@@ -18,8 +18,21 @@ certmode.CONF.update({
     "DV_CERT_KEY_FILE": tmp + "/cert-key.pem",
     "DV_LOCAL_HOSTNAME": "droneviewer.local",
     "DV_AP_IP": "192.168.4.1",
+    "DV_CERT_KNOWN_HOSTS": "droneviewer.local,droneviewer.home,localhost",
+    "DV_CERT_KNOWN_IPS": "192.168.4.1,192.168.1.23,100.123.209.85",
+    "DV_CERT_MAX_NAMES": "32",
+    "DV_RUN_DIR": tmp,
     "DV_HTTPS_PORT": "8443",
 })
+
+# Detection simulee : adresse cliente et nom Tailscale connus
+# avant la premiere requete, sans toucher la vraie machine.
+certmode._interface_identities = lambda result: None
+certmode._state_identities = lambda result: certmode._add_identity(
+    result, "192.168.1.23")
+certmode._tailscale_identities = lambda result: (
+    certmode._add_identity(result, "droneviewer.example.ts.net"),
+    certmode._add_identity(result, "100.123.209.85"))
 
 # Defaut none : HTTPS ecoute quand meme, provisionne d'avance,
 # seul le lien propose depend du choix.
@@ -49,6 +62,52 @@ assert certmode.mode() == "standard"
 ctx, state = certmode.https_context()
 assert ctx is not None and "provisionné" in state, state
 
+
+# Un certificat coherent par nom/adresse connu, provisionne
+# avant la premiere requete : home ne doit plus recevoir le
+# certificat de local, client et Tailscale sont couverts.
+known = certmode.known_identities()
+for identity in ("droneviewer.local", "droneviewer.home",
+                 "192.168.4.1", "192.168.1.23",
+                 "droneviewer.example.ts.net", "100.123.209.85"):
+    assert identity in known, (identity, known)
+    pair = certmode._ensure_identity(identity)
+    assert pair and certmode._covers(pair[0], identity), identity
+    assert oct(os.stat(pair[1]).st_mode)[-3:] == "600", identity
+home_cert, _home_key = certmode._identity_paths("droneviewer.home")
+assert os.path.isfile(home_cert)
+assert certmode._cert_sans(home_cert) == {"droneviewer.home"}
+# Le nom historique garde le certificat deja accepte.
+assert certmode._ensure_identity("droneviewer.local")[0] == \
+    tmp + "/selfsigned-cert.pem"
+
+# SNI : le nom demande choisit son certificat ; sans SNI, cas
+# d'une URL en adresse IP, l'adresse locale visee choisit.
+class FakeTls:
+    def __init__(self, local_ip):
+        self.context = None
+        self.local_ip = local_ip
+    def getsockname(self):
+        return (self.local_ip, 8443)
+fake = FakeTls("192.168.1.23")
+certmode._sni_callback(fake, "droneviewer.home", ctx)
+assert fake.context is certmode._context_cache["droneviewer.home"]
+fake = FakeTls("100.123.209.85")
+certmode._sni_callback(fake, None, ctx)
+assert fake.context is certmode._context_cache["100.123.209.85"]
+# Nom invalide : aucune generation ; repli sur l'adresse locale
+# visee, deja provisionnee, jamais sur le nom invalide.
+before = certmode._certificate_count()
+fake = FakeTls("192.168.1.23")
+certmode._sni_callback(fake, "../evil", ctx)
+assert fake.context is certmode._context_cache["192.168.1.23"]
+assert certmode._certificate_count() == before
+# Plafond atteint : un nouveau nom ne genere plus rien.
+certmode.CONF["DV_CERT_MAX_NAMES"] = str(before)
+assert certmode._identity_context("nouveau.example.net") is None
+assert certmode._certificate_count() == before
+certmode.CONF["DV_CERT_MAX_NAMES"] = "32"
+
 # Retour none, persistance relue depuis le fichier operateur.
 certmode.save_mode("none")
 assert certmode.mode() == "none"
@@ -76,4 +135,4 @@ assert "https://droneviewer.example.net:8443/" in bloc, bloc
 assert "droneviewer.local" not in bloc, bloc
 certmode.save_mode("none")
 
-print("certificat : HTTPS provisionne quel que soit le choix, cle 600, bloc admin rendu")
+print("certificat : HTTPS provisionne par nom/adresse, SNI coherent, cles 600, bloc admin rendu")

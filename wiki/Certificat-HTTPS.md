@@ -1,11 +1,21 @@
 # Certificat HTTPS — les trois choix de l'administration
 
 HTTP et HTTPS écoutent toujours, en mode point d'accès comme en
-mode client, quel que soit le choix coché dans l'admin. Le
-certificat auto-signé est provisionné d'avance sur la carte au
-démarrage du portail, généré localement s'il manque ou est
-périmé, clé en droits 600 jamais exportée. Le choix règle le
-comportement proposé, pas l'existence de l'écoute.
+mode client, quel que soit le choix coché dans l'admin. Les
+certificats auto-signés sont provisionnés d'avance sur la carte
+au démarrage du portail, avant la première requête HTTPS, pour
+les noms et adresses connus : nom local, nom du réseau maison,
+adresse du point d'accès, adresse cliente et nom/adresse
+Tailscale si détectables. Chaque nom a son propre certificat,
+cohérent avec l'URL appelée : naviguer vers le nom maison ne
+présente plus le certificat du nom local. Le nom demandé par le
+navigateur, en SNI, choisit le certificat ; pour une URL en
+adresse IP, sans SNI, l'adresse locale visée choisit. Un nom
+nouveau mais valide peut recevoir son certificat à la première
+requête, dans une limite de nombre et de fréquence qui empêche
+un balayage de noms de remplir la carte. Clés en droits 600,
+générées et gardées sur la carte, jamais exportées. Le choix
+règle le comportement proposé, pas l'existence de l'écoute.
 
 Dans l'admin, onglet Système, rubrique « Certificat »,
 catégorie en soi :

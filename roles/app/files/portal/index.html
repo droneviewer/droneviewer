@@ -438,6 +438,8 @@ let headBase = null, headNow = null;
 let dwellBtn = null, dwellSince = 0, dwellLocked = null;
 let sensorSeen = false, sensorTimer = null;
 let gazeX = 0, gazeY = 0, dragStart = null, dragMoved = false;
+let gravity = null, headReady = false, headCandidateSince = 0;
+let headBaseAngle = null, manualGaze = false;
 function angleDelta(a, b) {
   let d = a - b;
   while (d > 180) d -= 360;
@@ -457,18 +459,156 @@ function applyGaze() {
   });
   checkDwell();
 }
-function recalibrateHead() {
-  /* Plein ecran, rotation, redimensionnement : la reference de tete
-     suit la posture actuelle, la cible et l'optique ne bougent pas. */
+function screenAngle() {
+  const raw = (screen.orientation && screen.orientation.angle) || 0;
+  return ((raw % 360) + 360) % 360;
+}
+function showPostureNote() {
+  if (!view.sbs || !sensorSeen || headReady || manualGaze) return;
+  for (const eye of sbsMenu.querySelectorAll(".eye")) {
+    if (eye.querySelector(".posture-note")) continue;
+    const note = document.createElement("div");
+    note.className = "sensor-note posture-note";
+    note.textContent =
+      "Placez le téléphone en paysage, vertical, dans le masque.";
+    eye.prepend(note);
+  }
+  poke();
+}
+function removePostureNote() {
+  sbsMenu.querySelectorAll(".posture-note")
+    .forEach((n) => n.remove());
+}
+function resetHead() {
+  /* Aucune reference tant que la posture masque n'est pas tenue :
+     portrait ou telephone a plat ne doivent pas initialiser la
+     cible, sinon elle part decalee et bouge dans le mauvais plan. */
+  headBase = null;
+  headReady = false;
+  headCandidateSince = 0;
+  headBaseAngle = null;
+  dwellBtn = null;
+  dwellLocked = null;
+  if (!manualGaze) { gazeX = 0; gazeY = 0; }
+  if (view.sbs) {
+    applyGaze();
+    showPostureNote();
+  } else {
+    removePostureNote();
+  }
+}
+function maskPosture(strict) {
+  /* Paysage affiche ET telephone vertical, ecran face au regard.
+     La gravite tranche : en masque elle suit le grand cote du
+     telephone (axe x), a plat elle traverse l'ecran (axe z), en
+     portrait vertical elle suit le petit cote (axe y). Le verrou
+     paysage du navigateur ne suffit donc pas a initialiser. */
+  const angle = screenAngle();
+  if (innerWidth <= innerHeight) return false;
+  if (angle !== 90 && angle !== 270) return false;
+  if (gravity) {
+    const n = Math.hypot(gravity.x, gravity.y, gravity.z);
+    if (!n) return false;
+    const x = Math.abs(gravity.x) / n;
+    const y = Math.abs(gravity.y) / n;
+    const z = Math.abs(gravity.z) / n;
+    return strict ? (x > 0.82 && y < 0.36 && z < 0.36)
+                  : (x > 0.35 && y < 0.84 && z < 0.84);
+  }
+  if (!headNow) return false;
+  return strict
+    ? (Math.abs(headNow.gamma) > 65 && Math.abs(headNow.beta) < 35)
+    : Math.abs(headNow.gamma) > 35;
+}
+function updateHeadPosture() {
+  if (!view.sbs || !sensorSeen) return;
+  if (headReady) {
+    if (screenAngle() !== headBaseAngle || !maskPosture(false))
+      resetHead();
+    return;
+  }
+  if (!maskPosture(true)) {
+    headCandidateSince = 0;
+    showPostureNote();
+    return;
+  }
+  if (!headNow) return;
+  const now = performance.now();
+  if (!headCandidateSince) headCandidateSince = now;
+  if (now - headCandidateSince < 350) return;
+  /* Recentrage seulement ici : paysage, vertical, posture tenue
+     un court instant. La cible repart au centre des deux yeux. */
   headBase = headNow;
-  resizeSbsCanvas();
+  headBaseAngle = screenAngle();
+  headReady = true;
+  headCandidateSince = 0;
+  manualGaze = false;
+  gazeX = 0;
+  gazeY = 0;
+  removePostureNote();
   applyGaze();
+  poke();
+}
+function quatMultiply(a, b) {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+  ];
+}
+function quatFromOrientation(o) {
+  /* alpha autour de z, beta autour de x, gamma autour de y.
+     Le quaternion evite le blocage des angles alpha/gamma quand
+     le telephone est vertical en paysage, posture du masque. */
+  const d = Math.PI / 360;
+  const qz = [0, 0, Math.sin(o.alpha * d), Math.cos(o.alpha * d)];
+  const qx = [Math.sin(o.beta * d), 0, 0, Math.cos(o.beta * d)];
+  const qy = [0, Math.sin(o.gamma * d), 0, Math.cos(o.gamma * d)];
+  return quatMultiply(quatMultiply(qz, qx), qy);
+}
+function gazeAngles(now) {
+  const base = quatFromOrientation(headBase);
+  const rel = quatMultiply(
+    [-base[0], -base[1], -base[2], base[3]],
+    quatFromOrientation(now));
+  /* Direction du regard dans le repere de depart : -z traverse
+     l'ecran vers l'avant. Puis conversion vers les axes affiches
+     selon le sens du paysage, pour les deux yeux a l'identique. */
+  const v = [0, 0, -1];
+  const cx = rel[1] * v[2] - rel[2] * v[1] + rel[3] * v[0];
+  const cy = rel[2] * v[0] - rel[0] * v[2] + rel[3] * v[1];
+  const cz = rel[0] * v[1] - rel[1] * v[0] + rel[3] * v[2];
+  const f = [
+    v[0] + 2 * (rel[1] * cz - rel[2] * cy),
+    v[1] + 2 * (rel[2] * cx - rel[0] * cz),
+    v[2] + 2 * (rel[0] * cy - rel[1] * cx)
+  ];
+  const right = headBaseAngle === 90 ? f[1] : -f[1];
+  const up = headBaseAngle === 90 ? f[0] : -f[0];
+  const deg = 180 / Math.PI;
+  return {
+    yaw: Math.atan2(right, -f[2]) * deg,
+    pitch: Math.atan2(up, -f[2]) * deg
+  };
+}
+function recalibrateHead() {
+  /* Plein ecran, rotation, redimensionnement : ni la reference,
+     ni la cible, ni l'optique ne sont reinitialisees. Seul un
+     retournement du paysage ou une sortie de posture masque
+     demandera un nouveau recentrage dans la bonne posture. */
+  resizeSbsCanvas();
+  if (view.sbs && headReady &&
+      (screenAngle() !== headBaseAngle || !maskPosture(false)))
+    resetHead();
+  else
+    applyGaze();
 }
 function onOrientation(e) {
   if (e.alpha === null && e.beta === null && e.gamma === null) return;
   if (!sensorSeen) {
     sensorSeen = true;
-    sbsMenu.querySelectorAll(".sensor-note")
+    sbsMenu.querySelectorAll(".sensor-note:not(.posture-note)")
       .forEach((n) => n.remove());
   }
   const now = { alpha: e.alpha || 0, beta: e.beta || 0,
@@ -481,16 +621,15 @@ function onOrientation(e) {
   }
   headNow = now;
   if (!view.sbs) return;
-  if (!headBase) headBase = now;
-  const angle = (screen.orientation && screen.orientation.angle) || 0;
-  const yaw = angleDelta(now.alpha, headBase.alpha);
-  let pitch;
-  if (angle === 90) pitch = -(now.gamma - headBase.gamma);
-  else if (angle === 270 || angle === -90)
-    pitch = now.gamma - headBase.gamma;
-  else pitch = now.beta - headBase.beta;
+  updateHeadPosture();
+  if (!headReady) {
+    poke();
+    return;
+  }
+  const angles = gazeAngles(now);
   const dead = (d) => Math.abs(d) < 1.5 ? 0 : d - Math.sign(d) * 1.5;
-  const targetX = dead(yaw) * 7, targetY = -dead(pitch) * 7;
+  const targetX = dead(angles.yaw) * 7;
+  const targetY = -dead(angles.pitch) * 7;
   gazeX += (targetX - gazeX) * 0.45;
   gazeY += (targetY - gazeY) * 0.45;
   applyGaze();
@@ -498,7 +637,8 @@ function onOrientation(e) {
 function checkDwell() {
   const buttons = sbsMenu.querySelectorAll(".eye.left button");
   const rings = reticles.querySelectorAll(".ring");
-  if (!view.sbs || document.body.classList.contains("idle")) {
+  if (!view.sbs || document.body.classList.contains("idle") ||
+      (sensorSeen && !headReady && !manualGaze)) {
     dwellBtn = null; dwellLocked = null;
     buttons.forEach((b) => b.classList.remove("hit"));
     rings.forEach((r) => r.style.setProperty("--p", "0"));
@@ -535,7 +675,13 @@ let lastAccel = null;
 addEventListener("devicemotion", (e) => {
   const a = e.accelerationIncludingGravity;
   if (!a || a.x === null) return;
-  sensorSeen = true;
+  if (!sensorSeen) {
+    sensorSeen = true;
+    sbsMenu.querySelectorAll(".sensor-note:not(.posture-note)")
+      .forEach((n) => n.remove());
+  }
+  gravity = { x: a.x, y: a.y, z: a.z };
+  if (view.sbs) updateHeadPosture();
   if (lastAccel) {
     const d = Math.abs(a.x - lastAccel.x) +
               Math.abs(a.y - lastAccel.y) +
@@ -606,7 +752,8 @@ async function setSbs(on) {
   if (on) {
     if (!gl && !initGl()) btnDistort.hidden = true;
     gazeX = 0; gazeY = 0;
-    headBase = headNow;
+    manualGaze = false;
+    resetHead();
     syncOpticsUi();
     applyGaze();
     startSbsLoop();
@@ -622,6 +769,8 @@ async function setSbs(on) {
       lockLandscape();
     }
   } else {
+    manualGaze = false;
+    resetHead();
     stopSbsLoop();
     if (view.fullscreenForSbs && document.fullscreenElement) {
       view.fullscreenForSbs = false;

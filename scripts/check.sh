@@ -110,7 +110,10 @@ for needle in ("attente.mp4", "waitVideo", "reticle", "sbsMenu",
                "isSecureContext", "sensor-note", "pointermove",
                "applyGaze", "gazeX", "boutons fixes", "droneviewer.optics.v1",
                "fullscreenchange", "recalibrateHead", "setSbs",
-               "stepLens", "fullscreenForSbs", "isSecureContext"):
+               "stepLens", "fullscreenForSbs", "isSecureContext",
+               "maskPosture", "updateHeadPosture", "headReady",
+               "quatFromOrientation", "gazeAngles",
+               "Placez le téléphone en paysage, vertical, dans le masque"):
     assert needle in html, needle
 # Boutons fixes, cible mobile : plus aucun deplacement du menu.
 # Etat unique : un seul ecouteur SBS, optique persistante, les
@@ -121,6 +124,12 @@ assert "localStorage.setItem(OPTICS_KEY" in html
 assert "document.body.classList.toggle(\"sbs\", on)" in html
 assert "applyMenuOffset" not in html
 assert "sbsMenu.style.transform" not in html
+# Pointeur initialise seulement en paysage vertical tenu dans le
+# masque : jamais en portrait, jamais telephone a plat, et les
+# transitions plein ecran ne prennent pas une nouvelle reference.
+assert html.count("headBase = headNow") == 1
+assert "if (!headReady)" in html
+assert "sensorSeen && !headReady && !manualGaze" in html
 size = os.path.getsize("roles/app/files/portal/attente.mp4")
 # Plafond releve le 2026-12-22 : village recree 2560x1440, video 1920x1080 boucle 40 s, net de pres.
 # Fichier local, en pause des que le direct joue.
