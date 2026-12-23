@@ -1,8 +1,11 @@
 [Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
 Description={{ droneviewer_user }} Bluetooth pairing agent (auto-accept, no code)
 After=bluetooth.service
 Wants=bluetooth.service
 [Service]
+TimeoutStopSec=10
 Type=simple
 ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/bt_agent.py
 Restart=always

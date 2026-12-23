@@ -1,12 +1,19 @@
 ---
 - name: Config principale
-  ansible.builtin.template: {src: config.json.j2, dest: /etc/droneviewer/config.json, mode: "0644"}
+  # force: false : le choix operateur (moteur video...) survit
+  # aux reapplications du playbook.
+  ansible.builtin.template: {src: config.json.j2, dest: /etc/droneviewer/config.json, mode: "0644", force: false}
   notify: restart droneviewer-net
 - name: Reseaux connus (secrets via vault)
-  ansible.builtin.template: {src: known-networks.json.j2, dest: /etc/droneviewer/known-networks.json, owner: root, mode: "0600"}
+  # force: false : les reseaux appris/ajoutes par l'admin ne
+  # sont jamais ecrases par le playbook.
+  ansible.builtin.template: {src: known-networks.json.j2, dest: /etc/droneviewer/known-networks.json, owner: root, mode: "0600", force: false}
   no_log: true
   notify: restart droneviewer-net
 - name: Desactiver les gestionnaires reseau concurrents si presents
   ansible.builtin.systemd: {name: "{{ item }}", enabled: false, state: stopped}
-  loop: [NetworkManager, systemd-networkd]
+  # Gestionnaires concurrents : droneviewer pilote hostapd,
+  # dnsmasq et wpa_supplicant lui-meme, les unites systeme
+  # equivalentes ne doivent pas se battre pour l'interface.
+  loop: [NetworkManager, systemd-networkd, hostapd, dnsmasq, wpa_supplicant]
   failed_when: false

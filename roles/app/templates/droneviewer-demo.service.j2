@@ -1,8 +1,11 @@
 [Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
 Description={{ droneviewer_user }} demo mode (gallery MP4 looped locally into DrVr stream)
 After=droneviewer-video.service
 
 [Service]
+TimeoutStopSec=10
 Type=simple
 ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/demo.py
 Restart=no

@@ -16,6 +16,14 @@ Il n'y a pas d'application téléphone pour les spectateurs : c'est un
 choix assumé, une volonté de ne pas les obliger à installer quoi que ce
 soit. Le navigateur de leur téléphone suffit.
 
+droneviewer a été pensé dans le plus strict respect de l'intégrité du
+drone, de l'application DJI et du téléphone du pilote, afin de maintenir
+leurs garanties respectives. La solution n'est absolument pas intrusive :
+aucune modification du drone, aucun firmware alternatif, aucune
+application modifiée, aucun root, aucun contournement. Seules les
+fonctionnalités natives sont exploitées, à commencer par la diffusion
+RTMP personnalisée prévue par l'application du constructeur.
+
 ## Le reste, quand on veut creuser
 
 - **Sur le terrain** : [mode point d'accès](Sur-le-terrain-en-mode-point-d-acces) ·

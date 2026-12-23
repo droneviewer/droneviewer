@@ -5068,8 +5068,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if get("action") == "save-source":
                 src = get("source").strip()
-                if src and not (src.startswith(("https://", "http://"))
-                                or "/" in src):
+                if src and not (src.startswith("https://")
+                                or ("/" in src
+                                    and "://" not in src)):
                     src = ""
                 save(UPDATE_CONFIG, {"source": src}, 0o644)
                 os.makedirs("/run/droneviewer", exist_ok=True)

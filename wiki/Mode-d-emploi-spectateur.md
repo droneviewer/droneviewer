@@ -47,11 +47,14 @@ La séquence complète, en captures, est dans
 
 En mode client seulement (boîtier connecté au Wi-Fi de la maison,
 jamais en point d'accès terrain), une icône TV apparaît en haut à
-droite de la vidéo. Touchez-la : le boîtier cherche les TV
-Chromecast et Android TV du même réseau et envoie le direct à la
-seule TV trouvée, ou vous laisse choisir s'il y en a plusieurs.
-Aucune adresse à recopier. Si aucune TV n'apparaît, vérifiez
+droite de la vidéo. Touchez-la : le boîtier cherche les écrans
+Chromecast et Android TV du même réseau. S'il n'y en a qu'un,
+le direct part tout de suite ; s'il y en a plusieurs, la liste
+des écrans s'affiche et c'est vous qui choisissez, jamais le
+premier par défaut. Chaque écran de la liste montre son état,
+et son bouton Arrêter ne coupe que cet écran-là, les autres
+continuent. Aucune adresse à recopier. Si aucune TV n'apparaît, vérifiez
 qu'elle est allumée et sur le même Wi-Fi ; un lien de secours
 replié reste disponible dans le panneau. L'image TV passe en
-HLS, donc avec plus de retard que sur le téléphone. Sur une TV Philips Titan OS, ouvrez d'abord l'application « Casting by AirServer » sur la TV : sans elle au premier plan, la TV refuse le récepteur vidéo et le panneau vous le dit. La galerie
+HLS, donc avec plus de retard que sur le téléphone. Sur une TV Philips Titan OS, l'application « Casting by AirServer » ne suffit pas : vérifié en réel, cette TV n'accepte en Cast que certaines applications de services connus et refuse le récepteur vidéo générique, même AirServer ouverte. Le panneau le dit alors clairement et propose l'adresse du portail à ouvrir dans le navigateur de la TV. La galerie
 DLNA reste pour les vidéos enregistrées, hors vol.

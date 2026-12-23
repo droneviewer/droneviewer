@@ -1,8 +1,11 @@
 [Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
 Description={{ droneviewer_user }} RTMP relay supervisor (passe-plat, idle priority)
 After=droneviewer-video.service
 
 [Service]
+TimeoutStopSec=10
 Type=simple
 ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/relay.py
 Restart=on-failure

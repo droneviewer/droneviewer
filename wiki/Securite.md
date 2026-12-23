@@ -70,8 +70,10 @@ apparente est assumée et nécessaire. Elle est bornée :
   temporaire n'est activé qu'après transfert Bluetooth confirmé
   complet, hash seul conservé, 10 minutes, cinq essais de
   connexion au plus ; échec ou refus = temporaire jeté, non
-  activé. Il n'ouvre que le changement forcé, avant tout autre
-  accès admin, puis il est refusé. La carte ne reçoit plus
+  activé. Il n'ouvre que le changement forcé, par une page dédiée
+  sans Basic Auth, le navigateur pouvant garder l'ancien mot de
+  passe en cache, puis il est refusé. Un ancien mot de passe
+  renvoyé automatiquement ne brûle pas les cinq essais. La carte ne reçoit plus
   aucun fichier de récupération. Aucune MAC n'est saisie : le
   scoring local et auditable est un signal, pas une preuve, une
   MAC se falsifie et les téléphones en randomisent. Le risque
@@ -158,3 +160,7 @@ l'hébergeur ; l'origine ne doit pas être joignable
 directement sans passer par le CDN quand l'hébergeur le
 permet. Le captcha du formulaire d'invitation reste en place
 en seconde ligne.
+
+## Web Bluetooth et Puppeteer, écartés pour la récupération
+
+Web Bluetooth parle au Bluetooth Low Energy en GATT depuis Chrome, en contexte sécurisé, avec sélection manuelle de l appareil. Il ne fait ni association Bluetooth classique, ni envoi de fichier OBEX Object Push vers le téléphone. Puppeteer automatise le sélecteur d appareils Chrome pour tester une application Web Bluetooth, avec un vrai appareil à portée. Utile un jour pour tester une fonction BLE, pas pour pousser le mot de passe temporaire, qui reste en Bluetooth classique côté carte.

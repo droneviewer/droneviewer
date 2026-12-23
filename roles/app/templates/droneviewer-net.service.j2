@@ -1,8 +1,10 @@
 [Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
 Description={{ droneviewer_user }} Wi-Fi AP/client state machine, LED and BLE announcement
-After=droneviewer-firstboot.service systemd-udevd.service dbus.service
-Wants=droneviewer-firstboot.service
+After=systemd-udevd.service dbus.service
 [Service]
+TimeoutStopSec=10
 Type=notify
 WatchdogSec=120
 ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/manager.py

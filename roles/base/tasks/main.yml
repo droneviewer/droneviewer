@@ -80,3 +80,12 @@
       [Journal]
       Storage=persistent
       SyncIntervalSec=10s
+      SystemMaxUse=64M
+      RuntimeMaxUse=32M
+
+- name: Repertoire volatile partage (tmpfiles)
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/droneviewer.conf
+    mode: "0644"
+    content: |
+      d /run/droneviewer 0775 root {{ droneviewer_user }} -

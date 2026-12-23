@@ -10,7 +10,7 @@
 # Usage, depuis la racine du dépôt, sur la carte cible (Debian / Armbian
 # et dérivés) :
 #   sudo sh scripts/install.sh
-#   sudo DV_DISABLE_NETWORK_MANAGERS=1 sh scripts/install.sh
+#   sudo DV_DISABLE_NETWORK_MANAGERS=0 sh scripts/install.sh  # garder les gestionnaires réseau concurrents
 #
 # Secrets : ce script n'en contient aucun et n'en demande aucun.
 # - Réseaux Wi-Fi connus : créez éventuellement, hors dépôt,
@@ -42,9 +42,12 @@ DV_VIDEO_ENGINE="${DV_VIDEO_ENGINE:-go2rtc}"   # go2rtc uniquement ici
 DV_GO2RTC_VERSION="${DV_GO2RTC_VERSION:-1.11.0}"
 DV_GO2RTC_SHA256="${DV_GO2RTC_SHA256:-}"       # à épingler, recommandé
 DV_ENABLE_BUTTON="${DV_ENABLE_BUTTON:-0}"      # 1 si bouton GPIO/evdev
-# droneviewer pilote hostapd/wpa_supplicant/dhcpcd lui-même. Mettre à 1
-# désactive NetworkManager et systemd-networkd s'ils sont présents.
-DV_DISABLE_NETWORK_MANAGERS="${DV_DISABLE_NETWORK_MANAGERS:-0}"
+# droneviewer pilote hostapd/wpa_supplicant/dhcpcd lui-même : les
+# gestionnaires concurrents (NetworkManager, systemd-networkd et
+# les unités système hostapd/dnsmasq/wpa_supplicant) sont désactivés
+# par défaut, sinon ils se battent pour l'interface Wi-Fi.
+# DV_DISABLE_NETWORK_MANAGERS=0 pour ne pas y toucher.
+DV_DISABLE_NETWORK_MANAGERS="${DV_DISABLE_NETWORK_MANAGERS:-1}"
 DV_START_SERVICES="${DV_START_SERVICES:-1}"
 
 # ------------------------------------------------------------------ contrôles
@@ -132,7 +135,11 @@ sshd -t 2>/dev/null || /usr/sbin/sshd -t 2>/dev/null || \
 # DV_GITHUB_REPO au format OWNER/droneviewer, vide = bouton inactif.
 install -m 0644 "$REPO_DIR/VERSION" \
   /etc/droneviewer/version 2>/dev/null || echo "0.0.0" > /etc/droneviewer/version
-printf '{"repo": "%s"}\n' "${DV_GITHUB_REPO:-}" > /etc/droneviewer/update.json
+# Source de mise à jour choisie par l'opérateur : jamais écrasée
+# par une réinstallation.
+if [ ! -e /etc/droneviewer/update.json ]; then
+  printf '{"repo": "%s"}\n' "${DV_GITHUB_REPO:-}" > /etc/droneviewer/update.json
+fi
 chmod 0644 /etc/droneviewer/update.json
 
 # Migration récupération : la carte pousse le temporaire, elle ne
@@ -159,7 +166,15 @@ cat > /etc/systemd/journald.conf.d/droneviewer.conf <<'EOF'
 [Journal]
 Storage=persistent
 SyncIntervalSec=10s
+SystemMaxUse=64M
+RuntimeMaxUse=32M
 EOF
+# Répertoire volatile partagé entre services, créé au boot.
+mkdir -p /etc/tmpfiles.d
+printf 'd /run/droneviewer 0775 root %s -\n' "$DV_USER" \
+  > /etc/tmpfiles.d/droneviewer.conf
+chmod 0644 /etc/tmpfiles.d/droneviewer.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/droneviewer.conf 2>/dev/null || true
 systemctl --global disable obex.service 2>/dev/null || true
 systemctl disable --now droneviewer-obex 2>/dev/null || true
 rm -f /etc/systemd/system/droneviewer-obex.service \
@@ -178,15 +193,34 @@ render() {
     -e "s|{{ droneviewer_country }}|$DV_COUNTRY|g" \
     -e "s|{{ droneviewer_stream_name }}|$DV_STREAM_NAME|g" \
     -e "s|{{ droneviewer_video_engine }}|$DV_VIDEO_ENGINE|g" \
+    -e "s|{{ droneviewer_go2rtc_port | default(1984) }}|$DV_GO2RTC_PORT|g" \
+    -e "s|{{ droneviewer_rtsp_port | default(8554) }}|$DV_RTSP_PORT|g" \
+    -e "s|{{ droneviewer_rtmp_port | default(1935) }}|$DV_RTMP_PORT|g" \
     "$1"
 }
+# Aucun Jinja résiduel dans un fichier rendu : un gabarit non
+# substitué casserait le service en silence.
+check_rendered() {
+  if grep -q '{{' "$1"; then
+    echo "Gabarit non rendu dans $1 :" >&2
+    grep '{{' "$1" >&2
+    exit 1
+  fi
+}
 
-render "$TEMPLATES/network/templates/config.json.j2" \
-  > /etc/droneviewer/config.json
+# Choix opérateur (moteur vidéo...) : jamais écrasé.
+if [ ! -e /etc/droneviewer/config.json ]; then
+  render "$TEMPLATES/network/templates/config.json.j2" \
+    > /etc/droneviewer/config.json
+  check_rendered /etc/droneviewer/config.json
+fi
 chmod 0644 /etc/droneviewer/config.json
 
+# Toujours rendu : c'est la migration explicite des écoutes
+# go2rtc (API et RTSP en boucle locale, RTMP/WebRTC ouverts).
 render "$TEMPLATES/video/templates/go2rtc.yaml.j2" \
   > /etc/droneviewer/go2rtc.yaml
+check_rendered /etc/droneviewer/go2rtc.yaml
 chmod 0644 /etc/droneviewer/go2rtc.yaml
 
 # Réseaux connus : jamais écrasés, aucun secret dans ce script.
@@ -214,21 +248,23 @@ install -m 0755 "$TMP_BIN" /usr/local/bin/go2rtc
 for unit in net portal admin video dlna analytics recorder relay demo hostkeys bt-agent; do
   render "$TEMPLATES/app/templates/droneviewer-$unit.service.j2" \
     > "/etc/systemd/system/droneviewer-$unit.service"
+  check_rendered "/etc/systemd/system/droneviewer-$unit.service"
   chmod 0644 "/etc/systemd/system/droneviewer-$unit.service"
 done
 if [ "$DV_ENABLE_BUTTON" = "1" ]; then
   render "$TEMPLATES/app/templates/droneviewer-button.service.j2" \
     > /etc/systemd/system/droneviewer-button.service
+  check_rendered /etc/systemd/system/droneviewer-button.service
   chmod 0644 /etc/systemd/system/droneviewer-button.service
 fi
 
 if [ "$DV_DISABLE_NETWORK_MANAGERS" = "1" ]; then
-  for mgr in NetworkManager systemd-networkd; do
+  for mgr in NetworkManager systemd-networkd hostapd dnsmasq wpa_supplicant; do
     systemctl disable --now "$mgr" 2>/dev/null || true
   done
 else
-  echo "Gestionnaires réseau concurrents non touchés."
-  echo "Si NetworkManager/systemd-networkd gèrent le Wi-Fi, droneviewer ne pourra pas piloter l'AP : relancez avec DV_DISABLE_NETWORK_MANAGERS=1 en connaissance de cause."
+  echo "Gestionnaires réseau concurrents non touchés (DV_DISABLE_NETWORK_MANAGERS=0)."
+  echo "S'ils gèrent le Wi-Fi, droneviewer ne pourra pas piloter l'AP."
 fi
 
 systemctl daemon-reload

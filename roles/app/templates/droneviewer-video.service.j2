@@ -1,7 +1,9 @@
 [Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
 Description={{ droneviewer_user }} video server (go2rtc default, MediaMTX alternative)
-After=droneviewer-firstboot.service
 [Service]
+TimeoutStopSec=10
 Type=simple
 User={{ droneviewer_user }}
 ExecStart=/usr/local/lib/{{ droneviewer_user }}/video.sh

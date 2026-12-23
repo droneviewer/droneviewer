@@ -21,6 +21,62 @@ python3 scripts/test_request_origin.py
 echo "== Certificat, trois choix =="
 python3 scripts/test_certmode.py
 
+echo "== Listes de fichiers coherentes =="
+python3 - <<'PYEOF'
+import ast, re, sys
+sys.path.insert(0, "roles/app/files")
+import updater
+install = open("scripts/install.sh").read()
+ansible = open("roles/app/tasks/main.yml").read()
+for name in updater.APP_FILES:
+    assert name in install, ("install.sh", name)
+    assert name in ansible, ("ansible", name)
+    assert __import__("os").path.isfile(
+        "roles/app/files/" + name), name
+for name in updater.PORTAL_FILES:
+    assert name in install, ("install.sh portal", name)
+    assert name in ansible, ("ansible portal", name)
+for needle in ("droneviewer-set-password", "analytics.html",
+               "wiki"):
+    assert needle in install and needle in ansible, needle
+assert "bt_agent.py" in updater.APP_FILES
+# certsync : conception non deployee, jamais installee/activee.
+assert "certsync" not in install
+assert "certsync" not in ansible
+assert "NON DEPLOYEE" in open(
+    "roles/app/files/certsync.py").read()
+print("listes updater/install/Ansible : OK")
+PYEOF
+
+echo "== Configuration sourcee par le shell =="
+# droneviewer.conf doit pouvoir etre source tel quel (install.sh
+# le fait) : valeurs quotees, aucun & ou # qui casse le shell.
+sh -c '. ./config/droneviewer.conf; test -n "$DV_OSM_LINK"; test -n "$DV_GO2RTC_PORT"'
+if grep -nE '^DV_[A-Z0-9_]*=[^"]' config/droneviewer.conf; then
+  echo "Valeur non quotee dans droneviewer.conf" >&2
+  exit 1
+fi
+echo "droneviewer.conf sourceable : OK"
+
+echo "== Rendu go2rtc sans Jinja residuel =="
+python3 - <<'PYEOF'
+import re
+tpl = open("roles/video/templates/go2rtc.yaml.j2").read()
+rendered = re.sub(r"\{\{ droneviewer_(\w+)_port \| default\((\d+)\) \}\}",
+                  r"\2", tpl)
+rendered = rendered.replace("{{ droneviewer_stream_name }}", "DrVr")
+assert "{{" not in rendered, rendered
+assert 'api: {listen: "127.0.0.1:1984"}' in rendered
+assert 'rtsp: {listen: "127.0.0.1:8554"}' in rendered
+assert 'rtmp: {listen: ":1935"}' in rendered
+assert 'webrtc: {listen: ":8555"}' in rendered
+install = open("scripts/install.sh").read()
+for needle in ("droneviewer_go2rtc_port", "droneviewer_rtsp_port",
+               "droneviewer_rtmp_port", "check_rendered"):
+    assert needle in install, needle
+print("go2rtc API/RTSP boucle locale, rendu propre : OK")
+PYEOF
+
 echo "== Shell =="
 for f in scripts/*.sh roles/app/files/video.sh; do
     sh -n "$f"

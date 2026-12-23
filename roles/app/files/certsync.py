@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Synchronisation du certificat public du projet.
+"""CONCEPTION NON DEPLOYEE - ne pas activer, ne pas installer.
+
+Aucune unite certsync n'est installee ni activee par Ansible ou
+install.sh, et ce fichier n'est pas dans les listes de fichiers
+de l'updater. Il decrit une piste pour le futur certificat
+standard, reporte jusqu'au changement de nom du projet.
+
+Synchronisation du certificat public du projet.
 
 Le renouvellement Let's Encrypt est porte par l'hebergeur du
 serveur du projet. Le certificat public renouvele est pousse

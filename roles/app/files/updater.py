@@ -18,12 +18,16 @@ The source, editable from the admin page, accepts three forms:
 a GitHub repository slug "OWNER/droneviewer", a GitHub repository
 URL, or the URL of a release manifest JSON
 ({"version": "1.2.3", "tarball_url": "...", "sha256_url": "..."})
-served by any HTTPS host -- the form used to test the update flow
-before the public repository exists. The target form is the GitHub
-repository.
+served by an HTTPS host chosen by the operator -- the form used
+to test the update flow before the public repository exists. The
+target form is the GitHub repository.
 The repository is fixed by configuration, never by the web request.
-Only the hosts listed in DV_GITHUB_ALLOWED_HOSTS
-(config/droneviewer.conf) are contacted. A release asset named droneviewer-<tag>.tar.gz with a
+HTTPS only, everywhere. GitHub form: only the hosts listed in
+DV_GITHUB_ALLOWED_HOSTS (config/droneviewer.conf) are contacted,
+redirects included. Manifest form: the manifest host itself and
+those GitHub hosts, nothing else; the archive and checksum URLs
+must stay on one of them. Downloads are size-bounded and streamed
+to a file, extraction refuses links and special files. A release asset named droneviewer-<tag>.tar.gz with a
 matching .sha256 asset is preferred and checksum-verified; otherwise
 the GitHub source tarball is used and the absence of checksum is
 reported in the status.
@@ -41,7 +45,9 @@ the previous code is copied locally under /var/lib/droneviewer/
 kept), services are restarted and health-checked, and any failure
 rolls back to that local copy and restarts again.
 """
+import fcntl
 import hashlib
+import http.client
 import json
 import os
 import py_compile
@@ -52,6 +58,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 import dvconfig
@@ -63,15 +70,19 @@ CONFIG = PREFIX + "/etc/droneviewer/update.json"
 VERSION_FILE = PREFIX + "/etc/droneviewer/version"
 COMMIT_FILE = PREFIX + "/etc/droneviewer/installed-commit"
 STATE_FILE = PREFIX + "/run/droneviewer/update-state.json"
+LOCK_FILE = PREFIX + "/run/droneviewer/updater.lock"
+INCOMPLETE_FILE = PREFIX + "/etc/droneviewer/update-incomplete"
 APP_DIR = PREFIX + "/usr/local/lib/droneviewer"
 PORTAL_DIR = PREFIX + "/usr/local/share/droneviewer/portal"
 WIKI_DIR = PREFIX + "/usr/local/share/droneviewer/wiki"
 ADMIN_ASSETS = PREFIX + "/usr/local/share/droneviewer/admin"
 SBIN = PREFIX + "/usr/local/sbin"
 BACKUP_ROOT = PREFIX + "/var/lib/droneviewer"
-APP_FILES = ["dvconfig.py", "certmode.py", "request_origin.py", "manager.py", "button.py", "admin.py", "portal.py",
-             "recorder.py", "relay.py", "demo.py", "analytics.py",
-             "dlna.py", "silence_aac.py", "updater.py", "video.sh"]
+APP_FILES = ["dvconfig.py", "certmode.py", "request_origin.py",
+             "manager.py", "button.py", "bt_agent.py", "admin.py",
+             "portal.py", "recorder.py", "relay.py", "demo.py",
+             "analytics.py", "dlna.py", "silence_aac.py",
+             "updater.py", "video.sh"]
 PORTAL_FILES = ["index.html", "index-minimal.html", "style.css",
                 "config.js", "header.jpg", "favicon.ico", "attente.mp4"]
 SERVICES = ["droneviewer-net", "droneviewer-portal",
@@ -90,13 +101,94 @@ def load(path, default):
         return default
 
 
+def _fsync_dir(path):
+    try:
+        fd = os.open(path or ".", os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def _atomic_write(path, data, mode=0o644):
+    """Ecriture durable : temporaire dans le meme repertoire,
+    fsync, os.replace, fsync du repertoire. Une coupure brutale
+    laisse l'ancien ou le nouveau fichier, jamais un tronque."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = "%s.tmp.%d" % (path, os.getpid())
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+    _fsync_dir(os.path.dirname(path))
+
+
+def _atomic_copy(src, dest, mode=0o644):
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    tmp = "%s.tmp.%d" % (dest, os.getpid())
+    with open(src, "rb") as fin, open(tmp, "wb") as fout:
+        shutil.copyfileobj(fin, fout, 65536)
+        fout.flush()
+        os.fsync(fout.fileno())
+    os.chmod(tmp, mode)
+    os.replace(tmp, dest)
+    _fsync_dir(os.path.dirname(dest))
+
+
+class _UpdateLock:
+    """Verrou flock non bloquant : une seule mise a jour ou un
+    seul retour en arriere a la fois, meme si l'admin et un
+    lancement a la main se croisent."""
+
+    def __enter__(self):
+        os.makedirs(os.path.dirname(LOCK_FILE), exist_ok=True)
+        self._fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o644)
+        try:
+            fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(self._fd)
+            raise RuntimeError(
+                "une mise a jour est deja en cours")
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self._fd, fcntl.LOCK_UN)
+        os.close(self._fd)
+        return False
+
+
+def _mark_incomplete(label):
+    """Pose avant de toucher a l'installation, retire seulement
+    apres health-check reussi : si la carte coupe au milieu, le
+    marqueur dit que l'etat installe n'est pas prouve."""
+    _atomic_write(INCOMPLETE_FILE,
+                  (label + "\n").encode(), 0o644)
+
+
+def _clear_incomplete():
+    try:
+        os.unlink(INCOMPLETE_FILE)
+    except OSError:
+        pass
+    _fsync_dir(os.path.dirname(INCOMPLETE_FILE))
+
+
+def update_incomplete():
+    try:
+        with open(INCOMPLETE_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def save_state(state):
     state["ts"] = int(time.time())
-    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
-    tmp = STATE_FILE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(state, f)
-    os.replace(tmp, STATE_FILE)
+    _atomic_write(STATE_FILE,
+                  json.dumps(state).encode(), 0o644)
     return state
 
 
@@ -123,10 +215,7 @@ def mark_installed(commit):
     inconnu : le compteur retombe alors sur le tag de version."""
     commit = (commit or "").strip().lower()
     if re.match(r"^[0-9a-f]{7,40}$", commit):
-        os.makedirs(os.path.dirname(COMMIT_FILE), exist_ok=True)
-        with open(COMMIT_FILE, "w") as f:
-            f.write(commit + "\n")
-        os.chmod(COMMIT_FILE, 0o644)
+        _atomic_write(COMMIT_FILE, (commit + "\n").encode(), 0o644)
         return commit
     try:
         os.remove(COMMIT_FILE)
@@ -172,13 +261,82 @@ def repo():
     return s if REPO_RE.match(s) else ""
 
 
-def http_get(url, timeout=20):
+def _allowed_hosts(extra=()):
+    hosts = {h.strip().lower() for h in
+             CONF.get("DV_GITHUB_ALLOWED_HOSTS", "").split(",")
+             if h.strip()}
+    hosts.update(h.lower() for h in extra if h)
+    return hosts
+
+
+def validate_url(url, extra_hosts=()):
+    """HTTPS et hote autorise, sinon ValueError. Retourne l'URL."""
+    parsed = urllib.parse.urlparse(url or "")
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host:
+        raise ValueError("URL non HTTPS refusee : %s" % (url or "")[:80])
+    if host not in _allowed_hosts(extra_hosts):
+        raise ValueError("hote non autorise : %s" % host)
+    return url
+
+
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    """Chaque redirection est revalidee (HTTPS + hote autorise) :
+    un manifeste ou GitHub ne peut pas renvoyer ailleurs."""
+
+    def __init__(self, extra_hosts=()):
+        self._extra = extra_hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_url(newurl, self._extra)
+        return super().redirect_request(
+            req, fp, code, msg, headers, newurl)
+
+
+def _open(url, timeout, extra_hosts=()):
+    validate_url(url, extra_hosts)
     req = urllib.request.Request(
         url, headers={"User-Agent": CONF["DV_USER_AGENT"] + "-updater",
                       "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    opener = urllib.request.build_opener(
+        _CheckedRedirect(extra_hosts))
+    return opener.open(req, timeout=timeout)
 
+
+def http_get(url, timeout=20, max_bytes=None, extra_hosts=()):
+    """Petit document (JSON, checksum) : borne, jamais illimite."""
+    if max_bytes is None:
+        max_bytes = dvconfig.get_int(
+            "DV_UPDATE_MAX_JSON_BYTES", 2097152)
+    with _open(url, timeout, extra_hosts) as resp:
+        data = resp.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError("reponse trop grande (> %d octets)" % max_bytes)
+    return data
+
+
+def http_download(url, dest, timeout=120, extra_hosts=()):
+    """Archive telechargee en flux vers un fichier, bornee,
+    SHA-256 calcule au fil de l'eau. Retourne le digest."""
+    max_bytes = dvconfig.get_int(
+        "DV_UPDATE_MAX_ARCHIVE_BYTES", 67108864)
+    digest = hashlib.sha256()
+    total = 0
+    with _open(url, timeout, extra_hosts) as resp, \
+            open(dest, "wb") as f:
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(
+                    "archive trop grande (> %d octets)" % max_bytes)
+            digest.update(chunk)
+            f.write(chunk)
+        f.flush()
+        os.fsync(f.fileno())
+    return digest.hexdigest()
 
 def pending_main(current_version):
     """Commits pushed on main since the installed commit.
@@ -223,6 +381,7 @@ def check():
             "status": "unconfigured", "current": cur,
             "message": "Source de mise à jour non configurée "
                        "(champ URL de l'admin)."})
+    extra_hosts = []
     try:
         if r:
             rel = json.loads(http_get(
@@ -236,8 +395,13 @@ def check():
                 or rel.get("tarball_url")
             sha_url = assets.get("droneviewer-%s.tar.gz.sha256" % tag) \
                 or assets.get("droneviewer-%s.tar.gz.sha256" % latest)
-        elif src.startswith(("https://", "http://")):
-            rel = json.loads(http_get(src))
+        elif src.startswith("https://"):
+            # Manifeste : hote choisi par l'operateur, HTTPS seul.
+            # Archive et checksum doivent rester sur cet hote ou
+            # sur un hote GitHub autorise, jamais ailleurs.
+            manifest_host = urllib.parse.urlparse(src).hostname or ""
+            extra_hosts = [manifest_host]
+            rel = json.loads(http_get(src, extra_hosts=extra_hosts))
             latest = str(rel.get("version") or "").lstrip("v")
             tag = rel.get("tag") or ("v" + latest)
             tarball = rel.get("tarball_url")
@@ -267,22 +431,59 @@ def check():
         message = "Version %s disponible." % latest
     else:
         message = "Déjà à jour (%s)." % cur
+    if tarball:
+        validate_url(tarball, extra_hosts)
+    if sha_url:
+        validate_url(sha_url, extra_hosts)
     available = newer_release or bool(pending)
     return save_state({
         "status": "update-available" if available else "up-to-date",
         "current": cur, "latest": latest, "tag": tag, "repo": r or src,
         "tarball_url": tarball, "sha256_url": sha_url,
+        "extra_hosts": extra_hosts,
         "pending_commits": pending, "head_commit": head,
         "message": message})
 
 
 def _safe_extract(tf, dest):
-    for member in tf.getmembers():
+    """Extraction manuelle bornee : fichiers et repertoires
+    seulement. Liens symboliques/durs, peripheriques, FIFO,
+    chemins absolus ou remontants, nombre et tailles plafonnes :
+    tout le reste fait echouer la mise a jour avant installation."""
+    members = tf.getmembers()
+    if len(members) > 5000:
+        raise ValueError("archive suspecte : trop de fichiers")
+    total = 0
+    for member in members:
         name = member.name
-        if name.startswith("/") or ".." in name.split("/"):
+        parts = [part for part in name.split("/") if part not in ("", ".")]
+        if name.startswith("/") or ".." in parts or not parts:
             raise ValueError("archive suspecte : %s" % name)
-    tf.extractall(dest)
-
+        if not (member.isfile() or member.isdir()):
+            raise ValueError(
+                "archive suspecte : lien ou fichier special %s" % name)
+        if member.size > 67108864:
+            raise ValueError("archive suspecte : fichier trop gros %s"
+                             % name)
+        total += member.size
+        if total > 268435456:
+            raise ValueError("archive suspecte : taille totale")
+    dest = os.path.abspath(dest)
+    for member in members:
+        parts = [part for part in member.name.split("/")
+                 if part not in ("", ".")]
+        target = os.path.join(dest, *parts)
+        if os.path.commonpath([dest, target]) != dest:
+            raise ValueError("archive suspecte : %s" % member.name)
+        if member.isdir():
+            os.makedirs(target, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        source = tf.extractfile(member)
+        if source is None:
+            raise ValueError("archive illisible : %s" % member.name)
+        with source, open(target, "wb") as f:
+            shutil.copyfileobj(source, f, 65536)
 
 def _find_app_files(root):
     """Locate roles/app/files inside the extracted release tree."""
@@ -293,49 +494,62 @@ def _find_app_files(root):
     raise ValueError("roles/app/files introuvable dans l'archive")
 
 
+def _require_file(path):
+    if not os.path.isfile(path) or os.path.islink(path):
+        raise FileNotFoundError(
+            "fichier manquant dans l'archive : %s"
+            % os.path.basename(path))
+    return path
+
+
+def _purge_pycache():
+    """Bytecode perime : jamais reutilise apres installation ou
+    retour en arriere, les sources font foi."""
+    shutil.rmtree(os.path.join(APP_DIR, "__pycache__"),
+                  ignore_errors=True)
+
+
 def _install(src_files, version, commit=""):
+    """Installe tout ou echoue : chaque fichier attendu doit
+    etre present dans l'archive, chaque copie est atomique
+    (temporaire + fsync + os.replace)."""
     os.makedirs(APP_DIR, exist_ok=True)
     os.makedirs(SBIN, exist_ok=True)
     for name in APP_FILES:
-        src = os.path.join(src_files, name)
-        if os.path.isfile(src):
-            shutil.copy2(src, os.path.join(APP_DIR, name))
-            os.chmod(os.path.join(APP_DIR, name), 0o755)
+        _atomic_copy(_require_file(os.path.join(src_files, name)),
+                     os.path.join(APP_DIR, name), 0o755)
     for name in PORTAL_FILES:
-        src = os.path.join(src_files, "portal", name)
-        if os.path.isfile(src):
-            os.makedirs(PORTAL_DIR, exist_ok=True)
-            shutil.copy2(src, os.path.join(PORTAL_DIR, name))
-    src = os.path.join(src_files, "admin", "analytics.html")
-    if os.path.isfile(src):
-        os.makedirs(ADMIN_ASSETS, exist_ok=True)
-        shutil.copy2(src, os.path.join(ADMIN_ASSETS, "analytics.html"))
+        _atomic_copy(
+            _require_file(os.path.join(src_files, "portal", name)),
+            os.path.join(PORTAL_DIR, name), 0o644)
+    _atomic_copy(
+        _require_file(os.path.join(src_files, "admin",
+                                   "analytics.html")),
+        os.path.join(ADMIN_ASSETS, "analytics.html"), 0o644)
     # Wiki embarque : les pages .md a la racine de la release.
     repo_root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(src_files))))
     wiki_src = os.path.join(repo_root, "wiki")
-    if os.path.isdir(wiki_src):
-        os.makedirs(WIKI_DIR, exist_ok=True)
-        for name in os.listdir(wiki_src):
-            if name.endswith(".md"):
-                shutil.copy2(os.path.join(wiki_src, name),
-                             os.path.join(WIKI_DIR, name))
+    _require_file(os.path.join(wiki_src, "Home.md"))
+    os.makedirs(WIKI_DIR, exist_ok=True)
+    for name in sorted(os.listdir(wiki_src)):
+        if name.endswith(".md"):
+            _atomic_copy(os.path.join(wiki_src, name),
+                         os.path.join(WIKI_DIR, name), 0o644)
     # Configuration unique de la version : installee a cote du code.
     # Les surcharges operateur /etc/droneviewer/droneviewer.conf et
     # les reglages enregistres (social.json...) ne sont pas touches.
-    conf_src = os.path.join(repo_root, "config", "droneviewer.conf")
-    if os.path.isfile(conf_src):
-        shutil.copy2(conf_src, os.path.join(APP_DIR, "droneviewer.conf"))
-        os.chmod(os.path.join(APP_DIR, "droneviewer.conf"), 0o644)
-    src = os.path.join(src_files, "droneviewer-set-password")
-    if os.path.isfile(src):
-        shutil.copy2(src, os.path.join(SBIN, "droneviewer-set-password"))
-        os.chmod(os.path.join(SBIN, "droneviewer-set-password"), 0o755)
-    os.makedirs(os.path.dirname(VERSION_FILE), exist_ok=True)
-    with open(VERSION_FILE, "w") as f:
-        f.write(version + "\n")
+    _atomic_copy(
+        _require_file(os.path.join(repo_root, "config",
+                                   "droneviewer.conf")),
+        os.path.join(APP_DIR, "droneviewer.conf"), 0o644)
+    _atomic_copy(
+        _require_file(os.path.join(src_files,
+                                   "droneviewer-set-password")),
+        os.path.join(SBIN, "droneviewer-set-password"), 0o755)
+    _purge_pycache()
+    _atomic_write(VERSION_FILE, (version + "\n").encode(), 0o644)
     mark_installed(commit)
-
 
 def _backup():
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -348,6 +562,16 @@ def _backup():
     if os.path.isdir(PORTAL_DIR):
         shutil.copytree(PORTAL_DIR, os.path.join(dest, "portal"),
                         dirs_exist_ok=True)
+    if os.path.isdir(WIKI_DIR):
+        shutil.copytree(WIKI_DIR, os.path.join(dest, "wiki"),
+                        dirs_exist_ok=True)
+    if os.path.isdir(ADMIN_ASSETS):
+        shutil.copytree(ADMIN_ASSETS, os.path.join(dest, "admin"),
+                        dirs_exist_ok=True)
+    set_password = os.path.join(SBIN, "droneviewer-set-password")
+    if os.path.isfile(set_password):
+        shutil.copy2(set_password,
+                     os.path.join(dest, "droneviewer-set-password"))
     if os.path.isfile(VERSION_FILE):
         shutil.copy2(VERSION_FILE, os.path.join(dest, "version"))
     if os.path.isfile(COMMIT_FILE):
@@ -378,25 +602,85 @@ def _prune_backups(keep):
             shutil.rmtree(path, ignore_errors=True)
 
 
+def _restore_tree(src, dest):
+    """Restauration recursive atomique fichier par fichier,
+    __pycache__ exclu : le bytecode de la version fautive ne
+    doit jamais survivre au retour en arriere."""
+    if not os.path.isdir(src):
+        return
+    for dirpath, dirnames, filenames in os.walk(src):
+        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        rel = os.path.relpath(dirpath, src)
+        for name in filenames:
+            if name.endswith((".pyc", ".pyo")):
+                continue
+            target = os.path.join(dest, rel, name) \
+                if rel != "." else os.path.join(dest, name)
+            mode = 0o755 if target.startswith(APP_DIR) or \
+                target.startswith(SBIN) else 0o644
+            _atomic_copy(os.path.join(dirpath, name), target, mode)
+
+
 def _rollback(backup):
-    app = os.path.join(backup, "app")
-    if os.path.isdir(app):
-        for name in os.listdir(app):
-            shutil.copy2(os.path.join(app, name),
-                         os.path.join(APP_DIR, name))
-    portal = os.path.join(backup, "portal")
-    if os.path.isdir(portal):
-        for name in os.listdir(portal):
-            shutil.copy2(os.path.join(portal, name),
-                         os.path.join(PORTAL_DIR, name))
+    _restore_tree(os.path.join(backup, "app"), APP_DIR)
+    _restore_tree(os.path.join(backup, "portal"), PORTAL_DIR)
+    _restore_tree(os.path.join(backup, "wiki"), WIKI_DIR)
+    _restore_tree(os.path.join(backup, "admin"), ADMIN_ASSETS)
+    set_password = os.path.join(backup, "droneviewer-set-password")
+    if os.path.isfile(set_password):
+        _atomic_copy(set_password,
+                     os.path.join(SBIN, "droneviewer-set-password"),
+                     0o755)
+    _purge_pycache()
     ver = os.path.join(backup, "version")
     if os.path.isfile(ver):
-        shutil.copy2(ver, VERSION_FILE)
+        _atomic_copy(ver, VERSION_FILE, 0o644)
     commit = os.path.join(backup, "installed-commit")
     if os.path.isfile(commit):
-        shutil.copy2(commit, COMMIT_FILE)
+        _atomic_copy(commit, COMMIT_FILE, 0o644)
     else:
         mark_installed("")
+
+
+def _http_status(port, path):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        resp.read(65536)
+        return resp.status
+    except OSError:
+        return 0
+    finally:
+        conn.close()
+
+
+def _health_check():
+    """Services actifs ET reponses HTTP reelles : portail,
+    admin (401 sans mot de passe = vivant), API video locale."""
+    for unit in ("droneviewer-portal", "droneviewer-admin",
+                 "droneviewer-net", "droneviewer-video"):
+        r = subprocess.run(["systemctl", "is-active", unit],
+                           capture_output=True, text=True)
+        if r.stdout.strip() != "active":
+            return False
+    if _http_status(dvconfig.get_int("DV_PORTAL_PORT", 80),
+                    "/api/state.json") != 200:
+        return False
+    if _http_status(dvconfig.get_int("DV_ADMIN_PORT", 8080),
+                    "/") not in (200, 401):
+        return False
+    engine = "go2rtc"
+    try:
+        with open(PREFIX + "/etc/droneviewer/config.json") as f:
+            engine = json.load(f).get("video_engine", "go2rtc")
+    except Exception:
+        pass
+    if engine == "go2rtc" and _http_status(
+            dvconfig.get_int("DV_GO2RTC_PORT", 1984),
+            "/api/streams") != 200:
+        return False
+    return True
 
 
 def _restart_and_check():
@@ -404,17 +688,23 @@ def _restart_and_check():
         return True  # local test mode: no systemd
     subprocess.run(["systemctl", "restart"] + SERVICES,
                    capture_output=True, timeout=120)
-    time.sleep(3)
-    for unit in ("droneviewer-portal", "droneviewer-admin",
-                 "droneviewer-net"):
-        r = subprocess.run(["systemctl", "is-active", unit],
-                           capture_output=True, text=True)
-        if r.stdout.strip() != "active":
-            return False
-    return True
-
+    for _attempt in range(10):
+        time.sleep(2)
+        if _health_check():
+            return True
+    return False
 
 def apply():
+    try:
+        with _UpdateLock():
+            return _apply_locked()
+    except RuntimeError as ex:
+        return save_state({"status": "error",
+                           "current": installed_version(),
+                           "message": str(ex)})
+
+
+def _apply_locked():
     st = check()
     if st["status"] != "update-available":
         return st
@@ -424,19 +714,21 @@ def apply():
     tmp = tempfile.mkdtemp(prefix="droneviewer-update-")
     backup = None
     try:
-        data = http_get(st["tarball_url"], timeout=120)
+        archive = os.path.join(tmp, "release.tar.gz")
+        digest = http_download(
+            st["tarball_url"], archive, timeout=120,
+            extra_hosts=st.get("extra_hosts") or ())
         if st.get("sha256_url"):
-            expected = http_get(st["sha256_url"]).decode().split()[0]
-            digest = hashlib.sha256(data).hexdigest()
+            expected = http_get(
+                st["sha256_url"], max_bytes=4096,
+                extra_hosts=st.get("extra_hosts") or ()
+            ).decode().split()[0]
             if digest != expected.lower():
                 raise ValueError("checksum SHA-256 différent, "
                                  "mise à jour refusée")
             verified = True
         else:
             verified = False
-        archive = os.path.join(tmp, "release.tar.gz")
-        with open(archive, "wb") as f:
-            f.write(data)
         with tarfile.open(archive) as tf:
             _safe_extract(tf, tmp)
         src_files = _find_app_files(tmp)
@@ -448,6 +740,7 @@ def apply():
         save_state(dict(st, status="installing",
                         message="Installation de %s…" % latest))
         backup = _backup()
+        _mark_incomplete("mise a jour vers %s" % latest)
         # Main-head install: the marker is the head commit, not
         # the release tag, so the pending counter falls to zero.
         target_commit = st.get("head_commit") \
@@ -457,6 +750,7 @@ def apply():
                  or resolve_commit(st.get("tag") or latest))
         if not _restart_and_check():
             raise RuntimeError("services en échec après redémarrage")
+        _clear_incomplete()
         return save_state({
             "status": "updated", "current": latest, "latest": latest,
             "repo": st["repo"], "backup": backup,
@@ -473,7 +767,10 @@ def apply():
         if backup:
             try:
                 _rollback(backup)
-                _restart_and_check()
+                if not _restart_and_check():
+                    raise RuntimeError(
+                        "health-check en échec après retour")
+                _clear_incomplete()
                 msg = ("Échec (%s) : retour à la version %s effectué."
                        % (ex, cur))
             except Exception as ex2:
@@ -512,38 +809,49 @@ def commits(limit=8):
     return out
 
 
-def _install_archive(data, version_label, commit=""):
-    """Installe une archive deja telechargee : controle syntaxe,
-    copie locale legere du code actuel, installation, health-check,
-    retour a l'etat precedent si le health-check echoue."""
+def _install_archive(archive, version_label, commit=""):
+    """Installe une archive deja telechargee (chemin de fichier) :
+    controle syntaxe, copie locale legere du code actuel,
+    marqueur incomplet, installation, health-check, retour a
+    l'etat precedent si le health-check echoue."""
     tmp = tempfile.mkdtemp(prefix="droneviewer-install-")
     backup = None
     try:
-        archive = os.path.join(tmp, "archive.tar.gz")
-        with open(archive, "wb") as f:
-            f.write(data)
         with tarfile.open(archive) as tf:
             _safe_extract(tf, tmp)
         src_files = _find_app_files(tmp)
         for name in APP_FILES:
             if name.endswith(".py"):
-                py_compile.compile(os.path.join(src_files, name),
-                                   doraise=True)
+                py_compile.compile(
+                    _require_file(os.path.join(src_files, name)),
+                    doraise=True)
         backup = _backup()
+        _mark_incomplete("installation %s" % version_label)
         _install(src_files, version_label, commit=commit)
         if not _restart_and_check():
             raise RuntimeError("services en échec après redémarrage")
+        _clear_incomplete()
         return backup
     except Exception:
         if backup:
             _rollback(backup)
-            _restart_and_check()
+            if _restart_and_check():
+                _clear_incomplete()
         raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-
 def rollback(sha):
+    try:
+        with _UpdateLock():
+            return _rollback_locked(sha)
+    except RuntimeError as ex:
+        return save_state({"status": "error",
+                           "current": installed_version(),
+                           "message": str(ex)})
+
+
+def _rollback_locked(sha):
     """Retour en arriere explicite sur un commit precedent du depot.
     Jamais automatique : appele seulement par le choix de
     l'operateur dans l'admin (ou a la main). Le commit vise n'est
@@ -565,10 +873,13 @@ def rollback(sha):
     label = "commit-" + sha[:7]
     save_state({"status": "downloading", "current": cur, "repo": r,
                 "message": "Retour en arrière sur %s…" % label})
+    tmp = tempfile.mkdtemp(prefix="droneviewer-rollback-")
     try:
-        data = http_get(dvconfig.fill(
-            "DV_GITHUB_ARCHIVE_URL", repo=r, ref=sha), timeout=120)
-        backup = _install_archive(data, label,
+        archive = os.path.join(tmp, "archive.tar.gz")
+        http_download(dvconfig.fill(
+            "DV_GITHUB_ARCHIVE_URL", repo=r, ref=sha),
+            archive, timeout=120)
+        backup = _install_archive(archive, label,
                                   commit=resolve_commit(sha) or sha)
     except Exception as ex:
         return save_state({
@@ -576,6 +887,8 @@ def rollback(sha):
             "repo": r,
             "message": "Retour en arrière échoué (%s) : état "
                        "précédent restauré." % ex})
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     return save_state({
         "status": "rolled-back", "current": label, "repo": r,
         "backup": backup,
@@ -589,6 +902,9 @@ def status():
     st.setdefault("status", "unknown")
     st["current"] = installed_version()
     st["installed_commit"] = installed_commit()
+    incomplete = update_incomplete()
+    if incomplete:
+        st["incomplete"] = incomplete
     st.setdefault("repo", source())
     return st
 

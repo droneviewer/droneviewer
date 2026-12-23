@@ -1,7 +1,9 @@
 [Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=10
 Description={{ droneviewer_user }} captive portal and video page (port 80)
-After=droneviewer-firstboot.service
 [Service]
+TimeoutStopSec=10
 Type=simple
 ExecStart=/usr/bin/python3 /usr/local/lib/{{ droneviewer_user }}/portal.py
 Restart=always

@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
                                 "roles", "app", "files"))
 import admin  # noqa: E402
+import updater  # noqa: E402
 import dlna  # noqa: E402
 import portal  # noqa: E402
 
@@ -43,7 +44,66 @@ def test_csrf():
     print("CSRF origine POST admin : OK")
 
 
+def test_updater():
+    import io
+    import tarfile
+    import tempfile
+    # HTTPS + hotes autorises seulement.
+    assert updater.validate_url(
+        "https://github.com/droneviewer/droneviewer")
+    assert updater.validate_url(
+        "https://example.org/manifest.json",
+        extra_hosts=["example.org"])
+    for bad in ("http://github.com/x", "https://evil.example/x",
+                "https://github.com.evil.example/x", ""):
+        try:
+            updater.validate_url(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+    # Extraction : lien symbolique refuse, fichier normal accepte.
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = os.path.join(tmp, "a.tar.gz")
+        with tarfile.open(archive, "w:gz") as tf:
+            data = b"ok"
+            info = tarfile.TarInfo("dir/file.txt")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+            link = tarfile.TarInfo("dir/link")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "/etc/passwd"
+            tf.addfile(link)
+        dest = os.path.join(tmp, "out")
+        os.makedirs(dest)
+        try:
+            with tarfile.open(archive) as tf:
+                updater._safe_extract(tf, dest)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("lien symbolique accepte")
+        archive2 = os.path.join(tmp, "b.tar.gz")
+        with tarfile.open(archive2, "w:gz") as tf:
+            info = tarfile.TarInfo("dir/file.txt")
+            info.size = 2
+            tf.addfile(info, io.BytesIO(b"ok"))
+        with tarfile.open(archive2) as tf:
+            updater._safe_extract(tf, dest)
+        assert open(os.path.join(dest, "dir", "file.txt")).read() == "ok"
+        # Fichier manquant : echec explicite, pas de demi-install.
+        try:
+            updater._require_file(os.path.join(tmp, "absent.py"))
+        except FileNotFoundError:
+            pass
+        else:
+            raise AssertionError("fichier manquant accepte")
+    assert "bt_agent.py" in updater.APP_FILES
+    print("Updater HTTPS/hotes/extraction/fichier manquant : OK")
+
+
 if __name__ == "__main__":
     test_range()
     test_csrf()
+    test_updater()
     print("Rationalisation : tests OK.")

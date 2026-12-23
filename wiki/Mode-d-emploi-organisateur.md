@@ -143,11 +143,19 @@ Décochée, elle n'écoute qu'en local sur la carte et reste accessible
 par `/admin` sur le portail. Le choix persiste et survit aux mises à
 jour ; le service admin redémarre quelques secondes à l'enregistrement.
 
+Rubrique « Debug », onglet Système, désactivée par défaut : cochée, la page publique affiche un bouton sobre « Copier les logs » qui copie en un clic les journaux du navigateur du spectateur (erreurs et événements de la page, sans mot de passe ni secret), à coller dans un message de diagnostic. À éteindre après usage.
+
+Dans la même rubrique, sous-section repliée « Se déconnecter de
+l'admin », bouton « Déconnecter de l'admin » : le navigateur redemande
+le mot de passe, annulez la demande pour rester déconnecté.
+
 Mot de passe oublié : rien à préparer à l'avance. En terrain,
 depuis la partie publique du portail, bouton « Organisateur » en
 coin, puis « Récupération mot de passe » : à côté de la carte,
 aucun appui sur la carte, écran Bluetooth du téléphone ouvert,
 bouton « Test Bluetooth », qui ouvre lui-même la fenêtre Bluetooth.
+La partie récupération Bluetooth est la même en publique et
+dans l'admin : mêmes boutons, états et sablier.
 Pas besoin d'avoir associé le téléphone avant : au début de la
 séquence, la carte purge ses anciennes associations Bluetooth
 non connectées, qui peuvent bloquer sans rien montrer, puis
@@ -155,9 +163,14 @@ demande elle-même l'association, acceptez sur le téléphone
 (le nom Bluetooth affiché dépend du mode, client ou point
 d'accès). Un appareil connecté, par exemple un partage
 Bluetooth Internet en cours, n'est pas purgé. Puis elle pousse un fichier de test sans secret,
-`droneviewer-test.txt`, vers le téléphone retenu et réessaie
-pendant 5 minutes : acceptez le fichier, sans réappuyer.
-Acceptez le fichier, sans réappuyer.
+`droneviewer-test-transfert.html` — test de transfert
+seulement, aucun mot de passe dedans, avec les liens
+cliquables et les IP comme le fichier temporaire — vers le téléphone
+retenu et réessaie pendant 5 minutes : acceptez le fichier,
+sans réappuyer. Le bouton d'envoi du mot de passe temporaire
+reste grisé tant que ce test n'a pas réussi, transfert
+confirmé ; il devient actif ensuite, et se regrise en cas
+d'annulation ou d'expiration.
 L'accès aux contacts ou à la SIM côté téléphone n'est pas
 requis pour recevoir ce fichier : ce sont d'autres profils
 Bluetooth, sans rapport avec l'envoi de fichier. Le
@@ -181,6 +194,37 @@ répond et accepte obtient le fichier : l'opérateur, à
 l'initiative, est très probablement ce premier. Si ce n'était
 pas votre téléphone, recommencez.
 
+Si vous désassociez droneviewer sur le téléphone mais que la
+carte le croit encore appairé, le premier envoi peut être
+refusé avant tout transfert, sans demande d'association :
+association résiduelle, cas réel du 2026-12-21 à 23 h 58.
+La carte oublie alors son ancienne association, redemande
+l'association au même téléphone et réessaie le fichier dans
+le même sablier, sans s'élargir aux appareils inconnus ;
+l'historique qui fait reconnaître votre téléphone est
+conservé. Écran Bluetooth ouvert, acceptez la nouvelle
+demande puis le fichier.
+
+Côté Android, droneviewer peut aussi apparaître simplement
+« enregistré » dans les appareils Bluetooth, sans connexion
+possible en touchant son nom : c'est l'appareil associé
+mémorisé par le téléphone, pas une connexion active. La
+carte se présente en classe ordinateur, profils téléphone,
+contacts, SIM et audio désactivés ; il ne reste aucun profil
+à connecter depuis le téléphone, et c'est normal. L'envoi de
+fichier est initié par la carte pendant la récupération,
+pas en touchant droneviewer dans la liste Android.
+
+Le choix du téléphone repose sur un score interne, jamais
+affiché à l'écran terrain : passé associé, nom cohérent,
+fréquence et récence, visibilité, partage annoncé ou actif.
+Pour un téléphone opérateur établi sur cette carte, la
+référence interne est 185 ; le 2026-12-21, le téléphone de
+l'opérateur était à 179, soit 97 % de cette référence, loin
+devant les inconnus. Ce score classe seulement les
+candidats, le premier qui répond et accepte obtient le
+fichier en cas d'égalité.
+
 Seulement si le test est arrivé sur votre téléphone, bouton
 « Envoyer le mot de passe temporaire à cet appareil » : la carte
 génère un temporaire robuste, groupes lisibles sans caractères
@@ -203,9 +247,11 @@ téléphone passerelle et celle de la carte sur ce partage. Le temporaire n'est 
 qu'après transfert confirmé complet, 10 minutes, usage unique,
 cinq essais de connexion au plus ; échec ou refus de transfert =
 temporaire jeté, non activé, pas de doute de réception.
-Connectez-vous à l'admin avec le temporaire du fichier reçu : le
-changement de mot de passe est demandé aussitôt, avant tout autre
-accès, puis le temporaire est refusé. Supprimez le fichier reçu.
+Ouvrez le lien « Changer le mot de passe » du fichier, collez le
+temporaire, choisissez le nouveau : page dédiée sans connexion
+préalable, car le navigateur peut garder l'ancien mot de passe en
+cache et ne jamais proposer la saisie du temporaire. Le temporaire
+est ensuite refusé. Supprimez le fichier reçu.
 Aucune adresse MAC à saisir. iOS ne reçoit pas de fichier
 Bluetooth : secours par SSH avec clé, ou téléphone Android à côté
 de la carte. Le changement volontaire de mot de passe reste

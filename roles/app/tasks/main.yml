@@ -23,10 +23,12 @@
 - name: Version installee
   ansible.builtin.copy: {src: "{{ playbook_dir }}/VERSION", dest: /etc/droneviewer/version, mode: "0644"}
 - name: Configuration mise a jour GitHub
+  # force: false : la source choisie dans l'admin survit.
   ansible.builtin.copy:
     content: "{{ {'repo': droneviewer_github_repo} | to_json }}\n"
     dest: /etc/droneviewer/update.json
     mode: "0644"
+    force: false
 - name: Meme mot de passe initial sur le compte systeme (hash seul)
   ansible.builtin.user:
     name: "{{ droneviewer_user }}"
