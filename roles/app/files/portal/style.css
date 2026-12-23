@@ -47,7 +47,7 @@ body.sbs #reticles { display: block; }
 body.sbs #sbsMenu:not([hidden]) { display: block; }
 #sbsMenu .eye { position: absolute; top: 50%; width: 50%;
   transform: translateY(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: .55rem; }
+  display: flex; flex-direction: column; align-items: center; gap: .42rem; max-height: 100%; }
 #sbsMenu button.hit { background: rgba(28,109,217,.9);
   border-color: #fff; }
 #sbsMenu .sensor-note { max-width: 78%; text-align: center;
@@ -55,7 +55,7 @@ body.sbs #sbsMenu:not([hidden]) { display: block; }
   border-radius: 1rem; padding: .7rem .9rem; font-size: .98rem; }
 #sbsMenu .eye.left { left: 0; }
 #sbsMenu .eye.right { right: 0; }
-#sbsMenu button { min-width: 11rem; padding: .8rem 1.1rem; border-radius: 999px;
+#sbsMenu button { min-width: 11rem; padding: .62rem 1.1rem; border-radius: 999px;
   background: rgba(10,14,18,.72); color: #fff;
   border: 1px solid rgba(255,255,255,.45); font-size: 1.02rem; }
 #hud button { background: rgba(20,20,20,.85); color: #fff; border: 1px solid #555;
@@ -80,7 +80,8 @@ body.sbs #sbsMenu:not([hidden]) { display: block; }
   display: flex; align-items: flex-start; gap: .45rem; }
 #orga { display: flex; flex-direction: column; align-items: flex-end;
   gap: .45rem; }
-body.sbs #topRight { display: none; }
+body.sbs #topRight, body.sbs #hud { display: none; }
+body.sbs #stage { touch-action: none; }
 /* Envoi Cast : discret, coin haut droit, mode client seulement
    (masque par le script en point d'acces et en SBS). */
 #cast { display: flex; flex-direction: column; align-items: flex-end;

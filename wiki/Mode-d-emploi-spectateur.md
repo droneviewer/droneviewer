@@ -23,7 +23,12 @@ aucun mot de passe Wi-Fi.
    ou rester indisponible en http local (Chrome Android refuse les
    capteurs hors contexte sécurisé) : un message le dit dans le
    masque, glissez alors le doigt pour déplacer la cible sur les
-   boutons, ou touchez directement le bouton.
+   boutons, ou touchez directement le bouton. En HTTPS (certificat
+   auto-signé accepté), les capteurs sont disponibles.
+   L'entrée en masque demande le plein écran paysage ; quitter le
+   plein écran ne quitte pas le masque. Les boutons Lentille − et +
+   règlent la correction optique : le réglage est conservé dans le
+   navigateur, plein écran ou fenêtre, d'une visite à l'autre.
 5. Si le bouton ne bascule pas, tapez à la main l'adresse indiquée sur la
    page d'accueil : `http://192.168.4.1/` en mode point d'accès, ou
    `droneviewer.local`.

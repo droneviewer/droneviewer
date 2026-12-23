@@ -106,9 +106,17 @@ html = open("roles/app/files/portal/index.html").read()
 for needle in ("attente.mp4", "waitVideo", "reticle", "sbsMenu",
                "deviceorientation", "devicemotion",
                "isSecureContext", "sensor-note", "pointermove",
-               "applyGaze", "gazeX", "boutons fixes"):
+               "applyGaze", "gazeX", "boutons fixes", "droneviewer.optics.v1",
+               "fullscreenchange", "recalibrateHead", "setSbs",
+               "stepLens", "fullscreenForSbs", "isSecureContext"):
     assert needle in html, needle
 # Boutons fixes, cible mobile : plus aucun deplacement du menu.
+# Etat unique : un seul ecouteur SBS, optique persistante, les
+# transitions plein ecran ne reinitialisent ni mode ni optique.
+assert html.count('btnSbs.addEventListener') == 1
+assert html.count('function setSbs') == 1
+assert "localStorage.setItem(OPTICS_KEY" in html
+assert "document.body.classList.toggle(\"sbs\", on)" in html
 assert "applyMenuOffset" not in html
 assert "sbsMenu.style.transform" not in html
 size = os.path.getsize("roles/app/files/portal/attente.mp4")

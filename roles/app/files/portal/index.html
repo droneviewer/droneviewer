@@ -179,47 +179,123 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !orgaPanel.hidden) { setOrga(false); btnOrga.focus(); }
 });
 
-/* ---------- Commandes ---------- */
+/* ---------- Vue publique : état unique, transitions stables ----------
+   Une seule machine d'état pour vue unique, SBS, plein écran et
+   optique. Les passages plein écran/fenêtre, automatiques ou
+   manuels, ne réinitialisent jamais l'ajustement optique : il est
+   conservé dans le navigateur (localStorage) et réappliqué tel quel.
+   Entrer en SBS demande le plein écran paysage ; en sortir ne ferme
+   le plein écran que si c'est l'entrée SBS qui l'avait ouvert.
+   Sortir du plein écran à la main ne quitte pas le SBS : la vue
+   masque continue en fenêtre, réglages intacts. */
+const stage = document.getElementById("stage");
 const btnSbs = document.getElementById("btnSbs");
 const btnDistort = document.getElementById("btnDistort");
-btnSbs.addEventListener("click", () => {
-  setOrga(false);
-  const on = document.body.classList.toggle("sbs");
-  btnSbs.setAttribute("aria-pressed", String(on));
-  btnDistort.hidden = !on;
-  if (on) startSbs(); else stopSbs();
-});
-btnDistort.addEventListener("click", () => {
-  distort = !distort;
-  btnDistort.setAttribute("aria-pressed", String(distort));
-});
-document.getElementById("btnFullscreen").addEventListener("click", () => {
-  const el = document.getElementById("stage");
-  if (document.fullscreenElement) document.exitFullscreen();
-  else if (el.requestFullscreen) el.requestFullscreen();
-  // Repli iOS Safari : plein écran de l'élément vidéo (hors SBS)
-  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
-});
+const btnFullscreen = document.getElementById("btnFullscreen");
+const OPTICS_KEY = "droneviewer.optics.v1";
+const optics = { distort: true, lensK: 0.22 };
+try {
+  const saved = JSON.parse(localStorage.getItem(OPTICS_KEY) || "{}");
+  if (typeof saved.distort === "boolean") optics.distort = saved.distort;
+  if (Number.isFinite(saved.lensK))
+    optics.lensK = Math.max(0, Math.min(0.42, saved.lensK));
+} catch (e) { /* stockage refuse : reglages de session seulement */ }
+function saveOptics() {
+  try { localStorage.setItem(OPTICS_KEY, JSON.stringify(optics)); }
+  catch (e) { /* navigation privee : session seulement */ }
+}
+const view = {
+  sbs: false,
+  fullscreenForSbs: false,   // plein ecran ouvert par l'entree SBS
+  fullscreenBusy: false
+};
+function syncOpticsUi() {
+  btnDistort.setAttribute("aria-pressed", String(optics.distort));
+  btnDistort.title = "Correction lentille : " +
+    (optics.distort ? "oui" : "non");
+  document.querySelectorAll("[data-optics-label]").forEach((b) => {
+    b.textContent = b.dataset.opticsLabel === "distort"
+      ? "Correction lentille : " + (optics.distort ? "oui" : "non")
+      : "Lentille " + b.dataset.opticsLabel + " (" +
+        Math.round(optics.lensK / 0.22 * 100) + " %)";
+  });
+}
+function setDistort(on) {
+  optics.distort = !!on;
+  saveOptics(); syncOpticsUi(); poke();
+}
+function stepLens(delta) {
+  optics.lensK = Math.max(0, Math.min(0.42,
+    Math.round((optics.lensK + delta) * 100) / 100));
+  if (optics.lensK > 0) optics.distort = true;
+  saveOptics(); syncOpticsUi(); poke();
+}
+btnDistort.addEventListener("click", () => setDistort(!optics.distort));
 
-/* Masquer les commandes après 3 s sans toucher (vue dégagée, masque Cardboard) */
+async function requestStageFullscreen() {
+  if (document.fullscreenElement || view.fullscreenBusy) return true;
+  if (!stage.requestFullscreen) return false;
+  view.fullscreenBusy = true;
+  try {
+    await stage.requestFullscreen({ navigationUI: "hide" });
+    return true;
+  } catch (e) {
+    try { await stage.requestFullscreen(); return true; }
+    catch (e2) { return false; }
+  } finally { view.fullscreenBusy = false; }
+}
+async function lockLandscape() {
+  try {
+    if (screen.orientation && screen.orientation.lock)
+      await screen.orientation.lock("landscape");
+  } catch (e) { /* refuse hors plein ecran ou selon navigateur */ }
+}
+async function toggleFullscreen() {
+  poke();
+  if (document.fullscreenElement) {
+    view.fullscreenForSbs = false;
+    try { await document.exitFullscreen(); } catch (e) {}
+    return;
+  }
+  if (await requestStageFullscreen()) {
+    if (view.sbs) { view.fullscreenForSbs = true; lockLandscape(); }
+    return;
+  }
+  // Repli iOS Safari : plein ecran video, vue unique seulement.
+  if (!view.sbs && video.webkitEnterFullscreen)
+    video.webkitEnterFullscreen();
+}
+btnFullscreen.addEventListener("click", toggleFullscreen);
+
+/* Masquer les commandes apres 3 s sans toucher (vue degagee).
+   Jamais pendant qu'un panneau organisateur/TV est ouvert. */
 let idleTimer = null;
+function panelOpen() {
+  return !orgaPanel.hidden ||
+    !document.getElementById("castPanel").hidden;
+}
 function poke() {
   document.body.classList.remove("idle");
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => document.body.classList.add("idle"), 3000);
+  idleTimer = setTimeout(() => {
+    if (!panelOpen()) document.body.classList.add("idle");
+  }, 3000);
 }
 ["pointerdown", "pointermove", "touchstart"].forEach((e) =>
   document.addEventListener(e, poke, { passive: true }));
 poke();
 
 /* ---------- Mode SBS : un flux, deux yeux ----------
-   Le même <video> est dessiné à gauche et à droite du canvas à chaque frame
-   (requestVideoFrameCallback si dispo) : les deux yeux montrent par
-   construction la même image, aucun décalage possible.
-   Distorsion barillet simple en WebGL (pré-correction lentille Cardboard) ;
-   repli canvas 2D plat si WebGL indisponible. */
+   Le meme <video> est dessine a gauche et a droite du canvas a
+   chaque frame : les deux yeux montrent par construction la meme
+   image. Une seule boucle de dessin, annulee proprement a la
+   sortie ; les bascules rapides ne peuvent pas empiler les boucles.
+   Distorsion barillet WebGL (pre-correction lentille Cardboard),
+   force reglable et persistante ; repli canvas 2D plat si WebGL
+   indisponible ou contexte perdu. */
 const canvas = document.getElementById("sbsCanvas");
-let distort = true, sbsRunning = false, gl = null, glProgram = null, glTexture = null;
+let sbsRaf = 0, gl = null, glProgram = null, glTexture = null;
+let glUniforms = null;
 
 function initGl() {
   gl = canvas.getContext("webgl", { alpha: false, antialias: false });
@@ -229,17 +305,17 @@ function initGl() {
     "precision mediump float; varying vec2 uv; uniform sampler2D tex;",
     "uniform float eyeAspect; uniform vec2 srcScale; uniform float k;",
     "void main(){",
-    "  float eye = step(0.5, uv.x);",
     "  vec2 c = vec2((fract(uv.x*2.0)-0.5)*eyeAspect, uv.y-0.5);",
     "  float r2 = dot(c,c);",
-    "  vec2 d = c * (1.0 + k*r2 + 0.6*k*k*r2*r2);",  // distorsion radiale simple
-    "  vec2 src = vec2(0.5) + d * srcScale;  // centre source = centre de chaque oeil",
+    "  vec2 d = c * (1.0 + k*r2 + 0.6*k*k*r2*r2);",
+    "  vec2 src = vec2(0.5) + d * srcScale;",
     "  if (src.x<0.0||src.x>1.0||src.y<0.0||src.y>1.0) { gl_FragColor=vec4(0.,0.,0.,1.); return; }",
     "  gl_FragColor = texture2D(tex, src);",
     "}"
   ].join("\n");
   function shader(type, src) {
-    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    const s = gl.createShader(type); gl.shaderSource(s, src);
+    gl.compileShader(s);
     return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
   }
   const v = shader(gl.VERTEX_SHADER, vs), f = shader(gl.FRAGMENT_SHADER, fs);
@@ -247,11 +323,14 @@ function initGl() {
   glProgram = gl.createProgram();
   gl.attachShader(glProgram, v); gl.attachShader(glProgram, f);
   gl.linkProgram(glProgram);
-  if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) { gl = null; return false; }
+  if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
+    gl = null; return false;
+  }
   gl.useProgram(glProgram);
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER,
+    new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(glProgram, "p");
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
@@ -262,86 +341,102 @@ function initGl() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  glUniforms = {
+    eyeAspect: gl.getUniformLocation(glProgram, "eyeAspect"),
+    srcScale: gl.getUniformLocation(glProgram, "srcScale"),
+    k: gl.getUniformLocation(glProgram, "k")
+  };
   return true;
 }
+canvas.addEventListener("webglcontextlost", (e) => {
+  e.preventDefault(); gl = null; glProgram = null;  // repli 2D, vue gardee
+});
+canvas.addEventListener("webglcontextrestored", () => { initGl(); });
 
+function resizeSbsCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(2, Math.round(canvas.clientWidth * dpr));
+  const h = Math.max(2, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+  }
+}
 function drawSbs() {
-  if (!sbsRunning) return;
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  sbsRaf = 0;
+  if (!view.sbs) return;
+  resizeSbsCanvas();
+  const w = canvas.width, h = canvas.height;
   const src = (live && video.readyState >= 2) ? video : waitVideo;
   if (src.readyState >= 2 && src.videoWidth) {
+    const eyeAspect = (w / 2) / h;
+    const videoAspect = src.videoWidth / src.videoHeight;
     if (gl) {
       gl.viewport(0, 0, w, h);
       gl.bindTexture(gl.TEXTURE_2D, glTexture);
-      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); } catch (e) {}
-      // Recadrage "cover" centré, sans déformation : le centre du flux
-      // d'origine est au centre de chaque œil, le recadrage éventuel est
-      // symétrique autour du centre (jamais calé à gauche).
-      const eyeAspect = (w / 2) / h, videoAspect = src.videoWidth / src.videoHeight;
+      try {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA,
+                      gl.UNSIGNED_BYTE, src);
+      } catch (e) { /* frame pas prete : on garde la precedente */ }
       const cover = Math.min(1, videoAspect / eyeAspect);
-      gl.uniform1f(gl.getUniformLocation(glProgram, "eyeAspect"), eyeAspect);
-      gl.uniform2f(gl.getUniformLocation(glProgram, "srcScale"),
-                   cover / videoAspect, cover);
-      gl.uniform1f(gl.getUniformLocation(glProgram, "k"), distort ? 0.22 : 0.0);
+      gl.uniform1f(glUniforms.eyeAspect, eyeAspect);
+      gl.uniform2f(glUniforms.srcScale, cover / videoAspect, cover);
+      gl.uniform1f(glUniforms.k, optics.distort ? optics.lensK : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     } else {
-      // Repli plat : même frame dessinée deux fois, recadrage "cover"
-      // centré sur le centre du flux (symétrique, jamais calé à gauche)
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
-      const eyeW = w / 2, eyeAspect = eyeW / h;
-      const vw = src.videoWidth, vh = src.videoHeight;
+      const eyeW = w / 2, vw = src.videoWidth, vh = src.videoHeight;
       let sw = vw, sh = vh;
-      if (vw / vh > eyeAspect) sw = vh * eyeAspect; else sh = vw / eyeAspect;
-      const sx = (vw - sw) / 2, sy = (vh - sh) / 2;  // centre source conservé
+      if (vw / vh > eyeAspect) sw = vh * eyeAspect;
+      else sh = vw / eyeAspect;
+      const sx = (vw - sw) / 2, sy = (vh - sh) / 2;
       ctx.drawImage(src, sx, sy, sw, sh, 0, 0, eyeW, h);
       ctx.drawImage(src, sx, sy, sw, sh, eyeW, 0, eyeW, h);
     }
   }
-  const active = (live && video.readyState >= 2) ? video : waitVideo;
-  if (active.requestVideoFrameCallback) active.requestVideoFrameCallback(drawSbs);
-  else requestAnimationFrame(drawSbs);
+  sbsRaf = requestAnimationFrame(drawSbs);
 }
-function startSbs() {
-  if (!gl && !initGl()) btnDistort.hidden = true; // pas de WebGL : SBS plat
-  sbsRunning = true; drawSbs();
+function startSbsLoop() {
+  if (!sbsRaf) sbsRaf = requestAnimationFrame(drawSbs);
 }
-function stopSbs() { sbsRunning = false; }
+function stopSbsLoop() {
+  if (sbsRaf) cancelAnimationFrame(sbsRaf);
+  sbsRaf = 0;
+}
 
 /* ---------- Regard Cardboard et masquage au repos ----------
    Boutons fixes dans chaque oeil, cible mobile : elle suit la tete
-   (gyroscope), comme la visee du SDK Cardboard natif ou l'on regarde
-   l'objet puis on confirme. Ici la confirmation est la visee tenue
-   ~1,1 s (anneau de progression), faute de bouton casque en web.
-   Sans mouvement de tete ni toucher pendant 3 s, toute l'interface
-   disparait ; un mouvement la fait revenir.
-   Limite navigateur : gyroscope/accelerometre peuvent exiger un
-   contexte securise ou une autorisation (iOS) ; en http local selon
-   le navigateur, aucun evenement capteur n'arrive. Le glisser deplace
-   alors la cible (jamais les boutons), meme regle de visee. */
+   (gyroscope). Confirmation par visee tenue ~1,1 s, anneau de
+   progression, un seul declenchement par visee (il faut quitter le
+   bouton pour le rearmer). Sans mouvement ni toucher 3 s, toute
+   l'interface disparait ; un mouvement la fait revenir.
+   Capteurs : contexte securise requis par les navigateurs
+   (HTTPS, certificat auto-signe accepte, ou localhost) ; en http
+   local aucun evenement n'arrive, le glisser deplace alors la
+   cible, jamais les boutons, meme regle de visee. */
 const sbsMenu = document.getElementById("sbsMenu");
 const reticles = document.getElementById("reticles");
 const sbsActions = [
-  ["Plein écran", () => document.getElementById("btnFullscreen").click()],
-  ["Correction lentille", () => btnDistort.click()],
-  ["Quitter le masque", () => btnSbs.click()],
-  ["Vidéos enregistrées", () => { location.href = "/media"; }]
+  ["Plein écran", toggleFullscreen, null],
+  ["Correction lentille", () => setDistort(!optics.distort), "distort"],
+  ["Lentille −", () => stepLens(-0.04), "−"],
+  ["Lentille +", () => stepLens(0.04), "+"],
+  ["Quitter le masque", () => setSbs(false), null],
+  ["Vidéos enregistrées", () => { location.href = "/media"; }, null]
 ];
 for (const eye of sbsMenu.querySelectorAll(".eye")) {
-  for (const [label, action] of sbsActions) {
+  for (const [label, action, opticsLabel] of sbsActions) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = label; b.dataset.label = label;
+    if (opticsLabel) b.dataset.opticsLabel = opticsLabel;
     b.addEventListener("click", action);
     eye.appendChild(b);
   }
 }
-let headBase = null, headNow = null, dwellBtn = null, dwellSince = 0;
+let headBase = null, headNow = null;
+let dwellBtn = null, dwellSince = 0, dwellLocked = null;
 let sensorSeen = false, sensorTimer = null;
-/* Position de la cible, en ecart depuis le centre de l'oeil gauche.
-   La meme valeur est appliquee aux deux yeux : symetrie par
-   construction, les boutons ne bougent jamais. */
-let gazeX = 0, gazeY = 0, dragStart = null;
+let gazeX = 0, gazeY = 0, dragStart = null, dragMoved = false;
 function angleDelta(a, b) {
   let d = a - b;
   while (d > 180) d -= 360;
@@ -349,7 +444,6 @@ function angleDelta(a, b) {
   return d;
 }
 function clampGaze() {
-  // Rester dans l'oeil, avec une marge pour garder la cible visible.
   const maxX = Math.max(60, innerWidth / 4 - 44);
   const maxY = Math.max(60, innerHeight / 2 - 44);
   gazeX = Math.max(-maxX, Math.min(maxX, gazeX));
@@ -362,32 +456,38 @@ function applyGaze() {
   });
   checkDwell();
 }
+function recalibrateHead() {
+  /* Plein ecran, rotation, redimensionnement : la reference de tete
+     suit la posture actuelle, la cible et l'optique ne bougent pas. */
+  headBase = headNow;
+  resizeSbsCanvas();
+  applyGaze();
+}
 function onOrientation(e) {
   if (e.alpha === null && e.beta === null && e.gamma === null) return;
-  sensorSeen = true;
-  const now = { alpha: e.alpha || 0, beta: e.beta || 0, gamma: e.gamma || 0 };
+  if (!sensorSeen) {
+    sensorSeen = true;
+    sbsMenu.querySelectorAll(".sensor-note")
+      .forEach((n) => n.remove());
+  }
+  const now = { alpha: e.alpha || 0, beta: e.beta || 0,
+                gamma: e.gamma || 0 };
   if (headNow) {
     const moved = Math.abs(angleDelta(now.alpha, headNow.alpha)) +
                   Math.abs(now.beta - headNow.beta) +
                   Math.abs(now.gamma - headNow.gamma);
-    if (moved > 1.2) poke();          // la tete bouge : interface visible
+    if (moved > 1.2) poke();
   }
   headNow = now;
-  if (!document.body.classList.contains("sbs")) return;
+  if (!view.sbs) return;
   if (!headBase) headBase = now;
-  /* Axes selon l'orientation de l'ecran : en paysage (masque), le
-     tangage se lit sur gamma et le roulis sur beta ; en portrait,
-     tangage sur beta. Le lacet reste alpha dans les deux cas.
-     Tourner la tete a gauche fait partir la cible a gauche sur les
-     boutons fixes ; lever la tete la fait monter. */
   const angle = (screen.orientation && screen.orientation.angle) || 0;
   const yaw = angleDelta(now.alpha, headBase.alpha);
   let pitch;
   if (angle === 90) pitch = -(now.gamma - headBase.gamma);
-  else if (angle === 270 || angle === -90) pitch = now.gamma - headBase.gamma;
+  else if (angle === 270 || angle === -90)
+    pitch = now.gamma - headBase.gamma;
   else pitch = now.beta - headBase.beta;
-  /* Zone morte 1,5 degre (tremblement), puis 7 px par degre, lissage
-     leger pour eviter les sauts sans ajouter de retard sensible. */
   const dead = (d) => Math.abs(d) < 1.5 ? 0 : d - Math.sign(d) * 1.5;
   const targetX = dead(yaw) * 7, targetY = -dead(pitch) * 7;
   gazeX += (targetX - gazeX) * 0.45;
@@ -396,31 +496,33 @@ function onOrientation(e) {
 }
 function checkDwell() {
   const buttons = sbsMenu.querySelectorAll(".eye.left button");
-  if (!document.body.classList.contains("sbs") ||
-      document.body.classList.contains("idle")) {
-    dwellBtn = null;
+  const rings = reticles.querySelectorAll(".ring");
+  if (!view.sbs || document.body.classList.contains("idle")) {
+    dwellBtn = null; dwellLocked = null;
     buttons.forEach((b) => b.classList.remove("hit"));
+    rings.forEach((r) => r.style.setProperty("--p", "0"));
     return;
   }
-  // Point vise = centre de l'oeil gauche + ecart de la cible.
   const cx = innerWidth / 4 + gazeX, cy = innerHeight / 2 + gazeY;
   let hit = null;
   for (const b of buttons) {
     const r = b.getBoundingClientRect();
-    if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) hit = b;
+    if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom)
+      hit = b;
   }
   sbsMenu.querySelectorAll("button").forEach((b) =>
     b.classList.toggle("hit", !!hit && b.dataset.label === hit.dataset.label));
-  const rings = reticles.querySelectorAll(".ring");
   if (!hit) {
-    dwellBtn = null;
+    dwellBtn = null; dwellLocked = null;
     rings.forEach((r) => r.style.setProperty("--p", "0"));
     return;
   }
+  if (dwellLocked === hit.dataset.label) return;  // deja declenche
   if (hit !== dwellBtn) { dwellBtn = hit; dwellSince = performance.now(); }
   const p = Math.min(1, (performance.now() - dwellSince) / 1100);
   rings.forEach((r) => r.style.setProperty("--p", String(p)));
   if (p >= 1) {
+    dwellLocked = hit.dataset.label;
     dwellBtn = null;
     rings.forEach((r) => r.style.setProperty("--p", "0"));
     hit.click();
@@ -434,66 +536,124 @@ addEventListener("devicemotion", (e) => {
   if (!a || a.x === null) return;
   sensorSeen = true;
   if (lastAccel) {
-    const d = Math.abs(a.x - lastAccel.x) + Math.abs(a.y - lastAccel.y) +
+    const d = Math.abs(a.x - lastAccel.x) +
+              Math.abs(a.y - lastAccel.y) +
               Math.abs(a.z - lastAccel.z);
     if (d > 1.6) poke();
   }
   lastAccel = { x: a.x, y: a.y, z: a.z };
 }, { passive: true });
-/* Secours toucher : glisser deplace la cible sur les boutons fixes,
-   meme regle de visee 1,1 s. Indispensable quand le navigateur
-   refuse les capteurs, cas frequent en http local (contexte non
-   securise : Chrome Android n'emet alors aucun evenement capteur). */
-const stage = document.getElementById("stage");
+/* Secours toucher : glisser deplace la cible. Un glisser franc
+   n'active pas le bouton sous le doigt au relachement. */
 stage.addEventListener("pointerdown", (e) => {
-  if (!document.body.classList.contains("sbs")) return;
+  if (!view.sbs) return;
   dragStart = { x: e.clientX, y: e.clientY, gx: gazeX, gy: gazeY };
+  dragMoved = false;
   poke();
 }, { passive: true });
 stage.addEventListener("pointermove", (e) => {
-  if (!dragStart || !document.body.classList.contains("sbs")) return;
+  if (!dragStart || !view.sbs) return;
+  if (Math.abs(e.clientX - dragStart.x) +
+      Math.abs(e.clientY - dragStart.y) > 8) dragMoved = true;
   gazeX = dragStart.gx + e.clientX - dragStart.x;
   gazeY = dragStart.gy + e.clientY - dragStart.y;
   poke();
   applyGaze();
 }, { passive: true });
 ["pointerup", "pointercancel"].forEach((ev) =>
-  stage.addEventListener(ev, () => { dragStart = null; }, { passive: true }));
+  stage.addEventListener(ev, () => { dragStart = null; },
+                         { passive: true }));
+stage.addEventListener("click", (e) => {
+  if (view.sbs && dragMoved) {
+    e.preventDefault(); e.stopPropagation(); dragMoved = false;
+  }
+}, true);
 function showSensorNote() {
-  if (sensorSeen || !document.body.classList.contains("sbs")) return;
+  if (sensorSeen || !view.sbs) return;
   for (const eye of sbsMenu.querySelectorAll(".eye")) {
     if (eye.querySelector(".sensor-note")) continue;
     const note = document.createElement("div");
     note.className = "sensor-note";
-    note.textContent = "Capteurs indisponibles dans ce navigateur " +
-      "(page http locale) : glissez pour deplacer la cible, " +
-      "ou touchez un bouton.";
+    note.textContent = window.isSecureContext
+      ? "Capteurs en attente d'autorisation : glissez pour " +
+        "déplacer la cible, ou touchez un bouton."
+      : "Capteurs indisponibles en http local : glissez pour " +
+        "déplacer la cible, ou touchez un bouton.";
     eye.prepend(note);
   }
   poke();
 }
 function requestMotionPermission() {
-  // iOS : autorisation explicite, a demander sur un geste utilisateur.
-  for (const Ev of [window.DeviceOrientationEvent, window.DeviceMotionEvent]) {
+  for (const Ev of [window.DeviceOrientationEvent,
+                    window.DeviceMotionEvent]) {
     if (Ev && typeof Ev.requestPermission === "function")
       Ev.requestPermission().catch(() => {});
   }
 }
-btnSbs.addEventListener("click", () => {
-  const on = document.body.classList.contains("sbs");
+
+/* Entree/sortie SBS : un seul chemin, aucun etat parallele. */
+async function setSbs(on) {
+  if (view.sbs === on) return;
+  view.sbs = on;
+  setOrga(false);
+  document.body.classList.toggle("sbs", on);
+  btnSbs.setAttribute("aria-pressed", String(on));
+  btnDistort.hidden = !on;
   sbsMenu.hidden = !on;
-  headBase = headNow;                  // regard de reference a l'entree
-  gazeX = 0; gazeY = 0; dragStart = null;
-  applyGaze();
+  dwellBtn = null; dwellLocked = null; dragStart = null;
   clearTimeout(sensorTimer);
   if (on) {
-    requestMotionPermission(); poke();
-    /* Aucun evenement capteur sous 2,5 s : le navigateur les refuse
-       (http local, autorisation) ; le dire clairement, glisser actif. */
+    if (!gl && !initGl()) btnDistort.hidden = true;
+    gazeX = 0; gazeY = 0;
+    headBase = headNow;
+    syncOpticsUi();
+    applyGaze();
+    startSbsLoop();
+    requestMotionPermission();
+    poke();
     if (!window.isSecureContext && !sensorSeen) showSensorNote();
     else sensorTimer = setTimeout(showSensorNote, 2500);
+    /* Plein ecran paysage demande une fois, sur le geste d'entree.
+       Refuse ou quitte ensuite : le SBS continue en fenetre. */
+    if (!document.fullscreenElement &&
+        await requestStageFullscreen()) {
+      view.fullscreenForSbs = true;
+      lockLandscape();
+    }
+  } else {
+    stopSbsLoop();
+    if (view.fullscreenForSbs && document.fullscreenElement) {
+      view.fullscreenForSbs = false;
+      try { await document.exitFullscreen(); } catch (e) {}
+    }
+    try {
+      if (screen.orientation && screen.orientation.unlock)
+        screen.orientation.unlock();
+    } catch (e) {}
+    poke();
   }
+}
+btnSbs.addEventListener("click", () => setSbs(!view.sbs));
+document.addEventListener("fullscreenchange", () => {
+  btnFullscreen.setAttribute("aria-pressed",
+    String(!!document.fullscreenElement));
+  if (!document.fullscreenElement) view.fullscreenForSbs = false;
+  /* Transition seulement : optique, cible et mode SBS inchanges. */
+  requestAnimationFrame(recalibrateHead);
+  poke();
 });
+let resizeTimer = null;
+function onViewportChange() {
+  resizeSbsCanvas();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(recalibrateHead, 200);
+}
+addEventListener("resize", onViewportChange);
+addEventListener("orientationchange", onViewportChange);
+if (window.visualViewport)
+  visualViewport.addEventListener("resize", onViewportChange);
+syncOpticsUi();
+
 
 
 /* ---------- Envoyer a la TV, mode client seulement ----------
