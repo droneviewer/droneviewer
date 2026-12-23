@@ -119,6 +119,18 @@ for rel in ("scripts/install.sh", "roles/app/tasks/main.yml",
             "roles/app/files/updater.py"):
     assert "attente.mp4" in open(rel).read(), rel
 print("attente.mp4 :", size, "octets")
+# Bouton Cast : mode client seulement, jamais en point d'acces,
+# hors SBS, flux HLS du portail, recepteur Cast par defaut.
+for needle in ("btnCast", "castBox.hidden = !client",
+               'castState.mode === "client"',
+               "DEFAULT_MEDIA_RECEIVER_APP_ID",
+               "PresentationRequest", "/cast/live.m3u8"):
+    assert needle in html, needle
+portal = open("roles/app/files/portal.py").read()
+for needle in ("_proxy_cast_hls", '_wifi_mode() != "client"',
+               "Access-Control-Allow-Origin"):
+    assert needle in portal, needle
+print("cast client seulement : OK")
 PYEOF
 
 echo "Contrôles OK."

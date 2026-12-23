@@ -37,8 +37,28 @@
     <button id="btnDistort" class="icon-btn" type="button" aria-pressed="true" aria-label="Correction lentille" title="Correction lentille" hidden><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg></button>
     <a href="/media" class="icon-btn" aria-label="Vidéos enregistrées" title="Vidéos enregistrées" style="color:#fff;align-self:center"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 5v14M17 5v14"/></svg></a>
   </nav>
-  <!-- Accès organisateur, discret et à l'écart des commandes spectateur :
-       un seul bouton en coin, les deux liens dans un bloc fermé par défaut. -->
+  <!-- Coin haut droit : envoi vers un ecran Cast, puis acces
+       organisateur discret. Le bouton Cast n'apparait qu'en mode
+       Wi-Fi client, jamais en point d'acces (voir script). -->
+  <div id="topRight">
+  <div id="cast" hidden>
+    <button id="btnCast" type="button" aria-pressed="false"
+      aria-label="Envoyer la vidéo vers un écran (Chromecast, Android TV)"
+      title="Envoyer vers un écran">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-6"/><path d="M3 12a7 7 0 0 1 7 7"/><path d="M3 16a3 3 0 0 1 3 3"/><circle cx="3.5" cy="19.5" r="1" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <div id="castPanel" hidden>
+      <p id="castText">Aucun écran trouvé pour le moment.</p>
+      <p class="cast-url"><code id="castUrl"></code></p>
+      <p>
+        <button id="btnCastCopy" type="button">Copier le lien TV</button>
+        <button id="btnCastClose" type="button">Fermer</button>
+      </p>
+      <p class="cast-note">Lien à ouvrir dans le navigateur de la TV
+        si l'envoi direct ne trouve pas d'écran. Galerie DLNA :
+        vidéos enregistrées, hors vol.</p>
+    </div>
+  </div>
   <div id="orga">
     <button id="btnOrga" type="button" aria-expanded="false" aria-controls="orgaPanel">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01A1.7 1.7 0 0 0 10 2.99V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
@@ -48,6 +68,7 @@
       <a href="/admin">Admin</a>
       <a href="/recovery">Récupération mot de passe</a>
     </nav>
+  </div>
   </div>
 </div>
 
@@ -469,6 +490,156 @@ btnSbs.addEventListener("click", () => {
     else sensorTimer = setTimeout(showSensorNote, 2500);
   }
 });
+
+
+/* ---------- Envoi vers un ecran Cast, mode client seulement ----------
+   En point d'acces, jamais affiche : les spectateurs sont sur le
+   Wi-Fi du boitier, un ecran Cast n'y a pas sa place. En mode
+   client, le boitier et l'ecran sont sur le meme reseau maison.
+   Voies, dans l'ordre : Google Cast (recepteur par defaut, aucun
+   compte ni cle, flux HLS du portail), AirPlay Safari, Presentation
+   API (contexte securise), Remote Playback. Repli sobre : lien HLS
+   a ouvrir dans le navigateur de la TV, galerie DLNA hors vol.
+   Aucun impact SBS ni latence spectateurs : rien ne tourne tant
+   que le bouton n'est pas touche, le HLS est un consommateur de
+   plus seulement pendant l'envoi vers l'ecran. */
+const castBox = document.getElementById("cast");
+const btnCast = document.getElementById("btnCast");
+const castPanel = document.getElementById("castPanel");
+const castText = document.getElementById("castText");
+const castUrlEl = document.getElementById("castUrl");
+let castState = null, castSdkReady = false, castSdkLoading = false;
+
+function castHlsUrl() {
+  const ip = castState && castState.ip;
+  const host = ip || location.hostname;
+  const path = (castState && castState.public_config &&
+    castState.public_config.DV_CAST_HLS_PATH) || "/cast/live.m3u8";
+  const url = new URL(path, location.href);
+  url.protocol = "http:"; url.hostname = host; url.port = "";
+  return url.href;
+}
+function setCastConnected(on) {
+  btnCast.setAttribute("aria-pressed", String(on));
+  btnCast.title = on ? "Vidéo envoyée vers l'écran"
+                     : "Envoyer vers un écran";
+}
+function showCastPanel(text) {
+  castText.textContent = text;
+  castUrlEl.textContent = castHlsUrl();
+  castPanel.hidden = false;
+  poke();
+}
+function loadCastSdk() {
+  if (castSdkReady || castSdkLoading) return;
+  const url = castState && castState.public_config &&
+    castState.public_config.DV_CAST_SENDER_URL;
+  if (!url) return;
+  castSdkLoading = true;
+  window.__onGCastApiAvailable = (ok) => {
+    castSdkLoading = false;
+    if (!ok || !window.cast || !window.chrome || !chrome.cast) return;
+    try {
+      const ctx = cast.framework.CastContext.getInstance();
+      ctx.setOptions({
+        receiverApplicationId:
+          chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+        autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+      });
+      ctx.addEventListener(
+        cast.framework.CastContextEventType.SESSION_STATE_CHANGED,
+        (e) => setCastConnected(
+          e.sessionState ===
+            cast.framework.SessionState.SESSION_STARTED ||
+          e.sessionState ===
+            cast.framework.SessionState.SESSION_RESUMED));
+      castSdkReady = true;
+    } catch (e) { /* navigateur sans Cast : replis ci-dessous */ }
+  };
+  const script = document.createElement("script");
+  script.src = url;
+  script.onerror = () => { castSdkLoading = false; };
+  document.head.appendChild(script);
+}
+async function refreshCastVisibility() {
+  try {
+    const resp = await fetch("/api/state.json", { cache: "no-store" });
+    castState = await resp.json();
+  } catch (e) { castState = null; }
+  const client = !!(castState && castState.mode === "client");
+  castBox.hidden = !client;      // jamais en point d'acces
+  if (!client) { castPanel.hidden = true; setCastConnected(false); }
+  else loadCastSdk();
+}
+refreshCastVisibility();
+setInterval(refreshCastVisibility, 10000);
+
+async function tryGoogleCast() {
+  if (!castSdkReady) return false;
+  const ctx = cast.framework.CastContext.getInstance();
+  await ctx.requestSession();
+  const session = ctx.getCurrentSession();
+  if (!session) return false;
+  const media = new chrome.cast.media.MediaInfo(
+    castHlsUrl(), "application/x-mpegURL");
+  media.streamType = chrome.cast.media.StreamType.LIVE;
+  media.metadata = new chrome.cast.media.GenericMediaMetadata();
+  media.metadata.title = "droneviewer — direct";
+  await session.loadMedia(new chrome.cast.media.LoadRequest(media));
+  setCastConnected(true);
+  return true;
+}
+async function tryPresentation() {
+  if (!window.PresentationRequest || !window.isSecureContext)
+    return false;
+  const url = new URL("/", castHlsUrl()).href;
+  const request = new PresentationRequest([url]);
+  const connection = await request.start();
+  connection.addEventListener("close", () => setCastConnected(false));
+  connection.addEventListener("terminate",
+    () => setCastConnected(false));
+  setCastConnected(true);
+  return true;
+}
+btnCast.addEventListener("click", async () => {
+  setOrga(false);
+  castPanel.hidden = true;
+  if (btnCast.getAttribute("aria-pressed") === "true" &&
+      castSdkReady) {
+    try {
+      cast.framework.CastContext.getInstance().endCurrentSession(true);
+    } catch (e) {}
+    setCastConnected(false);
+    return;
+  }
+  try { if (await tryGoogleCast()) return; } catch (e) {}
+  if (video.webkitShowPlaybackTargetPicker) {
+    try { video.webkitShowPlaybackTargetPicker(); return; }
+    catch (e) {}
+  }
+  try { if (await tryPresentation()) return; } catch (e) {}
+  if (video.remote && video.remote.prompt) {
+    try { await video.remote.prompt(); return; } catch (e) {}
+  }
+  showCastPanel("Aucun écran trouvé pour le moment. " +
+    "Vérifiez que l'écran est allumé et sur le même réseau.");
+});
+document.getElementById("btnCastClose").addEventListener("click",
+  () => { castPanel.hidden = true; });
+document.getElementById("btnCastCopy").addEventListener("click",
+  async () => {
+    const url = castHlsUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      castText.textContent = "Lien TV copié.";
+    } catch (e) {
+      const range = document.createRange();
+      range.selectNodeContents(castUrlEl);
+      const sel = getSelection();
+      sel.removeAllRanges(); sel.addRange(range);
+      castText.textContent = "Lien sélectionné : copiez-le.";
+    }
+  });
 
 /* Analytics legeres (troubleshoot) : beacon ~1,5 Ko, heartbeat 15 s,
    sendBeacon, aucune ressource externe. Session id aleatoire local. */

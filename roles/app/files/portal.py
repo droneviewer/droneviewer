@@ -190,6 +190,109 @@ class Handler(BaseHTTPRequestHandler):
         self._send(resp.status, data, "application/sdp")
 
 
+
+    def _wifi_mode(self):
+        """Mode Wi-Fi courant publie par le gestionnaire reseau."""
+        try:
+            with open(CONF["DV_RUN_DIR"] + "/state.json") as f:
+                return json.load(f).get("mode")
+        except Exception:
+            return None
+
+    def _proxy_cast_hls(self, head_only=False):
+        """Flux HLS du direct pour Chromecast / Android TV.
+
+        Mode client seulement, jamais en point d'acces : en AP les
+        spectateurs sont deja sur le Wi-Fi du boitier et un ecran
+        Cast n'y a pas sa place. Le navigateur envoie au recepteur
+        l'URL /cast/live.m3u8 de ce portail ; le recepteur vient
+        chercher playlist et segments ici, proxifies depuis go2rtc
+        en local, sans transcoder. Latence HLS superieure au
+        WebRTC des spectateurs, assumee pour un ecran TV.
+        CORS ouvert : le recepteur Cast charge depuis une autre
+        origine, go2rtc le fait deja pour Chromecast."""
+        if self._wifi_mode() != "client":
+            self._send(404, "", "text/plain")
+            return
+        parsed = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        routes = {
+            CONF.get("DV_CAST_HLS_PATH", "/cast/live.m3u8"):
+                "/api/stream.m3u8",
+            "/cast/hls/playlist.m3u8": "/api/hls/playlist.m3u8",
+            "/cast/hls/segment.ts": "/api/hls/segment.ts",
+            "/cast/hls/init.mp4": "/api/hls/init.mp4",
+            "/cast/hls/segment.m4s": "/api/hls/segment.m4s",
+        }
+        upstream = routes.get(parsed.path)
+        if upstream is None:
+            self._send(404, "", "text/plain")
+            return
+        params = {}
+        if parsed.path == CONF.get("DV_CAST_HLS_PATH",
+                                   "/cast/live.m3u8"):
+            params["src"] = CONF["DV_STREAM_NAME"]
+            if "mp4" in query:
+                params["mp4"] = ""
+        elif query.get("id"):
+            params["id"] = query["id"][0]
+        if params:
+            upstream += "?" + urllib.parse.urlencode(params)
+        conn = http.client.HTTPConnection(
+            "127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984),
+            timeout=10)
+        try:
+            conn.request("GET", upstream)
+            resp = conn.getresponse()
+            data = resp.read()
+        except OSError:
+            self._send(502, "", "text/plain")
+            return
+        finally:
+            conn.close()
+        ctype = resp.getheader(
+            "Content-Type", "application/vnd.apple.mpegurl")
+        if parsed.path.endswith(".m3u8") and resp.status == 200:
+            # Garder playlist et segments sous /cast/ : le recepteur
+            # ne connait que l'adresse du portail, pas go2rtc.
+            text = data.decode("utf-8", "replace")
+            text = text.replace("/api/hls/", "/cast/hls/")
+            text = text.replace("hls/playlist.m3u8",
+                                "/cast/hls/playlist.m3u8")
+            text = text.replace("hls/segment.", "/cast/hls/segment.")
+            text = text.replace("hls/init.mp4", "/cast/hls/init.mp4")
+            if "/cast/hls/playlist.m3u8" not in text:
+                text = text.replace("playlist.m3u8?id=",
+                                    "/cast/hls/playlist.m3u8?id=")
+            data = text.encode()
+        extra = {"Access-Control-Allow-Origin": "*",
+                 "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS"}
+        if head_only:
+            self.send_response(resp.status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in extra.items():
+                self.send_header(k, v)
+            self.end_headers()
+            return
+        self._send(resp.status, data, ctype, extra)
+
+    def do_OPTIONS(self):
+        if urllib.parse.urlparse(self.path).path.startswith("/cast/"):
+            self._send(204, "", "text/plain", {
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+                "Access-Control-Allow-Headers": "*"})
+            return
+        self._send(404, "", "text/plain")
+
+    def do_HEAD(self):
+        if urllib.parse.urlparse(self.path).path.startswith("/cast/"):
+            self._proxy_cast_hls(head_only=True)
+            return
+        self._send(404, "", "text/plain")
+
     MEDIA_DIR = "/var/lib/droneviewer/media"
 
     def _media_list(self):
@@ -311,6 +414,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/recovery" or path.startswith("/recovery/"):
             self._proxy_recovery()
             return
+        if path.startswith("/cast/"):
+            self._proxy_cast_hls()
+            return
         host = self.headers.get("Host", "192.168.4.1").split(":")[0]
         if path == "/media":
             self._media_list()
@@ -340,7 +446,8 @@ class Handler(BaseHTTPRequestHandler):
             state["public_config"] = {
                 k: CONF[k] for k in (
                     "DV_AP_IP", "DV_STREAM_NAME", "DV_RTMP_PORT",
-                    "DV_GO2RTC_PORT", "DV_MEDIAMTX_WHEP_PORT")}
+                    "DV_GO2RTC_PORT", "DV_MEDIAMTX_WHEP_PORT",
+                    "DV_CAST_SENDER_URL", "DV_CAST_HLS_PATH")}
             self._send(200, json.dumps(state), "application/json")
             return
         if path == "/":
