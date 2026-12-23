@@ -87,9 +87,6 @@ window.__dvLogs = [];
       <p class="cast-title">Envoyer à la TV</p>
       <p id="castText">Recherche…</p>
       <div id="castDevices"></div>
-      <p id="castActions" hidden>
-        <button id="btnCastStop" type="button">Arrêter sur la TV</button>
-      </p>
       <details id="castFallback" hidden>
         <summary>Autre façon de voir sur la TV</summary>
         <p>Ouvrez cette adresse dans le navigateur de la TV :</p>
@@ -853,7 +850,6 @@ const btnCast = document.getElementById("btnCast");
 const castPanel = document.getElementById("castPanel");
 const castText = document.getElementById("castText");
 const castDevices = document.getElementById("castDevices");
-const castActions = document.getElementById("castActions");
 const castFallback = document.getElementById("castFallback");
 const castUrlEl = document.getElementById("castUrl");
 let castState = null, castBusy = false;
@@ -866,9 +862,12 @@ function castHlsUrl() {
   url.protocol = "http:"; if (ip) url.hostname = ip; url.port = "";
   return url.href;
 }
-function setCastConnected(name) {
-  btnCast.setAttribute("aria-pressed", String(!!name));
-  btnCast.title = name ? "Vidéo sur " + name : "Envoyer à la TV";
+function setCastConnected(names) {
+  const list = Array.isArray(names) ? names
+    : (names ? [names] : []);
+  btnCast.setAttribute("aria-pressed", String(list.length > 0));
+  btnCast.title = list.length
+    ? "Vidéo sur " + list.join(", ") : "Envoyer à la TV";
 }
 function castShow(text) {
   castText.textContent = text;
@@ -930,10 +929,72 @@ function refreshDebugVisibility() {
 refreshCastVisibility();
 setInterval(refreshCastVisibility, 10000);
 
+function castLabel(device, devices) {
+  // Nom lisible, modele si utile, numero si deux ecrans
+  // portent exactement le meme nom.
+  let label = device.name;
+  if (device.model &&
+      !device.name.toLowerCase().includes(
+        device.model.toLowerCase())) {
+    label += " — " + device.model;
+  }
+  const same = devices.filter(d => d.name === device.name);
+  if (same.length > 1) {
+    label += " (" + (same.indexOf(device) + 1) + ")";
+  }
+  return label;
+}
+function renderCastDevices(devices) {
+  castDevices.textContent = "";
+  setCastConnected(devices.filter(d => d.active)
+    .map(d => d.name));
+  for (const device of devices) {
+    const row = document.createElement("div");
+    row.className = "cast-row";
+    const name = document.createElement("span");
+    name.className = "cast-name";
+    name.textContent = castLabel(device, devices) +
+      (device.active ? " · vidéo en cours" : "");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = device.active ? "cast-stop" : "cast-send";
+    btn.textContent = device.active ? "Arrêter" : "Envoyer";
+    btn.disabled = castBusy;
+    btn.addEventListener("click", () =>
+      device.active ? castStop(device) : castSend(device));
+    row.append(name, btn);
+    castDevices.appendChild(row);
+  }
+}
+async function castRefresh(autoSend) {
+  const resp = await fetch("/api/cast/devices",
+                           { cache: "no-store" });
+  const data = await resp.json();
+  const devices = data.devices || [];
+  if (!devices.length) {
+    castDevices.textContent = "";
+    setCastConnected([]);
+    castFallback.hidden = false;
+    castUrlEl.textContent = castHlsUrl();
+    castShow("Aucune TV trouvée.");
+    return;
+  }
+  // Un seul ecran et pas deja servi : envoi direct, sans
+  // choix a faire. Plusieurs ecrans : le spectateur choisit,
+  // jamais le premier par defaut.
+  if (autoSend && devices.length === 1 && !devices[0].active) {
+    castBusy = false;
+    castSend(devices[0]);
+    return;
+  }
+  castFallback.hidden = true;
+  castShow(devices.length === 1
+    ? "Écran trouvé :" : "Choisissez l'écran :");
+  renderCastDevices(devices);
+}
 async function castSend(device) {
   if (castBusy) return;
   castBusy = true;
-  castDevices.textContent = "";
   castFallback.hidden = true;
   castShow("Envoi vers " + device.name + "…");
   try {
@@ -942,10 +1003,10 @@ async function castSend(device) {
       body: JSON.stringify({ id: device.id }) });
     const data = await resp.json();
     if (!resp.ok || !data.ok) throw new Error(data.error || "");
-    setCastConnected(data.name);
-    castActions.hidden = false;
-    castShow("Vidéo sur " + data.name + ".");
     window.__dvLog("info", "cast: video sur TV");
+    castBusy = false;
+    await castRefresh(false);
+    castShow("Vidéo sur " + data.name + ".");
   } catch (e) {
     castFallback.hidden = false;
     castFallback.open = true;
@@ -955,41 +1016,31 @@ async function castSend(device) {
       "La TV n'a pas pris la vidéo. Réessayez.");
   } finally { castBusy = false; }
 }
-
+async function castStop(device) {
+  if (castBusy) return;
+  castBusy = true;
+  castShow("Arrêt sur " + device.name + "…");
+  try {
+    const resp = await fetch("/api/cast/stop", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: device.id }) });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || "");
+    castBusy = false;
+    await castRefresh(false);
+    castShow("Arrêté sur " + device.name + ".");
+  } catch (e) {
+    castShow((e && e.message) || "Arrêt impossible. Réessayez.");
+  } finally { castBusy = false; }
+}
 async function castOpen() {
   if (castBusy) return;
   castBusy = true;
   castDevices.textContent = "";
-  castActions.hidden = true;
   castFallback.hidden = true;
-  castShow("Recherche de la TV…");
+  castShow("Recherche des écrans…");
   try {
-    const resp = await fetch("/api/cast/devices",
-                             { cache: "no-store" });
-    const data = await resp.json();
-    const devices = data.devices || [];
-    if (data.active) {
-      setCastConnected(data.active);
-      castActions.hidden = false;
-      castShow("Vidéo sur " + data.active + ".");
-      return;
-    }
-    if (!devices.length) {
-      castFallback.hidden = false;
-      castUrlEl.textContent = castHlsUrl();
-      castShow("Aucune TV trouvée.");
-      return;
-    }
-    if (devices.length === 1) { castBusy = false; castSend(devices[0]); return; }
-    castShow("Choisissez la TV :");
-    for (const device of devices) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "cast-device";
-      btn.textContent = device.name;
-      btn.addEventListener("click", () => castSend(device));
-      castDevices.appendChild(btn);
-    }
+    await castRefresh(true);
   } catch (e) {
     castFallback.hidden = false;
     castUrlEl.textContent = castHlsUrl();
@@ -1002,16 +1053,6 @@ btnCast.addEventListener("click", () => {
   if (!castPanel.hidden && !castBusy) { castPanel.hidden = true; return; }
   castOpen();
 });
-document.getElementById("btnCastStop").addEventListener(
-  "click", async () => {
-    castShow("Arrêt…");
-    try {
-      await fetch("/api/cast/stop", { method: "POST", body: "{}" });
-    } catch (e) {}
-    setCastConnected(null);
-    castActions.hidden = true;
-    castShow("Arrêté sur la TV.");
-  });
 document.getElementById("btnCastCopy").addEventListener("click",
   async () => {
     try {

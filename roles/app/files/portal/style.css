@@ -113,8 +113,11 @@ body.sbs #stage { touch-action: none; }
 #castPanel button { background: #1c6dd9; color: #fff; border: 0;
   border-radius: 999px; padding: .55rem .95rem; margin: .2rem .4rem .2rem 0;
   font: inherit; }
-#castPanel button.cast-device { display: block; width: 100%;
-  text-align: left; margin: .35rem 0; }
+#castPanel .cast-row { display: flex; align-items: center;
+  gap: .6rem; margin: .45rem 0; }
+#castPanel .cast-name { flex: 1; color: #fff; min-width: 0; }
+#castPanel button.cast-stop { background: #33404e; }
+#castPanel button:disabled { opacity: .55; }
 #btnOrga { display: inline-flex; align-items: center; gap: .4rem;
   min-height: 2.75rem; padding: .5rem .8rem; border-radius: 999px;
   background: rgba(10,14,18,.55); color: #c7d2dd;

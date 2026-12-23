@@ -143,15 +143,22 @@ print("attente.mp4 :", size, "octets")
 for needle in ("btnCast", "castBox.hidden = !client",
                'castState.mode === "client"',
                "Envoyer à la TV", "/api/cast/devices",
-               "/api/cast/send", "castFallback"):
+               "/api/cast/send", "/api/cast/stop", "castFallback",
+               # Plusieurs ecrans : choix du spectateur, etat et
+               # arret par appareil, jamais le premier par defaut.
+               "Choisissez l'écran", "renderCastDevices",
+               "device.active", "castStop(device)"):
     assert needle in html, needle
+assert "devices.length === 1 && !devices[0].active" in html
 # Aucune adresse ni SDK navigateur : la carte envoie, page http locale.
 assert "cast_sender" not in html and "PresentationRequest" not in html
 portal = open("roles/app/files/portal.py").read()
 for needle in ("_proxy_cast_hls", '_wifi_mode() != "client"',
                "_cast_discover", "cast_send_to",
-               "Access-Control-Allow-Origin"):
+               "Access-Control-Allow-Origin",
+               "_cast_sessions", '"active": d["id"] in _cast_sessions'):
     assert needle in portal, needle
+assert "_cast_session." not in portal
 print("cast client seulement : OK")
 PYEOF
 

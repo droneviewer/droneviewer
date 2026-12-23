@@ -80,7 +80,10 @@ CAST_NS_HEARTBEAT = "urn:x-cast:com.google.cast.tp.heartbeat"
 CAST_NS_RECEIVER = "urn:x-cast:com.google.cast.receiver"
 CAST_NS_MEDIA = "urn:x-cast:com.google.cast.media"
 _cast_lock = threading.Lock()
-_cast_session = {}          # derniere TV servie : id, nom, session
+_cast_sessions = {}         # TV servies, par id : nom, session
+# Plusieurs ecrans peuvent recevoir le direct en meme temps :
+# chaque envoi et chaque arret vise un appareil, jamais le
+# premier venu par defaut quand il y en a plusieurs.
 
 
 def _dns_name(data, pos):
@@ -272,20 +275,22 @@ def _cast_all_devices(board_ip):
         thread.start()
     for thread in threads:
         thread.join()
-    by_ip = {}
+    by_key = {}
     for device in found.get("mdns", []):
-        by_ip[device["ip"]] = device
+        by_key[(device["ip"], device["port"])] = device
     for device in found.get("dial", []):
-        by_ip.setdefault(device["ip"], device)
-    if not by_ip:
+        by_key.setdefault((device["ip"], device["port"]), device)
+    if not by_key:
         # La decouverte est parfois manquee du premier coup
         # (box qui filtre le multicast) : un second tour DIAL.
         try:
             for device in _cast_discover_dial(board_ip, 3.5):
-                by_ip.setdefault(device["ip"], device)
+                by_key.setdefault((device["ip"], device["port"]),
+                                  device)
         except Exception:
             pass
-    return sorted(by_ip.values(), key=lambda d: d["name"].lower())
+    return sorted(by_key.values(),
+                  key=lambda d: (d["name"].lower(), d["port"]))
 
 
 def _varint(value):
@@ -707,11 +712,22 @@ class Handler(BaseHTTPRequestHandler):
                        "application/json")
             return
         devices = _cast_all_devices(self._board_state().get("ip"))
+        seen = {d["id"] for d in devices}
+        # Un ecran deja servi mais plus decouvert reste dans la
+        # liste, pour pouvoir l'arreter depuis le panneau.
+        for ident, served in _cast_sessions.items():
+            if ident not in seen:
+                devices.append({"id": ident,
+                                "name": served["name"],
+                                "model": served.get("model", "")})
+        devices.sort(key=lambda d: d["name"].lower())
         public = [{"id": d["id"], "name": d["name"],
-                   "model": d["model"]} for d in devices]
+                   "model": d.get("model", ""),
+                   "active": d["id"] in _cast_sessions}
+                  for d in devices]
         self._send(200, json.dumps({
             "devices": public,
-            "active": _cast_session.get("name")}),
+            "active": [d["name"] for d in public if d["active"]]}),
             "application/json")
 
     def _cast_action(self, action):
@@ -729,14 +745,25 @@ class Handler(BaseHTTPRequestHandler):
         with _cast_lock:
             try:
                 if action == "stop":
-                    device = {"ip": _cast_session.get("ip"),
-                              "port": _cast_session.get("port")}
-                    if device["ip"]:
-                        cast_stop(device, _cast_session.get(
-                            "session", ""))
-                    _cast_session.clear()
-                    self._send(200, json.dumps({"ok": True}),
-                               "application/json")
+                    # Arret par appareil : sans id, seulement si
+                    # un seul ecran est servi, sinon le choix
+                    # appartient au spectateur.
+                    ident = body.get("id")
+                    if not ident and len(_cast_sessions) == 1:
+                        ident = next(iter(_cast_sessions))
+                    served = _cast_sessions.get(ident or "")
+                    if served is None:
+                        self._send(404, json.dumps(
+                            {"error": "Choisissez l'écran à arrêter."}),
+                            "application/json")
+                        return
+                    cast_stop({"ip": served["ip"],
+                               "port": served["port"]},
+                              served.get("session", ""))
+                    del _cast_sessions[ident]
+                    self._send(200, json.dumps(
+                        {"ok": True, "name": served["name"]}),
+                        "application/json")
                     return
                 devices = _cast_all_devices(state.get("ip"))
                 device = next((d for d in devices
@@ -753,11 +780,18 @@ class Handler(BaseHTTPRequestHandler):
                 media_url = "http://%s%s" % (
                     board_ip, CONF.get("DV_CAST_HLS_PATH",
                                        "/cast/live.m3u8"))
+                if device["id"] in _cast_sessions:
+                    # Deja servi : ne pas relancer le recepteur.
+                    self._send(200, json.dumps(
+                        {"ok": True, "name": device["name"]}),
+                        "application/json")
+                    return
                 session = cast_send_to(device, media_url)
-                _cast_session.update(
-                    id=device["id"], name=device["name"],
-                    ip=device["ip"], port=device["port"],
-                    session=session)
+                _cast_sessions[device["id"]] = {
+                    "name": device["name"],
+                    "model": device.get("model", ""),
+                    "ip": device["ip"], "port": device["port"],
+                    "session": session}
                 print("droneviewer-portal: direct envoye a la TV",
                       device["name"], flush=True)
                 self._send(200, json.dumps(
