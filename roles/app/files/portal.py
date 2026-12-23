@@ -30,6 +30,7 @@ CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
 ROOT = CONF["DV_PORTAL_DIR"]
 ANALYTICS_SOCK = CONF["DV_RUN_DIR"] + "/analytics.sock"
 # Whitelisted beacon fields only: analytics must never carry secrets.
+MAX_PROXY_BYTES = 65536  # formulaires admin/recovery et SDP WHEP
 BEACON_FIELDS = ("sid", "ev", "screen", "viewport", "dpr", "orient",
                  "lang", "sbs", "fs", "vw", "vh", "rtc", "dur")
 
@@ -490,7 +491,35 @@ def debug_logs_enabled():
     return CONF.get("DV_DEBUG_LOGS", "0") == "1"
 
 
+
+def parse_range(header, size):
+    """En-tete Range -> (debut, fin, code) ou None si invalide.
+
+    Sans Range : tout le fichier (200). Range simple valide :
+    206, borne haute ramenee a la taille. Suffixe "-N" accepte.
+    Syntaxe fausse, multi-range, debut hors fichier, fin avant
+    debut ou suffixe nul : None, l'appelant repond 416.
+    """
+    if not header:
+        return (0, size - 1, 200) if size else (0, -1, 200)
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", header.strip())
+    if not m or (not m.group(1) and not m.group(2)) or size <= 0:
+        return None
+    if not m.group(1):
+        suffix = int(m.group(2))
+        if suffix <= 0:
+            return None
+        return (max(0, size - suffix), size - 1, 206)
+    start = int(m.group(1))
+    end = int(m.group(2)) if m.group(2) else size - 1
+    if start >= size or end < start:
+        return None
+    return (start, min(end, size - 1), 206)
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 20  # un client lent ne garde pas un fil pour toujours
+
     def log_message(self, *a):
         pass
 
@@ -505,6 +534,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
+
+    def _read_body(self, limit):
+        """Corps borne : bytes, ou None apres reponse 400/413."""
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > limit:
+            self._send(413 if length > limit else 400, "",
+                       "text/plain")
+            return None
+        return self.rfile.read(length) if length else b""
 
     def _called_base(self):
         """URL réellement appelée, validée, pour tous les liens.
@@ -602,8 +643,9 @@ class Handler(BaseHTTPRequestHandler):
         upstream = path[len("/admin"):] or "/"
         if not upstream.startswith("/"):
             upstream = "/" + upstream
-        length = int(self.headers.get("Content-Length", 0) or 0)
-        body = self.rfile.read(length) if length else None
+        body = self._read_body(MAX_PROXY_BYTES)
+        if body is None:
+            return
         headers = self._proxy_headers()
         conn = http.client.HTTPConnection("127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080), timeout=10)
         try:
@@ -647,8 +689,9 @@ class Handler(BaseHTTPRequestHandler):
         admin sans authentification : guidage terrain et etat.
         Le mot de passe temporaire ne s'active qu'apres envoi
         Bluetooth confirme vers l'appareil teste."""
-        length = int(self.headers.get("Content-Length", 0) or 0)
-        body = self.rfile.read(length) if length else None
+        body = self._read_body(MAX_PROXY_BYTES)
+        if body is None:
+            return
         headers = self._proxy_headers()
         conn = http.client.HTTPConnection(
             "127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080),
@@ -672,8 +715,9 @@ class Handler(BaseHTTPRequestHandler):
         """Same-origin WHEP proxy to go2rtc (127.0.0.1:1984): the portal
         page never calls another port, so no CORS allowance is needed
         whatever IP/name the board has (AP, LAN, .local, .home)."""
-        length = int(self.headers.get("Content-Length", 0) or 0)
-        body = self.rfile.read(length) if length else None
+        body = self._read_body(MAX_PROXY_BYTES)
+        if body is None:
+            return
         conn = http.client.HTTPConnection("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984), timeout=10)
         try:
             conn.request("POST", "/api/webrtc?src=" + CONF["DV_STREAM_NAME"],
@@ -736,9 +780,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, json.dumps({"error": "client seulement"}),
                        "application/json")
             return
+        raw = self._read_body(4096)
+        if raw is None:
+            return
         try:
-            length = min(int(self.headers.get("Content-Length", 0)), 4096)
-            body = json.loads(self.rfile.read(length) or b"{}")
+            body = json.loads(raw or b"{}")
+            if not isinstance(body, dict):
+                body = {}
         except Exception:
             body = {}
         state = self._board_state()
@@ -948,23 +996,25 @@ class Handler(BaseHTTPRequestHandler):
     def _media_file(self, query):
         name = os.path.basename(query.get("name", [""])[0])
         full = os.path.join(self.MEDIA_DIR, name)
-        if not name.endswith(".mp4") or not os.path.isfile(full):
+        if not name.endswith(".mp4") or name.endswith(".part.mp4") \
+                or not os.path.isfile(full):
             self._send(404, "introuvable", "text/plain")
             return
         size = os.path.getsize(full)
-        start, end = 0, size - 1
-        rng = self.headers.get("Range", "")
-        m = re.match(r"bytes=(\d+)-(\d*)", rng or "")
-        if m:
-            start = int(m.group(1))
-            if m.group(2):
-                end = min(int(m.group(2)), size - 1)
+        parsed = parse_range(self.headers.get("Range", ""), size)
+        if parsed is None:
+            self.send_response(416)
+            self.send_header("Content-Range", "bytes */%d" % size)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        start, end, code = parsed
         length = end - start + 1
-        self.send_response(206 if m else 200)
+        self.send_response(code)
         self.send_header("Content-Type", "video/mp4")
         self.send_header("Content-Length", str(length))
         self.send_header("Accept-Ranges", "bytes")
-        if m:
+        if code == 206:
             self.send_header("Content-Range",
                              "bytes %d-%d/%d" % (start, end, size))
         if query.get("dl"):
@@ -1001,9 +1051,11 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/api/analytics":
             self._send(404, "", "text/plain")
             return
+        raw = self._read_body(8192)
+        if raw is None:
+            return
         try:
-            length = min(int(self.headers.get("Content-Length", 0)), 8192)
-            data = json.loads(self.rfile.read(length) or b"{}")
+            data = json.loads(raw or b"{}")
             if not isinstance(data, dict):
                 raise ValueError
         except Exception:
@@ -1052,31 +1104,37 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, self._captive_page())
             return
         if path == "/api/state.json":
-            state = {}
-            try:
-                with open(CONF["DV_RUN_DIR"] + "/state.json") as f:
-                    state = json.load(f)
-            except Exception:
-                pass
+            # Etat public reduit aux champs dont la page a besoin :
+            # ni config complete, ni SSID IG, ni historique, ni
+            # port API go2rtc (boucle locale seulement).
+            board = self._board_state()
+            config = {}
             try:
                 with open(CONF["DV_ETC_DIR"] + "/config.json") as f:
-                    state["config"] = json.load(f)
+                    config = json.load(f)
             except Exception:
                 pass
             called = self._called_links()
-            state["called_origin"] = called["origin"]
-            state["url"] = called["portal"]
-            state["admin_url"] = called["admin"]
-            state["recovery_url"] = called["recovery"]
-            state["cert_mode"] = certmode.mode()
-            state["debug_logs"] = debug_logs_enabled()
-            state["https_port"] = certmode.https_port()
-            state["public_config"] = {
-                k: CONF[k] for k in (
-                    "DV_AP_IP", "DV_STREAM_NAME", "DV_RTMP_PORT",
-                    "DV_GO2RTC_PORT", "DV_MEDIAMTX_WHEP_PORT",
-                    "DV_CAST_HLS_PATH",
-                    "DV_HTTPS_URL_TEMPLATE")}
+            state = {
+                "mode": board.get("mode"),
+                "ip": board.get("ip"),
+                "stream_active": bool(board.get("stream_active")),
+                "video_engine": config.get("video_engine")
+                                or board.get("video_engine")
+                                or "go2rtc",
+                "called_origin": called.get("origin"),
+                "url": called.get("portal"),
+                "admin_url": called.get("admin"),
+                "recovery_url": called.get("recovery"),
+                "cert_mode": certmode.mode(),
+                "debug_logs": debug_logs_enabled(),
+                "https_port": certmode.https_port(),
+                "public_config": {
+                    k: CONF[k] for k in (
+                        "DV_AP_IP", "DV_STREAM_NAME", "DV_RTMP_PORT",
+                        "DV_MEDIAMTX_WHEP_PORT", "DV_CAST_HLS_PATH",
+                        "DV_HTTPS_URL_TEMPLATE")},
+            }
             self._send(200, json.dumps(state), "application/json")
             return
         if path == "/":
@@ -1120,6 +1178,7 @@ if __name__ == "__main__":
         try:
             https = ThreadingHTTPServer(
                 ("0.0.0.0", certmode.https_port()), Handler)
+            https.daemon_threads = True
             https.socket = ctx.wrap_socket(https.socket,
                                            server_side=True)
             threading.Thread(target=https.serve_forever,
@@ -1127,4 +1186,6 @@ if __name__ == "__main__":
         except OSError as exc:
             print("droneviewer-portal: HTTPS non demarre :", exc,
                   flush=True)
-    ThreadingHTTPServer(("0.0.0.0", 80), Handler).serve_forever()
+    server = ThreadingHTTPServer(("0.0.0.0", 80), Handler)
+    server.daemon_threads = True
+    server.serve_forever()

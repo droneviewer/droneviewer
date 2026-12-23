@@ -9,7 +9,7 @@
   html,body{margin:0;height:100%;background:#000;color:#eee;font-family:system-ui,sans-serif;overflow:hidden}
   #wrap{display:flex;height:100%;width:100%}
   .pane{flex:1 1 50%;position:relative;display:none}
-  .pane iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+  .pane video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
   body.single .pane:first-child{display:block;flex-basis:100%}
   body.sbs .pane{display:block}
   #bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:.5rem;align-items:center;
@@ -23,8 +23,8 @@
 </head>
 <body class="single">
 <div id="wrap">
-  <div class="pane"><iframe id="v1" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
-  <div class="pane"><iframe id="v2" allow="autoplay; fullscreen" allowfullscreen></iframe></div>
+  <div class="pane"><video id="v1" autoplay muted playsinline></video></div>
+  <div class="pane"><video id="v2" autoplay muted playsinline></video></div>
 </div>
 <div id="bar">
   <button id="sbs" type="button" aria-pressed="false" aria-label="Mode masque (SBS)" title="Mode masque (SBS)"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v6a2.5 2.5 0 0 1-2.5 2.5h-2.2a2 2 0 0 1-1.6-.8l-1.2-1.5a2.2 2.2 0 0 0-3 0l-1.2 1.5a2 2 0 0 1-1.6.8H5.5A2.5 2.5 0 0 1 3 14.5z"/><circle cx="8" cy="11.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="16" cy="11.5" r="1.6" fill="currentColor" stroke="none"/></svg></button>
@@ -33,27 +33,67 @@
 </div>
 <script>
 (function(){
-  // Ports/nom de flux : config/droneviewer.conf, servis par
-  // /api/state.json (public_config), jamais en dur ici.
+  // Page minimale alignee sur le portail : le WHEP passe par
+  // /api/webrtc (proxy vers go2rtc en boucle locale, jamais
+  // d'appel direct au port API). MediaMTX garde son WHEP.
   var host = location.hostname;
-  function setSrc(engine, cfg){
+  var video = document.getElementById("v1");
+  var video2 = document.getElementById("v2");
+  var pc = null, timer = null;
+  window.video = video;
+  function whepUrl(engine, cfg){
+    var stream = cfg.DV_STREAM_NAME || "DrVr";
+    if (engine === "mediamtx")
+      return "http://" + host + ":" + cfg.DV_MEDIAMTX_WHEP_PORT
+        + "/" + stream + "/whep";
+    return "/api/webrtc";
+  }
+  async function connect(engine, cfg){
+    clearTimeout(timer);
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    var peer = new RTCPeerConnection({iceServers: []});
+    pc = peer; window.pc = peer;
+    peer.addTransceiver("video", {direction: "recvonly"});
+    peer.ontrack = function(ev){
+      var stream = ev.streams[0] || new MediaStream([ev.track]);
+      video.srcObject = stream; video2.srcObject = stream;
+    };
+    peer.onconnectionstatechange = function(){
+      if (["failed","disconnected","closed"].indexOf(
+            peer.connectionState) >= 0)
+        timer = setTimeout(function(){ connect(engine, cfg); }, 3000);
+    };
+    try {
+      await peer.setLocalDescription(await peer.createOffer());
+      await new Promise(function(resolve){
+        if (peer.iceGatheringState === "complete") return resolve();
+        peer.addEventListener("icegatheringstatechange", function(){
+          if (peer.iceGatheringState === "complete") resolve();
+        });
+        setTimeout(resolve, 2000);
+      });
+      var resp = await fetch(whepUrl(engine, cfg), {
+        method: "POST",
+        headers: {"Content-Type": "application/sdp"},
+        body: peer.localDescription.sdp});
+      if (!resp.ok) throw new Error("WHEP HTTP " + resp.status);
+      await peer.setRemoteDescription(
+        {type: "answer", sdp: await resp.text()});
+    } catch (e) {
+      timer = setTimeout(function(){ connect(engine, cfg); }, 3000);
+    }
+  }
+  function start(engine, cfg){
     cfg = cfg || {};
     var stream = cfg.DV_STREAM_NAME || "DrVr";
     host = host || cfg.DV_AP_IP || "";
     document.getElementById("rtmp").textContent =
       "rtmp://" + host + ":" + (cfg.DV_RTMP_PORT || "") + "/" + stream;
-    var url = (engine === "go2rtc")
-      ? "http://" + host + ":" + cfg.DV_GO2RTC_PORT
-        + "/stream.html?src=" + stream + "&mode=webrtc,mse,hls"
-      : "http://" + host + ":" + cfg.DV_MEDIAMTX_WHEP_PORT
-        + "/" + stream + "/";
-    document.getElementById("v1").src = url;
-    document.getElementById("v2").src = url;
+    connect(engine || "go2rtc", cfg);
   }
   fetch("/api/state.json").then(function(r){return r.json();})
-    .then(function(s){ setSrc((s.config||{}).video_engine
-      || s.video_engine, s.public_config); })
-    .catch(function(){ setSrc("go2rtc", {}); });
+    .then(function(s){ start(s.video_engine, s.public_config); })
+    .catch(function(){ start("go2rtc", {}); });
   var sbs = document.getElementById("sbs");
   sbs.onclick = function(){
     var on = document.body.classList.toggle("sbs");

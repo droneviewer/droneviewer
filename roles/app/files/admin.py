@@ -63,9 +63,54 @@ RECOVERY_BT_TEST = CONF["DV_RUN_DIR"] + "/recovery-bt-test.json"
 MAC_HISTORY = CONF.get("DV_MAC_HISTORY_FILE",
                        CONF["DV_DATA_DIR"] + "/mac-history.json")
 _mac_lock = threading.Lock()
+MAX_POST_BYTES = 65536  # formulaires admin, jamais de gros corps
 _admin_mac_last_record = {}
 _recovery_cancel = {"test": threading.Event(),
                     "send": threading.Event()}
+
+
+def csrf_origin_ok(origin, sec_fetch_site, expected_origin):
+    """Origine d'un POST admin : meme origine que l'URL appelee.
+
+    Les navigateurs envoient Origin sur les POST de formulaire ;
+    un Origin different (site tiers qui poste vers la carte avec
+    le mot de passe Basic Auth memorise) est refuse, comme
+    Sec-Fetch-Site cross-site/same-site. Sans ces en-tetes
+    (outil en ligne de commande), on laisse passer : ce n'est
+    pas le vecteur CSRF, qui passe par un navigateur.
+    """
+    site = (sec_fetch_site or "").strip().lower()
+    if site in ("cross-site", "same-site"):
+        return False
+    if not origin:
+        return True
+    return bool(expected_origin) and \
+        origin.strip().rstrip("/") == expected_origin.rstrip("/")
+
+
+def parse_range(header, size):
+    """En-tete Range -> (debut, fin, code) ou None si invalide.
+
+    Sans Range : tout le fichier (200). Range simple valide :
+    206, borne haute ramenee a la taille. Suffixe "-N" accepte.
+    Syntaxe fausse, multi-range, debut hors fichier, fin avant
+    debut ou suffixe nul : None, l'appelant repond 416.
+    """
+    if not header:
+        return (0, size - 1, 200) if size else (0, -1, 200)
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", header.strip())
+    if not m or (not m.group(1) and not m.group(2)) or size <= 0:
+        return None
+    if not m.group(1):
+        suffix = int(m.group(2))
+        if suffix <= 0:
+            return None
+        return (max(0, size - suffix), size - 1, 206)
+    start = int(m.group(1))
+    end = int(m.group(2)) if m.group(2) else size - 1
+    if start >= size or end < start:
+        return None
+    return (start, min(end, size - 1), 206)
 
 
 _internet_cache = {"ts": 0, "ok": False}
@@ -3162,25 +3207,30 @@ pollInet();setInterval(pollInet,5000);
 function fmtDur(s){{if(s===null||s===undefined)return "?";
 var m=Math.floor(s/60),h=Math.floor(m/60);
 return (h?h+" h ":"")+(m%60)+" min "+(s%60)+" s";}}
-function pollNow(){{fetch(location.pathname.replace(/\\/$/,"")+"/now.json")
+function pollNow(){{fetch(location.pathname.replace(/\/$/,"")+"/now.json")
 .then(function(r){{return r.json();}}).then(function(d){{
-var lines=["<b>"+d.source+"</b>"+(d.detail?" — "+d.detail:"")];
-if(d.codec)lines.push(d.codec+(d.mbps!==null?" · "+d.mbps+" Mbit/s entrant":"")
-+" · depuis "+fmtDur(d.duration_sec));
+var box=document.getElementById("now");box.textContent="";
+function line(parts){{var div=document.createElement("div");
+parts.forEach(function(part){{if(part&&part.b!==undefined){{
+var b=document.createElement("b");b.textContent=part.b;div.appendChild(b);
+}}else div.appendChild(document.createTextNode(String(part)));}});
+box.appendChild(div);}}
+line([{{b:d.source}},d.detail?" — "+d.detail:""]);
+if(d.codec)line([d.codec+(d.mbps!==null?" · "+d.mbps+" Mbit/s entrant":"")
++" · depuis "+fmtDur(d.duration_sec)]);
 var igtxt=d.ig_state==="attached"?" · IG attachée ("+d.ig_ssid+", "+d.ig_ip+", canal "+d.ap_channel+")"
 :d.ig_state==="lost"?" · IG perdue, détache imminent ("+d.ig_ssid+")"
 :d.ig_state==="searching"?" · IG en recherche ("+d.ig_ssid+")":" · pas d'IG";
-lines.push("Spectateurs WebRTC : <b>"+d.viewers+"</b> · Wi-Fi : <b>"+d.mode
-+"</b> ("+d.ip+")"+igtxt);
+line(["Spectateurs WebRTC : ",{{b:d.viewers}}," · Wi-Fi : ",{{b:d.mode}},
+" ("+d.ip+")"+igtxt]);
 var igel=document.getElementById("igstate");
 if(igel)igel.textContent=d.ig_state==="attached"?("connectée à "+d.ig_ssid+", IP "+d.ig_ip+", canal AP "+d.ap_channel)
 :d.ig_state==="lost"?(d.ig_ssid+" perdue, détache après hystérésis")
 :d.ig_state==="searching"?(d.ig_ssid+" sélectionnée, en recherche (mode AP)")
 :(d.ig_ssid?(d.ig_ssid+" sélectionnée, en attente (mode AP)"):"aucune");
-lines.push("Enregistreur : <b>"+(d.recorder?"actif":"arrêté")+"</b>"
-+" · Relais : <b>"+d.relay+"</b>"
-+(d.relay_host?" ("+d.relay_host+", clé masquée)":""));
-document.getElementById("now").innerHTML=lines.join("<br>");
+line(["Enregistreur : ",{{b:d.recorder?"actif":"arrêté"}},
+" · Relais : ",{{b:d.relay}},
+(d.relay_host?" ("+d.relay_host+", clé masquée)":"")]);
 }}).catch(function(){{}});}}
 pollNow();setInterval(pollNow,3000);
 </script>
@@ -3211,7 +3261,7 @@ pas besoin.</p>
 d'accès. <b>Hotspot IG en 2,4 GHz</b> (pas de 5 GHz sur la carte).
 Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <details class="card" style="order:{ord_mode}"><summary id="mode">Mode Wi-Fi</summary>
-<form method="post" action="/toggle">
+<form method="post" action="/toggle" onsubmit="return confirm('Basculer le mode Wi-Fi ? Les spectateurs connectés seront coupés.')">
 <button>Basculer le mode Wi-Fi (AP ↔ client)</button>
 </form>
 <p>Comme le bouton PWR : bascule immédiate.</p></details>
@@ -3232,7 +3282,7 @@ placeholder="{relay_placeholder}">
 <br><label title="Ne sert que si une destination de relais est enregistrée ci-dessus"><input type="checkbox" name="silent_audio" value="1"{relay_silent_checked}>
 Piste audio silencieuse (YouTube)</label><br>
 <button>Enregistrer la destination</button>
-<button name="action" value="clear">Effacer</button></form>
+<button name="action" value="clear" onclick="return confirm('Effacer la destination du relais ?')">Effacer</button></form>
 <p>Vide = relais désactivé. URL enregistrée = relais sans
 transcodage dès flux + internet. Clé stockée en secret, jamais
 réaffichée. <b>Consomme la 5G</b> (~3 Mbit/s en 720P). YouTube :
@@ -3308,7 +3358,7 @@ if(bs)bs.title=d.pending_commits>0
 pollUpd();setInterval(pollUpd,3000);
 </script></details>
 <details class="card"{open_engine} style="order:2"><summary id="moteur">Moteur vidéo</summary>
-<form method="post" action="/engine">
+<form method="post" action="/engine" onsubmit="return confirm('Basculer le moteur vidéo ? Le serveur vidéo redémarre, les spectateurs perdront l\'image quelques secondes.')">
 <select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
 <option value="mediamtx"{sel_mediamtx}>MediaMTX (test comparatif)</option></select>
 <button title="Redémarre le serveur vidéo : à éviter pendant un flux, les spectateurs perdront l'image quelques secondes">Basculer (redémarre le serveur vidéo)</button></form>
@@ -3349,8 +3399,8 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <details class="card danger" style="order:7"><summary id="systeme">Système — redémarrage / arrêt</summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
-<button name="action" value="reboot">Redémarrer</button>
-<button name="action" value="poweroff">Éteindre</button>
+<button name="action" value="reboot" onclick="return confirm('Redémarrer la carte ? Tout sera interrompu, flux compris.')">Redémarrer</button>
+<button name="action" value="poweroff" onclick="return confirm('Éteindre la carte ? Il faudra la rallumer à la main.')">Éteindre</button>
 </form></details>
 </div>
 <script>
@@ -3398,16 +3448,25 @@ body.innerHTML=html;
 }}
 var newsLoaded=false;
 function newsItems(items){{
-if(!items||!items.length)return "<p>Rien à afficher.</p>";
-return "<ul>"+items.map(function(a){{
-return '<li><a href="'+a.link+'" target="_blank" rel="noopener">'
-+a.title+"</a><br><small>"+(a.date||"")+"</small></li>";}}).join("")
-+"</ul>";}}
+var box=document.getElementById("news-commits");box.textContent="";
+if(!items||!items.length){{var p=document.createElement("p");
+p.textContent="Rien à afficher.";box.appendChild(p);return;}}
+var ul=document.createElement("ul");
+items.forEach(function(a){{var li=document.createElement("li");
+var link=null;try{{var u=new URL(a.link);
+if(u.protocol==="https:"||u.protocol==="http:")link=u.href;}}catch(e){{}}
+if(link){{var anchor=document.createElement("a");anchor.href=link;
+anchor.target="_blank";anchor.rel="noopener";
+anchor.textContent=a.title||link;li.appendChild(anchor);}}
+else li.appendChild(document.createTextNode(a.title||""));
+li.appendChild(document.createElement("br"));
+var small=document.createElement("small");
+small.textContent=a.date||"";li.appendChild(small);ul.appendChild(li);}});
+box.appendChild(ul);}}
 function loadNews(){{
 if(newsLoaded)return;newsLoaded=true;
 fetch(location.pathname.replace(/\\/$/,"")+"/news.json")
 .then(function(r){{return r.json();}}).then(function(d){{
-document.getElementById("news-commits").innerHTML=
 newsItems(d.commits);
 }}).catch(function(){{newsLoaded=false;
 document.getElementById("news-commits").innerHTML=
@@ -3802,6 +3861,8 @@ def recovery_block_html(status=None):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 20  # un client lent ne garde pas un fil pour toujours
+
     def log_message(self, *a):
         pass
 
@@ -4073,18 +4134,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_file(self, fp, download=False):
         size = os.path.getsize(fp)
-        start, end = 0, size - 1
-        rng = self.headers.get("Range", "")
-        code = 200
-        if rng.startswith("bytes="):
-            try:
-                a, _, b = rng[6:].partition("-")
-                start = int(a) if a else 0
-                end = int(b) if b else size - 1
-                end = min(end, size - 1)
-                code = 206
-            except ValueError:
-                pass
+        parsed = parse_range(self.headers.get("Range", ""), size)
+        if parsed is None:
+            self.send_response(416)
+            self.send_header("Content-Range", "bytes */%d" % size)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        start, end, code = parsed
         self.send_response(code)
         self.send_header("Content-Type", "video/mp4")
         self.send_header("Accept-Ranges", "bytes")
@@ -4312,7 +4369,7 @@ class Handler(BaseHTTPRequestHandler):
                          "src='/media/file/%s'></video>"
                          "<div><b>%s</b><br>%s · %.1f Mio · "
                          "<a href='/media/download/%s'>Télécharger</a>"
-                         "<form method='post' action='/media/delete'>"
+                         "<form method='post' action='/media/delete' onsubmit=\"return confirm('Supprimer cette vidéo ?')\">"
                          "<input type='hidden' name='name' value='%s'>"
                          "<button>Supprimer</button></form></div></li>"
                          % (n, html.escape(n), date, st.st_size / 1048576,
@@ -4485,7 +4542,7 @@ class Handler(BaseHTTPRequestHandler):
                 ig_ssid = n.get("ssid")
             rows += ("<tr><td>%s</td>"
                      "<td><input type='radio' name='ig' value='%s'%s></td>"
-                     "<td><button formaction='/networks/delete' "
+                     "<td><button formaction='/networks/delete' onclick=\"return confirm('Supprimer ce réseau Wi-Fi connu ?')\" "
                      "name='ssid' value='%s'>Supprimer</button></td></tr>"
                      % (html.escape(n.get("ssid", "")),
                         html.escape(n.get("ssid", ""), quote=True),
@@ -4656,8 +4713,23 @@ class Handler(BaseHTTPRequestHandler):
                 load(SOCIAL, {}).get("server") or DEFAULT_SOCIAL_SERVER, quote=True)))
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
-        form = urllib.parse.parse_qs(self.rfile.read(length).decode())
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_POST_BYTES:
+            self._send(413 if length > MAX_POST_BYTES else 400,
+                       "<p>Requête trop grande ou illisible.</p>")
+            return
+        base = self._called_base()
+        if not csrf_origin_ok(
+                self.headers.get("Origin", ""),
+                self.headers.get("Sec-Fetch-Site", ""),
+                base["origin"] if base else ""):
+            self._send(403, "<p>Origine refusée.</p>")
+            return
+        form = urllib.parse.parse_qs(
+            self.rfile.read(length).decode("utf-8", "replace"))
         get = lambda k: form.get(k, [""])[0]  # noqa: E731
         path = self.path.split("?")[0]
         self._form_get = get
@@ -5173,6 +5245,7 @@ if __name__ == "__main__":
     threading.Thread(target=_recovery_watcher, daemon=True,
                      name="recovery-watcher").start()
     bind = "0.0.0.0" if admin_expose_port() else "127.0.0.1"
-    ThreadingHTTPServer(
-        (bind, dvconfig.get_int("DV_ADMIN_PORT", 8080)),
-        Handler).serve_forever()
+    server = ThreadingHTTPServer(
+        (bind, dvconfig.get_int("DV_ADMIN_PORT", 8080)), Handler)
+    server.daemon_threads = True
+    server.serve_forever()

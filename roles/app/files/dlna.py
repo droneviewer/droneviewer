@@ -109,7 +109,8 @@ def scan_media():
     for dirpath, dirnames, filenames in os.walk(MEDIA_DIR):
         dirnames.sort()
         for name in sorted(filenames):
-            if os.path.splitext(name)[1].lower() not in MEDIA_EXT:
+            if os.path.splitext(name)[1].lower() not in MEDIA_EXT \
+                    or name.endswith(".part.mp4"):
                 continue
             full = os.path.join(dirpath, name)
             try:
@@ -407,7 +408,33 @@ def soap_text(root, tag):
     return ""
 
 
+def parse_range(header, size):
+    """En-tete Range -> (debut, fin, code) ou None si invalide.
+
+    Sans Range : tout le fichier (200). Range simple valide :
+    206, borne haute ramenee a la taille. Suffixe "-N" accepte.
+    Syntaxe fausse, multi-range, debut hors fichier, fin avant
+    debut ou suffixe nul : None, l'appelant repond 416.
+    """
+    if not header:
+        return (0, size - 1, 200) if size else (0, -1, 200)
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", header.strip())
+    if not m or (not m.group(1) and not m.group(2)) or size <= 0:
+        return None
+    if not m.group(1):
+        suffix = int(m.group(2))
+        if suffix <= 0:
+            return None
+        return (max(0, size - suffix), size - 1, 206)
+    start = int(m.group(1))
+    end = int(m.group(2)) if m.group(2) else size - 1
+    if start >= size or end < start:
+        return None
+    return (start, min(end, size - 1), 206)
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 20
     server_version = "droneviewer-dlna/1.0"
     protocol_version = "HTTP/1.1"
 
@@ -452,21 +479,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         size = os.path.getsize(full)
         mime = mimetypes.guess_type(full)[0] or "video/mp4"
-        start, end, code = 0, size - 1, 200
-        rng = self.headers.get("Range", "")
-        m = re.match(r"bytes=(\d*)-(\d*)", rng)
-        if m and (m.group(1) or m.group(2)):
-            if m.group(1):
-                start = int(m.group(1))
-                end = int(m.group(2)) if m.group(2) else size - 1
-            else:
-                start = max(0, size - int(m.group(2)))
-            end = min(end, size - 1)
-            if start > end:
-                self._send(416, "", "text/plain",
-                           {"Content-Range": "bytes */%d" % size})
-                return
-            code = 206
+        parsed = parse_range(self.headers.get("Range", ""), size)
+        if parsed is None:
+            self._send(416, "", "text/plain",
+                       {"Content-Range": "bytes */%d" % size})
+            return
+        start, end, code = parsed
         length = end - start + 1
         self.send_response(code)
         self.send_header("Content-Type", mime)
@@ -490,7 +508,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > 65536:
+            self._send(413 if length > 65536 else 400,
+                       "bad length", "text/plain")
+            return
         body = self.rfile.read(length) if length else b""
         try:
             root = ET.fromstring(body)
@@ -560,6 +585,7 @@ def main():
     ssdp = SSDP()
     ssdp.start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server.daemon_threads = True
     log("serving", MEDIA_DIR, "on port", PORT, "as", FRIENDLY)
 
     def stop(signum, frame):

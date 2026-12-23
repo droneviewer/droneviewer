@@ -888,6 +888,8 @@ class Server:
             length = int(environ.get("CONTENT_LENGTH") or 0)
         except ValueError:
             raise BadRequest("Content-Length invalide")
+        if length < 0:
+            raise BadRequest("Content-Length invalide")
         if length > MAX_BODY_BYTES:
             raise BadRequest("corps trop grand")
         raw = environ["wsgi.input"].read(length) if length else b""
@@ -1362,7 +1364,12 @@ class Server:
         return hmac.compare_digest(match.group(1), expected)
 
     def read_form(self, environ):
-        length = int(environ.get("CONTENT_LENGTH") or 0)
+        try:
+            length = int(environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            raise BadRequest("Content-Length invalide")
+        if length < 0 or length > MAX_BODY_BYTES:
+            raise BadRequest("corps trop grand")
         raw = environ["wsgi.input"].read(length) if length else b""
         parsed = urllib.parse.parse_qs(raw.decode("utf-8"))
         return {key: values[0] for key, values in parsed.items()}
