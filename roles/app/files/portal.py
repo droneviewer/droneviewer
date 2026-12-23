@@ -913,11 +913,14 @@ class Handler(BaseHTTPRequestHandler):
                     state["config"] = json.load(f)
             except Exception:
                 pass
+            state["cert_mode"] = certmode.mode()
+            state["https_port"] = certmode.https_port()
             state["public_config"] = {
                 k: CONF[k] for k in (
                     "DV_AP_IP", "DV_STREAM_NAME", "DV_RTMP_PORT",
                     "DV_GO2RTC_PORT", "DV_MEDIAMTX_WHEP_PORT",
-                    "DV_CAST_HLS_PATH")}
+                    "DV_CAST_HLS_PATH",
+                    "DV_HTTPS_URL_TEMPLATE")}
             self._send(200, json.dumps(state), "application/json")
             return
         if path == "/":

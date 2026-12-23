@@ -2368,10 +2368,23 @@ def cert_info_html():
             % (' style="opacity:.55"' if disabled else "",
                value, " checked" if kind == value else "",
                " disabled" if disabled else "", label, note))
+    voluntary = ""
+    if kind == "selfsigned":
+        host = certmode._conf("DV_LOCAL_HOSTNAME",
+                              "droneviewer.local")
+        base = CONF["DV_HTTPS_URL_TEMPLATE"].format(
+            host=host, port=certmode.https_port())
+        voluntary = (
+            "<p>Les spectateurs restent en HTTP, sans alerte. "
+            "Pour l'opérateur et le masque, ouvrez volontairement "
+            '<a href="%s/admin">l’administration en HTTPS</a> ou '
+            '<a href="%s/">la vue masque en HTTPS</a>, puis '
+            "acceptez l'alerte du navigateur.</p>"
+            % (base, base))
     return (
         '<details class="card" style="order:5">'
         '<summary id="certificat">Certificat</summary>'
-        "<p>%s</p>"
+        "<p>%s</p>" + voluntary +
         '<form method="post" action="/cert-mode">'
         '<input type="hidden" name="_anchor" '
         'value="certificat">'

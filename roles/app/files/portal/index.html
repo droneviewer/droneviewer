@@ -71,6 +71,7 @@
     <nav id="orgaPanel" aria-label="Organisateur" hidden>
       <a href="/admin">Admin</a>
       <a href="/recovery">Récupération mot de passe</a>
+      <a id="orgaHttps" href="#" hidden>Masque en HTTPS (capteurs)</a>
     </nav>
   </div>
   </div>
@@ -696,6 +697,18 @@ async function refreshCastVisibility() {
     castState = await resp.json();
   } catch (e) { castState = null; }
   const client = !!(castState && castState.mode === "client");
+  const httpsLink = document.getElementById("orgaHttps");
+  if (httpsLink) {
+    const voluntary = location.protocol === "http:" &&
+      castState && castState.cert_mode === "selfsigned";
+    httpsLink.hidden = !voluntary;
+    if (voluntary) {
+      const tpl = (castState.public_config || {})
+        .DV_HTTPS_URL_TEMPLATE || "";
+      httpsLink.href = tpl.replace("{host}", location.hostname)
+        .replace("{port}", castState.https_port || 8443) + "/";
+    }
+  }
   castBox.hidden = !client;      // jamais en point d'acces
   if (!client) { castPanel.hidden = true; setCastConnected(null); }
 }
