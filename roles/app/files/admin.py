@@ -2381,7 +2381,10 @@ def cert_info_html():
             '<a href="%s/">la vue masque en HTTPS</a>, puis '
             "acceptez l'alerte du navigateur.</p>"
             % (base, base))
-    return (
+    # Parentheses autour de toute la concatenation : sans elles,
+    # le % ne s'applique qu'au dernier morceau et le rendu de
+    # l'admin authentifiee plante (vu le 2026-12-23).
+    return ((
         '<details class="card" style="order:5">'
         '<summary id="certificat">Certificat</summary>'
         "<p>%s</p>" + voluntary +
@@ -2390,7 +2393,7 @@ def cert_info_html():
         'value="certificat">'
         '<input type="hidden" name="_tab" '
         'value="systeme">%s'
-        "<button>Enregistrer</button></form></details>"
+        "<button>Enregistrer</button></form></details>")
         % (html.escape(state), radios))
 
 def load(path, default):

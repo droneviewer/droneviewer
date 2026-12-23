@@ -50,4 +50,15 @@ certmode.save_mode("none")
 assert certmode.mode() == "none"
 assert "DV_CERT_MODE" in open(tmp + "/droneviewer.conf").read()
 
-print("certificat : 3 modes OK, auto-signe local, standard en attente")
+# Rendu du bloc admin dans les deux modes reels : le controle
+# sans mot de passe (401) ne suffit pas, la page authentifiee
+# doit se construire (regression du 2026-12-23).
+import admin
+for mode in ("none", "selfsigned"):
+    certmode.save_mode(mode)
+    bloc = admin.cert_info_html()
+    assert "Certificat" in bloc and "Enregistrer" in bloc, bloc
+    assert ("volontairement" in bloc) == (mode == "selfsigned"), bloc
+certmode.save_mode("none")
+
+print("certificat : 3 modes OK, auto-signe local, standard en attente, bloc admin rendu")
