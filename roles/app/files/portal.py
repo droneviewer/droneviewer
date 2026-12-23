@@ -16,6 +16,9 @@ import html as html_mod
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import threading
+
+import certmode
 import dvconfig
 
 CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
@@ -368,4 +371,22 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    # Portail captif HTTP toujours : c'est lui que les telephones
+    # ouvrent tout seuls. HTTPS s'ajoute selon le choix certificat
+    # de l'admin, meme page et memes proxys, pour le contexte
+    # securise des navigateurs (capteurs SBS, geolocalisation).
+    # Echec HTTPS : le HTTP continue, jamais l'inverse.
+    ctx, state = certmode.https_context()
+    print("droneviewer-portal:", state, flush=True)
+    if ctx is not None:
+        try:
+            https = ThreadingHTTPServer(
+                ("0.0.0.0", certmode.https_port()), Handler)
+            https.socket = ctx.wrap_socket(https.socket,
+                                           server_side=True)
+            threading.Thread(target=https.serve_forever,
+                             daemon=True, name="portal-https").start()
+        except OSError as exc:
+            print("droneviewer-portal: HTTPS non demarre :", exc,
+                  flush=True)
     ThreadingHTTPServer(("0.0.0.0", 80), Handler).serve_forever()

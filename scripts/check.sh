@@ -16,6 +16,8 @@ echo "== Récupération mot de passe =="
 python3 scripts/test_recovery.py
 echo "== Mot de passe unique admin et SSH =="
 python3 scripts/test_password_sync.py
+echo "== Certificat, trois choix =="
+python3 scripts/test_certmode.py
 
 echo "== Shell =="
 for f in scripts/*.sh roles/app/files/video.sh; do

@@ -1,4 +1,29 @@
-# Certificat HTTPS — renouvellement et synchronisation
+# Certificat HTTPS — les trois choix de l'administration
+
+Dans l'admin, onglet Système, Accès à l'administration,
+Certificat :
+
+- **Pas de certificat** : situation actuelle, rien de
+  particulier. HTTP local seulement, perte de fonctionnalités
+  liée aux exigences des navigateurs (capteurs SBS,
+  géolocalisation).
+- **Certificat auto-signé** : généré sur la carte, valable
+  localement seulement, aucune synchronisation serveur. Le
+  navigateur affiche un avertissement pouvant perturber la
+  confiance des spectateurs, puis le contexte devient sécurisé.
+- **Certificat standard** : toutes fonctionnalités sans
+  alertes. Synchronisation depuis le serveur à prévoir
+  ultérieurement, quand le nom de domaine sera réglé ; pour
+  l'instant le choix est présent, la synchro est inactive, et
+  HTTPS démarre seulement si un certificat et sa clé ont été
+  déposés sur la carte par l'opérateur.
+
+Le portail captif reste en HTTP, ouvert tout seul par les
+téléphones. HTTPS s'ajoute sur le port 8443, même page, admin
+par `/admin`, récupération par `/recovery`, capteurs SBS en
+contexte sécurisé. Aucun certificat, aucune clé et aucun
+domaine personnel dans le projet public : mécanisme générique
+seulement, clé auto-signée générée et gardée sur la carte.
 
 ## Chaîne retenue
 
@@ -50,7 +75,7 @@ Le nom de domaine retenu vit en variable d'environnement,
 jamais en dur dans le code :
 
 - `DRONEVIEWER_DOMAIN` : domaine du projet, par exemple
-  `droneviewer.eu.org` ou `droneviewer.fr.eu.org` ;
+  le domaine du projet, une fois réglé ;
 - `DRONEVIEWER_CERT_URL` : URL du certificat public dans le
   dépôt GitHub du projet.
 

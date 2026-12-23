@@ -69,7 +69,7 @@ WIKI_DIR = PREFIX + "/usr/local/share/droneviewer/wiki"
 ADMIN_ASSETS = PREFIX + "/usr/local/share/droneviewer/admin"
 SBIN = PREFIX + "/usr/local/sbin"
 BACKUP_ROOT = PREFIX + "/var/lib/droneviewer"
-APP_FILES = ["dvconfig.py", "manager.py", "button.py", "admin.py", "portal.py",
+APP_FILES = ["dvconfig.py", "certmode.py", "manager.py", "button.py", "admin.py", "portal.py",
              "recorder.py", "relay.py", "demo.py", "analytics.py",
              "dlna.py", "silence_aac.py", "updater.py", "video.sh"]
 PORTAL_FILES = ["index.html", "index-minimal.html", "style.css",

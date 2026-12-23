@@ -98,7 +98,7 @@ ln -sf "/usr/share/zoneinfo/$DV_TIMEZONE" /etc/localtime
 printf '%s\n' "$DV_TIMEZONE" > /etc/timezone
 
 # ------------------------------------------------------------- code applicatif
-for f in dvconfig.py manager.py button.py bt_agent.py admin.py portal.py recorder.py relay.py \
+for f in dvconfig.py certmode.py manager.py button.py bt_agent.py admin.py portal.py recorder.py relay.py \
          demo.py analytics.py dlna.py silence_aac.py updater.py video.sh; do
   install -m 0755 "$APP_FILES/$f" "/usr/local/lib/droneviewer/$f"
 done

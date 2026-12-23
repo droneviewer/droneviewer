@@ -28,6 +28,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import certmode
 import dvconfig
 
 # URL et parametres partages : config/droneviewer.conf, lu par
@@ -2339,24 +2340,40 @@ def _recovery_watcher():
 
 
 def cert_info_html():
-    """Mention HTTPS simple, seulement si elle sert a l'operateur.
+    """Gestion du certificat, trois choix sobres.
 
-    Le detail technique, residence, source et synchronisation,
-    reste dans le journal local et la documentation du projet.
-    Sans certificat, aucun geste operateur : rien a afficher.
+    Pas de certificat : situation actuelle, rien de particulier.
+    Auto-signe : genere sur la carte, local seulement, aucune
+    synchro serveur, avertissement navigateur. Standard : toutes
+    fonctions sans alerte, synchro serveur a prevoir quand le
+    domaine sera regle, inactive pour l'instant.
     """
-    state = load("/run/droneviewer/cert-state.json", {})
-    status = str(state.get("status") or "")
-    expires = str(state.get("expires_at") or "")[:10]
-    if status.startswith("perime"):
-        return "<p>HTTPS : certificat périmé.</p>"
-    if status.startswith(("valide", "a jour", "synchronise")):
-        if expires:
-            return "<p>HTTPS : actif jusqu'au %s.</p>" % html.escape(
-                expires)
-        return "<p>HTTPS : actif.</p>"
-    return ""
-
+    kind = certmode.mode()
+    _ctx, state = certmode.https_context()
+    rows = [
+        ("none", "Pas de certificat",
+         "situation actuelle, perte de fonctionnalités liée aux "
+         "exigences des navigateurs"),
+        ("selfsigned", "Certificat auto-signé",
+         "valable localement seulement, messages pouvant "
+         "perturber la confiance des spectateurs"),
+        ("standard", "Certificat standard",
+         "toutes fonctionnalités sans alertes, synchronisation "
+         "serveur à prévoir ultérieurement"),
+    ]
+    radios = ""
+    for value, label, note in rows:
+        radios += (
+            '<label><input type="radio" name="cert_mode" '
+            'value="%s"%s> <b>%s</b> : %s</label><br>'
+            % (value, " checked" if kind == value else "",
+               label, note))
+    return (
+        '<details><summary>Certificat</summary>'
+        "<p>%s</p>"
+        '<form method="post" action="/cert-mode">%s'
+        "<button>Enregistrer</button></form></details>"
+        % (html.escape(state), radios))
 
 def load(path, default):
     try:
@@ -2420,6 +2437,19 @@ def save_admin_expose_port(expose):
         f.writelines(lines)
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
+
+
+def restart_portal_soon():
+    """Redémarre le portail après la réponse HTTP, pour appliquer
+    le choix de certificat. Flux vidéo et admin non touchés."""
+    cmd = "sleep 1; systemctl restart droneviewer-portal.service"
+    r = subprocess.run(
+        ["systemd-run", "--unit=droneviewer-portal-restart",
+         "--collect", "/bin/sh", "-c", cmd],
+        capture_output=True, timeout=20)
+    if r.returncode != 0:
+        subprocess.Popen(["/bin/sh", "-c", cmd],
+                         start_new_session=True)
 
 
 def restart_admin_soon():
@@ -4908,6 +4938,34 @@ class Handler(BaseHTTPRequestHandler):
             restart_admin_soon()
             self._flash_msg = ("Accès admin enregistré, "
                                "redémarrage de l'admin…")
+        elif path == "/cert-mode":
+            # Trois choix sobres, persistant durable. Auto-signe :
+            # genere sur la carte, local seulement. Standard :
+            # synchro serveur inactive pour l'instant, HTTPS en
+            # attente tant qu'aucun certificat n'est depose.
+            # Le portail redemarre seul, flux et admin intacts.
+            kind = get("cert_mode")
+            if kind not in certmode.MODES:
+                self._redirect(False, "Choix de certificat "
+                                      "inconnu, rien effectué.")
+                return
+            if kind == "selfsigned":
+                ok, message = certmode.ensure_selfsigned()
+                if not ok:
+                    self._redirect(False, message)
+                    return
+            certmode.save_mode(kind)
+            restart_portal_soon()
+            self._flash_msg = {
+                "none": "Pas de certificat : HTTP local "
+                        "seulement.",
+                "selfsigned": "Certificat auto-signé : HTTPS "
+                              "local après redémarrage du "
+                              "portail.",
+                "standard": "Certificat standard : "
+                            "synchronisation serveur à prévoir, "
+                            "HTTPS en attente.",
+            }[kind]
         elif path == "/recovery/bt-test":
             ok, message = recovery_bt_test(
                 _client_mac(self._client_ip()))
