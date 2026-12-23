@@ -48,15 +48,19 @@
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-6"/><path d="M3 12a7 7 0 0 1 7 7"/><path d="M3 16a3 3 0 0 1 3 3"/><circle cx="3.5" cy="19.5" r="1" fill="currentColor" stroke="none"/></svg>
     </button>
     <div id="castPanel" hidden>
-      <p id="castText">Aucun écran trouvé pour le moment.</p>
-      <p class="cast-url"><code id="castUrl"></code></p>
-      <p>
-        <button id="btnCastCopy" type="button">Copier le lien TV</button>
-        <button id="btnCastClose" type="button">Fermer</button>
+      <p class="cast-title">Envoyer à la TV</p>
+      <p id="castText">Recherche…</p>
+      <div id="castDevices"></div>
+      <p id="castActions" hidden>
+        <button id="btnCastStop" type="button">Arrêter sur la TV</button>
       </p>
-      <p class="cast-note">Lien à ouvrir dans le navigateur de la TV
-        si l'envoi direct ne trouve pas d'écran. Galerie DLNA :
-        vidéos enregistrées, hors vol.</p>
+      <details id="castFallback" hidden>
+        <summary>La TV n'apparaît pas ?</summary>
+        <p>Vérifiez qu'elle est allumée et sur le même Wi-Fi,
+          puis touchez à nouveau le bouton TV.</p>
+        <p class="cast-url"><code id="castUrl"></code></p>
+        <p><button id="btnCastCopy" type="button">Copier le lien TV</button></p>
+      </details>
     </div>
   </div>
   <div id="orga">
@@ -492,74 +496,39 @@ btnSbs.addEventListener("click", () => {
 });
 
 
-/* ---------- Envoi vers un ecran Cast, mode client seulement ----------
-   En point d'acces, jamais affiche : les spectateurs sont sur le
-   Wi-Fi du boitier, un ecran Cast n'y a pas sa place. En mode
-   client, le boitier et l'ecran sont sur le meme reseau maison.
-   Voies, dans l'ordre : Google Cast (recepteur par defaut, aucun
-   compte ni cle, flux HLS du portail), AirPlay Safari, Presentation
-   API (contexte securise), Remote Playback. Repli sobre : lien HLS
-   a ouvrir dans le navigateur de la TV, galerie DLNA hors vol.
-   Aucun impact SBS ni latence spectateurs : rien ne tourne tant
-   que le bouton n'est pas touche, le HLS est un consommateur de
-   plus seulement pendant l'envoi vers l'ecran. */
+/* ---------- Envoyer a la TV, mode client seulement ----------
+   En point d'acces, jamais affiche. En mode client, c'est la carte
+   qui trouve les TV du reseau maison et leur envoie le direct :
+   le navigateur ne peut pas le faire depuis cette page http
+   locale, Google Cast exige une page HTTPS. Ici, un geste :
+   toucher le bouton, choisir sa TV si plusieurs, c'est tout.
+   Aucune adresse affichee, sauf repli replie si aucune TV. */
 const castBox = document.getElementById("cast");
 const btnCast = document.getElementById("btnCast");
 const castPanel = document.getElementById("castPanel");
 const castText = document.getElementById("castText");
+const castDevices = document.getElementById("castDevices");
+const castActions = document.getElementById("castActions");
+const castFallback = document.getElementById("castFallback");
 const castUrlEl = document.getElementById("castUrl");
-let castState = null, castSdkReady = false, castSdkLoading = false;
+let castState = null, castBusy = false;
 
 function castHlsUrl() {
   const ip = castState && castState.ip;
-  const host = ip || location.hostname;
   const path = (castState && castState.public_config &&
     castState.public_config.DV_CAST_HLS_PATH) || "/cast/live.m3u8";
   const url = new URL(path, location.href);
-  url.protocol = "http:"; url.hostname = host; url.port = "";
+  url.protocol = "http:"; if (ip) url.hostname = ip; url.port = "";
   return url.href;
 }
-function setCastConnected(on) {
-  btnCast.setAttribute("aria-pressed", String(on));
-  btnCast.title = on ? "Vidéo envoyée vers l'écran"
-                     : "Envoyer vers un écran";
+function setCastConnected(name) {
+  btnCast.setAttribute("aria-pressed", String(!!name));
+  btnCast.title = name ? "Vidéo sur " + name : "Envoyer à la TV";
 }
-function showCastPanel(text) {
+function castShow(text) {
   castText.textContent = text;
-  castUrlEl.textContent = castHlsUrl();
   castPanel.hidden = false;
   poke();
-}
-function loadCastSdk() {
-  if (castSdkReady || castSdkLoading) return;
-  const url = castState && castState.public_config &&
-    castState.public_config.DV_CAST_SENDER_URL;
-  if (!url) return;
-  castSdkLoading = true;
-  window.__onGCastApiAvailable = (ok) => {
-    castSdkLoading = false;
-    if (!ok || !window.cast || !window.chrome || !chrome.cast) return;
-    try {
-      const ctx = cast.framework.CastContext.getInstance();
-      ctx.setOptions({
-        receiverApplicationId:
-          chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
-        autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
-      });
-      ctx.addEventListener(
-        cast.framework.CastContextEventType.SESSION_STATE_CHANGED,
-        (e) => setCastConnected(
-          e.sessionState ===
-            cast.framework.SessionState.SESSION_STARTED ||
-          e.sessionState ===
-            cast.framework.SessionState.SESSION_RESUMED));
-      castSdkReady = true;
-    } catch (e) { /* navigateur sans Cast : replis ci-dessous */ }
-  };
-  const script = document.createElement("script");
-  script.src = url;
-  script.onerror = () => { castSdkLoading = false; };
-  document.head.appendChild(script);
 }
 async function refreshCastVisibility() {
   try {
@@ -568,69 +537,93 @@ async function refreshCastVisibility() {
   } catch (e) { castState = null; }
   const client = !!(castState && castState.mode === "client");
   castBox.hidden = !client;      // jamais en point d'acces
-  if (!client) { castPanel.hidden = true; setCastConnected(false); }
-  else loadCastSdk();
+  if (!client) { castPanel.hidden = true; setCastConnected(null); }
 }
 refreshCastVisibility();
 setInterval(refreshCastVisibility, 10000);
 
-async function tryGoogleCast() {
-  if (!castSdkReady) return false;
-  const ctx = cast.framework.CastContext.getInstance();
-  await ctx.requestSession();
-  const session = ctx.getCurrentSession();
-  if (!session) return false;
-  const media = new chrome.cast.media.MediaInfo(
-    castHlsUrl(), "application/x-mpegURL");
-  media.streamType = chrome.cast.media.StreamType.LIVE;
-  media.metadata = new chrome.cast.media.GenericMediaMetadata();
-  media.metadata.title = "droneviewer — direct";
-  await session.loadMedia(new chrome.cast.media.LoadRequest(media));
-  setCastConnected(true);
-  return true;
+async function castSend(device) {
+  if (castBusy) return;
+  castBusy = true;
+  castDevices.textContent = "";
+  castFallback.hidden = true;
+  castShow("Envoi vers " + device.name + "…");
+  try {
+    const resp = await fetch("/api/cast/send", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: device.id }) });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || "");
+    setCastConnected(data.name);
+    castActions.hidden = false;
+    castShow("Vidéo sur " + data.name + ".");
+  } catch (e) {
+    castFallback.hidden = false;
+    castUrlEl.textContent = castHlsUrl();
+    castShow("La TV n'a pas pris la vidéo. Réessayez.");
+  } finally { castBusy = false; }
 }
-async function tryPresentation() {
-  if (!window.PresentationRequest || !window.isSecureContext)
-    return false;
-  const url = new URL("/", castHlsUrl()).href;
-  const request = new PresentationRequest([url]);
-  const connection = await request.start();
-  connection.addEventListener("close", () => setCastConnected(false));
-  connection.addEventListener("terminate",
-    () => setCastConnected(false));
-  setCastConnected(true);
-  return true;
+
+async function castOpen() {
+  if (castBusy) return;
+  castBusy = true;
+  castDevices.textContent = "";
+  castActions.hidden = true;
+  castFallback.hidden = true;
+  castShow("Recherche de la TV…");
+  try {
+    const resp = await fetch("/api/cast/devices",
+                             { cache: "no-store" });
+    const data = await resp.json();
+    const devices = data.devices || [];
+    if (data.active) {
+      setCastConnected(data.active);
+      castActions.hidden = false;
+      castShow("Vidéo sur " + data.active + ".");
+      return;
+    }
+    if (!devices.length) {
+      castFallback.hidden = false;
+      castUrlEl.textContent = castHlsUrl();
+      castShow("Aucune TV trouvée.");
+      return;
+    }
+    if (devices.length === 1) { castBusy = false; castSend(devices[0]); return; }
+    castShow("Choisissez la TV :");
+    for (const device of devices) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cast-device";
+      btn.textContent = device.name;
+      btn.addEventListener("click", () => castSend(device));
+      castDevices.appendChild(btn);
+    }
+  } catch (e) {
+    castFallback.hidden = false;
+    castUrlEl.textContent = castHlsUrl();
+    castShow("Recherche impossible. Réessayez.");
+  } finally { castBusy = false; }
 }
-btnCast.addEventListener("click", async () => {
+
+btnCast.addEventListener("click", () => {
   setOrga(false);
-  castPanel.hidden = true;
-  if (btnCast.getAttribute("aria-pressed") === "true" &&
-      castSdkReady) {
-    try {
-      cast.framework.CastContext.getInstance().endCurrentSession(true);
-    } catch (e) {}
-    setCastConnected(false);
-    return;
-  }
-  try { if (await tryGoogleCast()) return; } catch (e) {}
-  if (video.webkitShowPlaybackTargetPicker) {
-    try { video.webkitShowPlaybackTargetPicker(); return; }
-    catch (e) {}
-  }
-  try { if (await tryPresentation()) return; } catch (e) {}
-  if (video.remote && video.remote.prompt) {
-    try { await video.remote.prompt(); return; } catch (e) {}
-  }
-  showCastPanel("Aucun écran trouvé pour le moment. " +
-    "Vérifiez que l'écran est allumé et sur le même réseau.");
+  if (!castPanel.hidden && !castBusy) { castPanel.hidden = true; return; }
+  castOpen();
 });
-document.getElementById("btnCastClose").addEventListener("click",
-  () => { castPanel.hidden = true; });
+document.getElementById("btnCastStop").addEventListener(
+  "click", async () => {
+    castShow("Arrêt…");
+    try {
+      await fetch("/api/cast/stop", { method: "POST", body: "{}" });
+    } catch (e) {}
+    setCastConnected(null);
+    castActions.hidden = true;
+    castShow("Arrêté sur la TV.");
+  });
 document.getElementById("btnCastCopy").addEventListener("click",
   async () => {
-    const url = castHlsUrl();
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(castHlsUrl());
       castText.textContent = "Lien TV copié.";
     } catch (e) {
       const range = document.createRange();

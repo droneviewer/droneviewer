@@ -123,11 +123,14 @@ print("attente.mp4 :", size, "octets")
 # hors SBS, flux HLS du portail, recepteur Cast par defaut.
 for needle in ("btnCast", "castBox.hidden = !client",
                'castState.mode === "client"',
-               "DEFAULT_MEDIA_RECEIVER_APP_ID",
-               "PresentationRequest", "/cast/live.m3u8"):
+               "Envoyer à la TV", "/api/cast/devices",
+               "/api/cast/send", "castFallback"):
     assert needle in html, needle
+# Aucune adresse ni SDK navigateur : la carte envoie, page http locale.
+assert "cast_sender" not in html and "PresentationRequest" not in html
 portal = open("roles/app/files/portal.py").read()
 for needle in ("_proxy_cast_hls", '_wifi_mode() != "client"',
+               "_cast_discover", "cast_send_to",
                "Access-Control-Allow-Origin"):
     assert needle in portal, needle
 print("cast client seulement : OK")

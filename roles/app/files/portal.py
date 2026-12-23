@@ -17,6 +17,10 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import threading
+import hashlib
+import ssl
+import struct
+import time
 
 import certmode
 import dvconfig
@@ -59,6 +63,386 @@ CAPTIVE_PAGE = (CAPTIVE_PAGE
     .replace("__DV_PORTAL_AP_URL__", CONF["DV_PORTAL_AP_URL"])
     .replace("__DV_PORTAL_LOCAL_URL__", CONF["DV_PORTAL_LOCAL_URL"])
     .replace("__DV_AP_SSID__", CONF["DV_AP_SSID"]))
+
+
+# ---------- Envoi vers une TV Cast, depuis la carte ----------
+# Le navigateur ne peut pas le faire depuis la page http locale :
+# le SDK Google Cast exige une page HTTPS. La carte, elle, est sur
+# le reseau maison en mode client : elle decouvre les TV Cast
+# (mDNS _googlecast._tcp), leur demande d'ouvrir le recepteur
+# media par defaut et de lire le flux HLS du portail. Le spectateur
+# ne voit qu'un bouton et le nom de sa TV, aucune adresse.
+# Protocole Cast v2 : TLS port 8009, messages protobuf simples
+# (champs ci-dessous), charges JSON par espace de noms.
+CAST_NS_CONNECTION = "urn:x-cast:com.google.cast.tp.connection"
+CAST_NS_HEARTBEAT = "urn:x-cast:com.google.cast.tp.heartbeat"
+CAST_NS_RECEIVER = "urn:x-cast:com.google.cast.receiver"
+CAST_NS_MEDIA = "urn:x-cast:com.google.cast.media"
+_cast_lock = threading.Lock()
+_cast_session = {}          # derniere TV servie : id, nom, session
+
+
+def _dns_name(data, pos):
+    """Nom DNS avec compression, retourne (nom, position suivante)."""
+    labels, jumped, end = [], False, pos
+    for _ in range(64):
+        size = data[pos]
+        if size == 0:
+            if not jumped:
+                end = pos + 1
+            break
+        if size & 0xC0 == 0xC0:
+            if not jumped:
+                end = pos + 2
+            pos = ((size & 0x3F) << 8) | data[pos + 1]
+            jumped = True
+            continue
+        labels.append(data[pos + 1:pos + 1 + size].decode(
+            "utf-8", "replace"))
+        pos += 1 + size
+    return ".".join(labels), end
+
+
+def _cast_discover(board_ip, seconds=2.5):
+    """TV Cast du reseau maison : [{id, name, model, ip, port}]."""
+    query = bytearray(struct.pack(">HHHHHH", 0, 0, 1, 0, 0, 0))
+    for label in ("_googlecast", "_tcp", "local"):
+        query.append(len(label))
+        query += label.encode()
+    query += struct.pack(">HH", 12, 1)          # PTR, IN
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(0.3)
+    try:
+        if board_ip:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF,
+                            socket.inet_aton(board_ip))
+    except OSError:
+        pass
+    instances, hosts = {}, {}
+    deadline = time.time() + seconds
+    try:
+        sock.sendto(bytes(query), ("224.0.0.251", 5353))
+        while time.time() < deadline:
+            try:
+                data, _addr = sock.recvfrom(65535)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                _id, _flags, qd, an, ns, ar = struct.unpack(
+                    ">HHHHHH", data[:12])
+                pos = 12
+                for _ in range(qd):
+                    _name, pos = _dns_name(data, pos)
+                    pos += 4
+                for _ in range(an + ns + ar):
+                    name, pos = _dns_name(data, pos)
+                    rtype, _cls, _ttl, rdlen = struct.unpack(
+                        ">HHIH", data[pos:pos + 10])
+                    pos += 10
+                    rdata, start = data[pos:pos + rdlen], pos
+                    pos += rdlen
+                    if rtype == 1 and rdlen == 4:            # A
+                        hosts[name] = socket.inet_ntoa(rdata)
+                    elif rtype == 33 and rdlen > 6:          # SRV
+                        port = struct.unpack(">H", rdata[4:6])[0]
+                        target, _ = _dns_name(data, start + 6)
+                        instances.setdefault(name, {}).update(
+                            port=port, host=target)
+                    elif rtype == 16:                        # TXT
+                        txt, i = {}, 0
+                        while i < len(rdata):
+                            n = rdata[i]
+                            item = rdata[i + 1:i + 1 + n].decode(
+                                "utf-8", "replace")
+                            i += 1 + n
+                            if "=" in item:
+                                k, v = item.split("=", 1)
+                                txt[k] = v
+                        instances.setdefault(name, {})["txt"] = txt
+            except Exception:
+                continue        # reponse mDNS illisible : ignoree
+    finally:
+        sock.close()
+    devices = []
+    for inst in instances.values():
+        txt = inst.get("txt") or {}
+        ip = hosts.get(inst.get("host", ""))
+        if not ip or not inst.get("port"):
+            continue
+        ident = hashlib.sha256(("%s:%s:%s" % (
+            ip, inst["port"], txt.get("id", ""))).encode()
+            ).hexdigest()[:12]
+        devices.append({
+            "id": ident,
+            "name": txt.get("fn") or txt.get("md") or "TV",
+            "model": txt.get("md", ""),
+            "ip": ip, "port": inst["port"]})
+    devices.sort(key=lambda d: d["name"].lower())
+    return devices
+
+
+
+def _cast_discover_dial(board_ip, seconds=2.5):
+    """Repli decouverte : SSDP/DIAL, quand le mDNS est filtre par
+    la box (vu sur Livebox : aucun _googlecast, TV Philips trouvee
+    en DIAL). On ne garde que les ecrans dont le port Cast repond."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(0.3)
+    try:
+        if board_ip:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF,
+                            socket.inet_aton(board_ip))
+    except OSError:
+        pass
+    request = ("M-SEARCH * HTTP/1.1\r\n"
+               "HOST: 239.255.255.250:1900\r\n"
+               'MAN: "ssdp:discover"\r\nMX: 2\r\n'
+               "ST: urn:dial-multiscreen-org:service:dial:1\r\n\r\n")
+    locations = {}
+    deadline = time.time() + seconds
+    try:
+        sock.sendto(request.encode(), ("239.255.255.250", 1900))
+        while time.time() < deadline:
+            try:
+                data, addr = sock.recvfrom(65535)
+            except (socket.timeout, OSError):
+                continue
+            for line in data.decode("utf-8", "replace").splitlines():
+                if line.lower().startswith("location:"):
+                    locations[addr[0]] = line.split(":", 1)[1].strip()
+    finally:
+        sock.close()
+    devices = []
+    for ip, location in locations.items():
+        if ip == board_ip:
+            continue
+        try:
+            probe = socket.create_connection((ip, 8009), timeout=1.5)
+            probe.close()
+        except OSError:
+            continue            # DIAL sans Cast : decodeur, etc.
+        name, model = "TV", ""
+        try:
+            parsed = urllib.parse.urlparse(location)
+            conn = http.client.HTTPConnection(
+                parsed.hostname, parsed.port or 80, timeout=3)
+            conn.request("GET", parsed.path or "/")
+            text = conn.getresponse().read(65536).decode(
+                "utf-8", "replace")
+            conn.close()
+            found = re.search(r"<friendlyName>([^<]+)</friendlyName>",
+                              text)
+            if found:
+                name = html_mod.unescape(found.group(1)).strip()
+            found = re.search(r"<modelName>([^<]+)</modelName>", text)
+            if found:
+                model = html_mod.unescape(found.group(1)).strip()
+            found = re.search(
+                r"<manufacturer>([^<]+)</manufacturer>", text)
+            if found:
+                maker = html_mod.unescape(found.group(1)).strip()
+                if maker and maker.lower() not in name.lower():
+                    name = maker + " " + name
+        except Exception:
+            pass
+        ident = hashlib.sha256(("%s:8009:dial" % ip).encode()
+                               ).hexdigest()[:12]
+        devices.append({"id": ident, "name": name, "model": model,
+                        "ip": ip, "port": 8009})
+    return devices
+
+
+def _cast_all_devices(board_ip):
+    """mDNS d'abord, DIAL en complement, une entree par ecran."""
+    found = {}
+
+    def run(key, finder):
+        try:
+            found[key] = finder(board_ip)
+        except Exception:
+            found[key] = []
+
+    threads = [threading.Thread(target=run, args=(key, finder))
+               for key, finder in (("mdns", _cast_discover),
+                                   ("dial", _cast_discover_dial))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    by_ip = {}
+    for device in found.get("mdns", []):
+        by_ip[device["ip"]] = device
+    for device in found.get("dial", []):
+        by_ip.setdefault(device["ip"], device)
+    return sorted(by_ip.values(), key=lambda d: d["name"].lower())
+
+
+def _varint(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def _cast_field(number, payload):
+    if isinstance(payload, str):
+        payload = payload.encode()
+    return _varint((number << 3) | 2) + _varint(len(payload)) + payload
+
+
+def _cast_send(sock, namespace, payload, destination="receiver-0"):
+    """Un message CastMessage : version, source, destination,
+    espace de noms, type texte, charge JSON."""
+    body = b"".join((
+        _varint((1 << 3) | 0) + _varint(0),          # version 2
+        _cast_field(2, "sender-0"),
+        _cast_field(3, destination),
+        _cast_field(4, namespace),
+        _varint((5 << 3) | 0) + _varint(0),          # charge texte
+        _cast_field(6, json.dumps(payload))))
+    sock.sendall(struct.pack(">I", len(body)) + body)
+
+
+def _cast_recv(sock):
+    """Message suivant : (espace de noms, charge JSON ou {})."""
+    header = b""
+    while len(header) < 4:
+        chunk = sock.recv(4 - len(header))
+        if not chunk:
+            raise OSError("TV fermee")
+        header += chunk
+    size = struct.unpack(">I", header)[0]
+    if size > 1048576:
+        raise OSError("message TV trop grand")
+    data = b""
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise OSError("TV fermee")
+        data += chunk
+    fields, pos = {}, 0
+    while pos < len(data):
+        key, shift = 0, 0
+        while True:
+            byte = data[pos]
+            pos += 1
+            key |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                break
+        number, wire = key >> 3, key & 7
+        if wire == 0:
+            value, shift = 0, 0
+            while True:
+                byte = data[pos]
+                pos += 1
+                value |= (byte & 0x7F) << shift
+                shift += 7
+                if not byte & 0x80:
+                    break
+            fields[number] = value
+        elif wire == 2:
+            length, shift = 0, 0
+            while True:
+                byte = data[pos]
+                pos += 1
+                length |= (byte & 0x7F) << shift
+                shift += 7
+                if not byte & 0x80:
+                    break
+            fields[number] = data[pos:pos + length]
+            pos += length
+        else:
+            raise OSError("message TV illisible")
+    try:
+        payload = json.loads(fields.get(6, b"{}").decode(
+            "utf-8", "replace"))
+    except ValueError:
+        payload = {}
+    return fields.get(4, b"").decode("utf-8", "replace"), payload
+
+
+def _cast_connect(device):
+    ctx = ssl._create_unverified_context()   # certificat de la TV
+    raw = socket.create_connection(
+        (device["ip"], device["port"]), timeout=8)
+    sock = ctx.wrap_socket(raw, server_hostname=device["ip"])
+    sock.settimeout(8)
+    _cast_send(sock, CAST_NS_CONNECTION, {"type": "CONNECT"})
+    return sock
+
+
+def _cast_wait(sock, wanted, seconds=15):
+    """Attend un type de message, repond aux battements de coeur."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        sock.settimeout(max(0.5, deadline - time.time()))
+        namespace, payload = _cast_recv(sock)
+        if namespace == CAST_NS_HEARTBEAT:
+            if payload.get("type") == "PING":
+                _cast_send(sock, CAST_NS_HEARTBEAT, {"type": "PONG"})
+            continue
+        if payload.get("type") in wanted:
+            return payload
+        if payload.get("type") in ("LOAD_FAILED", "LAUNCH_ERROR",
+                                   "INVALID_REQUEST"):
+            raise OSError(payload.get("type"))
+    raise OSError("TV sans reponse")
+
+
+def cast_send_to(device, media_url):
+    """Ouvre le recepteur media de la TV et lance le direct."""
+    sock = _cast_connect(device)
+    try:
+        _cast_send(sock, CAST_NS_RECEIVER, {
+            "type": "LAUNCH", "requestId": 1,
+            "appId": CONF.get("DV_CAST_RECEIVER_APP_ID", "CC1AD845")})
+        status = _cast_wait(sock, ("RECEIVER_STATUS",))
+        apps = (status.get("status") or {}).get("applications") or []
+        if not apps:
+            raise OSError("recepteur non ouvert")
+        app = apps[0]
+        transport = app.get("transportId") or "receiver-0"
+        session = app.get("sessionId", "")
+        _cast_send(sock, CAST_NS_CONNECTION, {"type": "CONNECT"},
+                   transport)
+        _cast_send(sock, CAST_NS_MEDIA, {
+            "type": "LOAD", "requestId": 2, "sessionId": session,
+            "autoplay": True,
+            "media": {
+                "contentId": media_url,
+                "streamType": "LIVE",
+                "contentType": "application/x-mpegURL",
+                "metadata": {"metadataType": 0,
+                             "title": "droneviewer — direct"}}},
+            transport)
+        _cast_wait(sock, ("MEDIA_STATUS",))
+        return session
+    finally:
+        sock.close()
+
+
+def cast_stop(device, session):
+    sock = _cast_connect(device)
+    try:
+        if not session:
+            _cast_send(sock, CAST_NS_RECEIVER,
+                       {"type": "GET_STATUS", "requestId": 1})
+            status = _cast_wait(sock, ("RECEIVER_STATUS",), 8)
+            apps = (status.get("status") or {}).get(
+                "applications") or []
+            session = apps[0].get("sessionId", "") if apps else ""
+        if session:
+            _cast_send(sock, CAST_NS_RECEIVER, {
+                "type": "STOP", "requestId": 2, "sessionId": session})
+            time.sleep(0.5)
+    finally:
+        sock.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -198,6 +582,83 @@ class Handler(BaseHTTPRequestHandler):
                 return json.load(f).get("mode")
         except Exception:
             return None
+
+    def _board_state(self):
+        try:
+            with open(CONF["DV_RUN_DIR"] + "/state.json") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+
+    def _cast_devices(self):
+        """TV du reseau maison, mode client seulement."""
+        if self._wifi_mode() != "client":
+            self._send(404, json.dumps({"error": "client seulement"}),
+                       "application/json")
+            return
+        devices = _cast_all_devices(self._board_state().get("ip"))
+        public = [{"id": d["id"], "name": d["name"],
+                   "model": d["model"]} for d in devices]
+        self._send(200, json.dumps({
+            "devices": public,
+            "active": _cast_session.get("name")}),
+            "application/json")
+
+    def _cast_action(self, action):
+        """Envoyer le direct a une TV choisie, ou arreter."""
+        if self._wifi_mode() != "client":
+            self._send(404, json.dumps({"error": "client seulement"}),
+                       "application/json")
+            return
+        try:
+            length = min(int(self.headers.get("Content-Length", 0)), 4096)
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except Exception:
+            body = {}
+        state = self._board_state()
+        with _cast_lock:
+            try:
+                if action == "stop":
+                    device = {"ip": _cast_session.get("ip"),
+                              "port": _cast_session.get("port")}
+                    if device["ip"]:
+                        cast_stop(device, _cast_session.get(
+                            "session", ""))
+                    _cast_session.clear()
+                    self._send(200, json.dumps({"ok": True}),
+                               "application/json")
+                    return
+                devices = _cast_all_devices(state.get("ip"))
+                device = next((d for d in devices
+                               if d["id"] == body.get("id")), None)
+                if device is None and len(devices) == 1:
+                    device = devices[0]
+                if device is None:
+                    self._send(404, json.dumps(
+                        {"error": "TV introuvable"}),
+                        "application/json")
+                    return
+                board_ip = state.get("ip") or socket.gethostbyname(
+                    socket.gethostname())
+                media_url = "http://%s%s" % (
+                    board_ip, CONF.get("DV_CAST_HLS_PATH",
+                                       "/cast/live.m3u8"))
+                session = cast_send_to(device, media_url)
+                _cast_session.update(
+                    id=device["id"], name=device["name"],
+                    ip=device["ip"], port=device["port"],
+                    session=session)
+                print("droneviewer-portal: direct envoye a la TV",
+                      device["name"], flush=True)
+                self._send(200, json.dumps(
+                    {"ok": True, "name": device["name"]}),
+                    "application/json")
+            except Exception as exc:
+                print("droneviewer-portal: envoi TV refuse :",
+                      exc, flush=True)
+                self._send(502, json.dumps(
+                    {"error": "La TV n'a pas pris la vidéo."}),
+                    "application/json")
 
     def _proxy_cast_hls(self, head_only=False):
         """Flux HLS du direct pour Chromecast / Android TV.
@@ -380,6 +841,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/webrtc":
             self._proxy_whep()
             return
+        if path == "/api/cast/send":
+            self._cast_action("send")
+            return
+        if path == "/api/cast/stop":
+            self._cast_action("stop")
+            return
         if path != "/api/analytics":
             self._send(404, "", "text/plain")
             return
@@ -414,6 +881,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/recovery" or path.startswith("/recovery/"):
             self._proxy_recovery()
             return
+        if path == "/api/cast/devices":
+            self._cast_devices()
+            return
         if path.startswith("/cast/"):
             self._proxy_cast_hls()
             return
@@ -447,7 +917,7 @@ class Handler(BaseHTTPRequestHandler):
                 k: CONF[k] for k in (
                     "DV_AP_IP", "DV_STREAM_NAME", "DV_RTMP_PORT",
                     "DV_GO2RTC_PORT", "DV_MEDIAMTX_WHEP_PORT",
-                    "DV_CAST_SENDER_URL", "DV_CAST_HLS_PATH")}
+                    "DV_CAST_HLS_PATH")}
             self._send(200, json.dumps(state), "application/json")
             return
         if path == "/":

@@ -100,10 +100,16 @@ body.sbs #topRight { display: none; }
   box-shadow: 0 8px 28px rgba(0,0,0,.55); font-size: .95rem; }
 #castPanel[hidden] { display: none; }
 #castPanel p { margin: .35rem 0; }
-#castPanel .cast-url code { word-break: break-all; color: #fff; }
-#castPanel .cast-note { color: #9fb6c9; font-size: .88rem; }
+#castPanel .cast-title { font-weight: 800; color: #fff; }
+#castPanel .cast-url code { word-break: break-all; color: #fff;
+  font-size: .8rem; }
+#castPanel details { color: #9fb6c9; font-size: .88rem; }
+#castPanel summary { cursor: pointer; padding: .3rem 0; }
 #castPanel button { background: #1c6dd9; color: #fff; border: 0;
-  border-radius: 999px; padding: .5rem .9rem; margin-right: .4rem; }
+  border-radius: 999px; padding: .55rem .95rem; margin: .2rem .4rem .2rem 0;
+  font: inherit; }
+#castPanel button.cast-device { display: block; width: 100%;
+  text-align: left; margin: .35rem 0; }
 #btnOrga { display: inline-flex; align-items: center; gap: .4rem;
   min-height: 2.75rem; padding: .5rem .8rem; border-radius: 999px;
   background: rgba(10,14,18,.55); color: #c7d2dd;
