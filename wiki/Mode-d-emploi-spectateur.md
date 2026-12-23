@@ -53,5 +53,5 @@ seule TV trouvée, ou vous laisse choisir s'il y en a plusieurs.
 Aucune adresse à recopier. Si aucune TV n'apparaît, vérifiez
 qu'elle est allumée et sur le même Wi-Fi ; un lien de secours
 replié reste disponible dans le panneau. L'image TV passe en
-HLS, donc avec plus de retard que sur le téléphone. La galerie
+HLS, donc avec plus de retard que sur le téléphone. Sur une TV Philips Titan OS, ouvrez d'abord l'application « Casting by AirServer » sur la TV : sans elle au premier plan, la TV refuse le récepteur vidéo et le panneau vous le dit. La galerie
 DLNA reste pour les vidéos enregistrées, hors vol.

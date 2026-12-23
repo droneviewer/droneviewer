@@ -277,6 +277,14 @@ def _cast_all_devices(board_ip):
         by_ip[device["ip"]] = device
     for device in found.get("dial", []):
         by_ip.setdefault(device["ip"], device)
+    if not by_ip:
+        # La decouverte est parfois manquee du premier coup
+        # (box qui filtre le multicast) : un second tour DIAL.
+        try:
+            for device in _cast_discover_dial(board_ip, 3.5):
+                by_ip.setdefault(device["ip"], device)
+        except Exception:
+            pass
     return sorted(by_ip.values(), key=lambda d: d["name"].lower())
 
 
@@ -392,7 +400,9 @@ def _cast_wait(sock, wanted, seconds=15):
             return payload
         if payload.get("type") in ("LOAD_FAILED", "LAUNCH_ERROR",
                                    "INVALID_REQUEST"):
-            raise OSError(payload.get("type"))
+            reason = payload.get("reason") or ""
+            raise OSError(payload.get("type") +
+                          (":" + reason if reason else ""))
     raise OSError("TV sans reponse")
 
 
@@ -400,9 +410,21 @@ def cast_send_to(device, media_url):
     """Ouvre le recepteur media de la TV et lance le direct."""
     sock = _cast_connect(device)
     try:
+        app_id = CONF.get("DV_CAST_RECEIVER_APP_ID", "CC1AD845")
+        # Certaines TV (Philips Titan OS) repondent en Cast mais
+        # n'ouvrent le recepteur que si leur application
+        # d'ecoute est au premier plan (Casting by AirServer) :
+        # sinon disponibilite APP_UNAVAILABLE et LAUNCH_ERROR
+        # NOT_FOUND. On le dit clairement au lieu d'echouer muet.
         _cast_send(sock, CAST_NS_RECEIVER, {
-            "type": "LAUNCH", "requestId": 1,
-            "appId": CONF.get("DV_CAST_RECEIVER_APP_ID", "CC1AD845")})
+            "type": "GET_APP_AVAILABILITY", "requestId": 0,
+            "appId": [app_id]})
+        avail = _cast_wait(sock, ("GET_APP_AVAILABILITY",), 8)
+        if (avail.get("availability") or {}).get(app_id) != \
+                "APP_AVAILABLE":
+            raise OSError("APP_UNAVAILABLE")
+        _cast_send(sock, CAST_NS_RECEIVER, {
+            "type": "LAUNCH", "requestId": 1, "appId": app_id})
         status = _cast_wait(sock, ("RECEIVER_STATUS",))
         apps = (status.get("status") or {}).get("applications") or []
         if not apps:
@@ -727,9 +749,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 print("droneviewer-portal: envoi TV refuse :",
                       exc, flush=True)
-                self._send(502, json.dumps(
-                    {"error": "La TV n'a pas pris la vidéo."}),
-                    "application/json")
+                if "APP_UNAVAILABLE" in str(exc) or \
+                        "NOT_FOUND" in str(exc):
+                    message = ("Ouvrez « Casting by AirServer » "
+                               "sur la TV, puis réessayez.")
+                else:
+                    message = "La TV n'a pas pris la vidéo. Réessayez."
+                self._send(502, json.dumps({"error": message}),
+                           "application/json")
 
     def _proxy_cast_hls(self, head_only=False):
         """Flux HLS du direct pour Chromecast / Android TV.

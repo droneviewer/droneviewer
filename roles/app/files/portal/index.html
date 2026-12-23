@@ -882,7 +882,8 @@ async function castSend(device) {
   } catch (e) {
     castFallback.hidden = false;
     castUrlEl.textContent = castHlsUrl();
-    castShow("La TV n'a pas pris la vidéo. Réessayez.");
+    castShow((e && e.message) ||
+      "La TV n'a pas pris la vidéo. Réessayez.");
   } finally { castBusy = false; }
 }
 
