@@ -225,11 +225,11 @@ def _is_ip(identity):
 def _allowed_identity(identity):
     """Identite acceptable pour un certificat auto-signe local.
 
-    Les noms publics syntaxiquement valides sont acceptes pour
-    rester coherent avec une URL deja requetee, mais la
-    generation dynamique est bornee plus bas en nombre total et
-    en frequence : un balayage de noms ne peut ni remplir la
-    carte ni la faire generer sans fin.
+    Aucun nom public : seuls le nom seul, les suffixes locaux
+    probables, le nom Tailscale et les noms explicitement
+    configures par l'operateur sont acceptes. La generation
+    dynamique reste bornee plus bas en nombre total et en
+    frequence, contre les balayages de noms.
     """
     if not identity or len(identity) > 253:
         return False
@@ -237,7 +237,16 @@ def _allowed_identity(identity):
         address = ipaddress.ip_address(identity)
         return not (address.is_unspecified or address.is_multicast)
     labels = identity.split(".")
-    return all(label and len(label) <= 63 for label in labels)
+    if not all(label and len(label) <= 63 for label in labels):
+        return False
+    if len(labels) == 1:
+        return True
+    if identity.endswith((".local", ".home", ".lan", ".box",
+                          ".internal", ".ts.net")):
+        return True
+    configured = [_identity(value) for value in _split_conf(
+        "DV_CERT_KNOWN_HOSTS", "")]
+    return identity in configured
 
 
 def _add_identity(result, value):
@@ -305,11 +314,14 @@ def known_identities():
         short = socket.gethostname().split(".", 1)[0] or short
     except Exception:
         pass
-    for suffix in ("local", "home"):
+    _add_identity(result, short)
+    for suffix in ("local", "home", "lan", "box", "internal"):
         _add_identity(result, "%s.%s" % (short, suffix))
     for value in _split_conf(
             "DV_CERT_KNOWN_HOSTS",
-            "droneviewer.local,droneviewer.home,localhost"):
+            "droneviewer,droneviewer.local,droneviewer.home,"
+            "droneviewer.lan,droneviewer.box,"
+            "droneviewer.internal,localhost"):
         _add_identity(result, value)
     for value in _split_conf(
             "DV_CERT_KNOWN_IPS",

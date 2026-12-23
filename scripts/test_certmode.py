@@ -18,7 +18,7 @@ certmode.CONF.update({
     "DV_CERT_KEY_FILE": tmp + "/cert-key.pem",
     "DV_LOCAL_HOSTNAME": "droneviewer.local",
     "DV_AP_IP": "192.168.4.1",
-    "DV_CERT_KNOWN_HOSTS": "droneviewer.local,droneviewer.home,localhost",
+    "DV_CERT_KNOWN_HOSTS": "droneviewer,droneviewer.local,droneviewer.home,droneviewer.lan,droneviewer.box,droneviewer.internal,localhost",
     "DV_CERT_KNOWN_IPS": "192.168.4.1,192.168.1.23,100.123.209.85",
     "DV_CERT_MAX_NAMES": "32",
     "DV_RUN_DIR": tmp,
@@ -67,7 +67,9 @@ assert ctx is not None and "provisionné" in state, state
 # avant la premiere requete : home ne doit plus recevoir le
 # certificat de local, client et Tailscale sont couverts.
 known = certmode.known_identities()
-for identity in ("droneviewer.local", "droneviewer.home",
+for identity in ("droneviewer", "droneviewer.local",
+                 "droneviewer.home", "droneviewer.lan",
+                 "droneviewer.box", "droneviewer.internal",
                  "192.168.4.1", "192.168.1.23",
                  "droneviewer.example.ts.net", "100.123.209.85"):
     assert identity in known, (identity, known)
@@ -104,7 +106,11 @@ assert fake.context is certmode._context_cache["192.168.1.23"]
 assert certmode._certificate_count() == before
 # Plafond atteint : un nouveau nom ne genere plus rien.
 certmode.CONF["DV_CERT_MAX_NAMES"] = str(before)
+assert certmode._identity_context("nouveau.lan") is None
+# Aucun nom public, meme sous le plafond.
+certmode.CONF["DV_CERT_MAX_NAMES"] = "32"
 assert certmode._identity_context("nouveau.example.net") is None
+assert certmode._certificate_count() == before
 assert certmode._certificate_count() == before
 certmode.CONF["DV_CERT_MAX_NAMES"] = "32"
 
