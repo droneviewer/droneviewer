@@ -2342,20 +2342,20 @@ def _recovery_watcher():
 def cert_info_html():
     """Gestion du certificat, trois choix sobres.
 
-    Pas de certificat : situation actuelle, rien de particulier.
-    Auto-signe : genere sur la carte, local seulement, aucune
-    synchro serveur, avertissement navigateur. Standard : toutes
-    fonctions sans alerte, choix grise, coming soon.
+    HTTP et HTTPS ecoutent toujours, provisionnes d'avance quel
+    que soit le choix coche et le mode Wi-Fi. Le choix regle les
+    liens proposes : aucun en none, liens HTTPS operateur et
+    masque en selfsigned, standard grise coming soon.
     """
     kind = certmode.mode()
     _ctx, state = certmode.https_context()
     rows = [
         ("none", "Pas de certificat",
-         "situation actuelle, perte de fonctionnalités liée aux "
-         "exigences des navigateurs", False),
+         "spectateurs en HTTP sans alerte, aucun lien HTTPS "
+         "proposé, l'écoute HTTPS reste provisionnée", False),
         ("selfsigned", "Certificat auto-signé",
-         "valable localement seulement, messages pouvant "
-         "perturber la confiance des spectateurs", False),
+         "liens HTTPS proposés à l'opérateur et au masque, "
+         "alerte du navigateur, spectateurs en HTTP", False),
         ("standard", "Certificat standard",
          "toutes fonctionnalités sans alertes — coming soon",
          True),
@@ -2461,8 +2461,9 @@ def save_admin_expose_port(expose):
 
 
 def restart_portal_soon():
-    """Redémarre le portail après la réponse HTTP, pour appliquer
-    le choix de certificat. Flux vidéo et admin non touchés."""
+    """Redémarre le portail après la réponse HTTP, seulement si
+    l'écoute HTTPS provisionnée ne répond pas encore. Flux vidéo
+    et admin non touchés."""
     cmd = "sleep 1; systemctl restart droneviewer-portal.service"
     r = subprocess.run(
         ["systemd-run", "--unit=droneviewer-portal-restart",
@@ -4961,10 +4962,10 @@ class Handler(BaseHTTPRequestHandler):
             self._flash_msg = ("Accès admin enregistré, "
                                "redémarrage de l'admin…")
         elif path == "/cert-mode":
-            # Trois choix sobres, persistant durable. Auto-signe :
-            # genere sur la carte, local seulement. Standard :
-            # grise, coming soon, refuse aussi cote serveur.
-            # Le portail redemarre seul, flux et admin intacts.
+            # Trois choix sobres, persistant durable. L'ecoute
+            # HTTPS est deja provisionnee quel que soit le choix :
+            # enregistrer ne bascule rien et ne redemarre pas le
+            # portail, sauf si HTTPS ne repond pas encore.
             kind = get("cert_mode")
             if kind == "standard":
                 self._redirect(False, "Certificat standard : "
@@ -4974,19 +4975,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._redirect(False, "Choix de certificat "
                                       "inconnu, rien effectué.")
                 return
-            if kind == "selfsigned":
-                ok, message = certmode.ensure_selfsigned()
-                if not ok:
-                    self._redirect(False, message)
-                    return
+            ok, message = certmode.ensure_selfsigned()
+            if not ok:
+                self._redirect(False, message)
+                return
             certmode.save_mode(kind)
-            restart_portal_soon()
+            try:
+                with socket.create_connection(
+                        ("127.0.0.1", certmode.https_port()),
+                        timeout=1):
+                    pass
+            except OSError:
+                restart_portal_soon()
             self._flash_msg = {
-                "none": "Pas de certificat : HTTP local "
-                        "seulement.",
-                "selfsigned": "Certificat auto-signé : HTTPS "
-                              "local après redémarrage du "
-                              "portail.",
+                "none": "Choix enregistré : spectateurs en HTTP, "
+                        "HTTPS reste provisionné sans lien proposé.",
+                "selfsigned": "Choix enregistré : liens HTTPS "
+                              "proposés à l'opérateur et au masque, "
+                              "spectateurs en HTTP.",
                 "standard": "Certificat standard : "
                             "coming soon.",
             }[kind]

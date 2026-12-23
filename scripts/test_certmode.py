@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Choix certificat : none, auto-signe local, standard en attente.
+"""HTTPS provisionne d'avance quel que soit le choix coche.
 Aucun domaine ni certificat personnel, tout en repertoire jetable."""
 import os
 import sys
@@ -21,10 +21,13 @@ certmode.CONF.update({
     "DV_HTTPS_PORT": "8443",
 })
 
-# Defaut : pas de certificat, situation actuelle.
+# Defaut none : HTTPS ecoute quand meme, provisionne d'avance,
+# seul le lien propose depend du choix.
 assert certmode.mode() == "none"
 ctx, state = certmode.https_context()
-assert ctx is None and "HTTP local" in state, state
+assert ctx is not None and "provisionné" in state, state
+assert os.path.isfile(tmp + "/selfsigned-cert.pem")
+assert oct(os.stat(tmp + "/selfsigned-key.pem").st_mode)[-3:] == "600"
 
 # Auto-signe : genere localement, cle 600, contexte TLS charge.
 ok, message = certmode.ensure_selfsigned()
@@ -39,11 +42,12 @@ assert ctx is not None and "auto-signé" in state, state
 ok, message = certmode.ensure_selfsigned()
 assert ok and "déjà" in message, message
 
-# Standard : choix grise coming soon, HTTPS en attente.
+# Standard : choix grise coming soon, refuse a l'enregistrement,
+# l'ecoute HTTPS reste sur l'auto-signe provisionne.
 certmode.save_mode("standard")
 assert certmode.mode() == "standard"
 ctx, state = certmode.https_context()
-assert ctx is None and "coming soon" in state, state
+assert ctx is not None and "provisionné" in state, state
 
 # Retour none, persistance relue depuis le fichier operateur.
 certmode.save_mode("none")
@@ -61,4 +65,4 @@ for mode in ("none", "selfsigned"):
     assert ("volontairement" in bloc) == (mode == "selfsigned"), bloc
 certmode.save_mode("none")
 
-print("certificat : 3 modes OK, auto-signe local, standard en attente, bloc admin rendu")
+print("certificat : HTTPS provisionne quel que soit le choix, cle 600, bloc admin rendu")

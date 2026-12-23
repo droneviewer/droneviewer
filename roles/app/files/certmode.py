@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
-"""Choix du certificat HTTPS, trois modes sobres.
+"""Certificat HTTPS provisionne d'avance, trois choix sobres.
 
-- none : pas de certificat, situation actuelle, HTTP local seul.
-  Certaines fonctions navigateur exigent un contexte securise
-  (capteurs SBS, geolocalisation) et restent donc limitees.
-- selfsigned : certificat auto-signe genere sur la carte, valable
-  localement seulement, aucune synchronisation serveur. Le
-  navigateur affiche un avertissement, puis le contexte devient
-  securise pour les capteurs et la geolocalisation.
+HTTP et HTTPS ecoutent toujours, en mode point d'acces comme en
+mode client, quel que soit le choix coche dans l'admin. Le choix
+regle le comportement propose, pas l'existence de l'ecoute :
+
+- none : spectateurs en HTTP sans alerte, aucun lien HTTPS
+  propose. L'adresse HTTPS repond quand meme si on la saisit.
+- selfsigned : liens HTTPS proposes a l'operateur et au masque,
+  avec l'alerte du navigateur, puis contexte securise pour les
+  capteurs SBS et la geolocalisation. Spectateurs toujours HTTP.
 - standard : certificat standard, toutes fonctions sans alerte.
   Choix grise dans l'admin, coming soon, refuse cote serveur.
-  Aucun certificat ni domaine personnel dans le projet public :
-  mecanisme generique seulement.
+
+Le certificat auto-signe est genere sur la carte au demarrage du
+portail s'il manque ou est perime, valable localement seulement,
+aucune synchronisation serveur, cle locale jamais exportee.
+Aucun certificat ni domaine personnel dans le projet public :
+mecanisme generique seulement.
 
 Le portail captif reste en HTTP : c'est lui que les telephones
-ouvrent tout seuls. HTTPS s'ajoute sur son propre port, meme
-page, meme admin par /admin, meme recuperation par /recovery.
-Le flux video n'est pas touche.
+ouvrent tout seuls, jamais redirige vers HTTPS. HTTPS ecoute sur
+son propre port, meme page, meme admin par /admin, meme
+recuperation par /recovery. Le flux video n'est pas touche.
 """
 import os
 import pwd
@@ -27,6 +33,11 @@ import dvconfig
 
 CONF = dvconfig.CONF
 MODES = ("none", "selfsigned", "standard")
+# Ancien emplacement auto-signe (avant provisionnement permanent) :
+# reutilise tel quel s'il est encore valide, pour ne pas changer
+# l'empreinte deja acceptee par les navigateurs de l'operateur.
+LEGACY_SELF = ("/etc/droneviewer/selfsigned-cert.pem",
+               "/etc/droneviewer/selfsigned-key.pem")
 
 
 def _conf(key, default):
@@ -67,9 +78,9 @@ def paths(kind):
     """(certificat, cle) selon le mode, emplacements de la config."""
     if kind == "selfsigned":
         return (_conf("DV_CERT_SELF_FILE",
-                      "/etc/droneviewer/selfsigned-cert.pem"),
+                      "/var/lib/droneviewer/tls/selfsigned-cert.pem"),
                 _conf("DV_CERT_SELF_KEY_FILE",
-                      "/etc/droneviewer/selfsigned-key.pem"))
+                      "/var/lib/droneviewer/tls/selfsigned-key.pem"))
     return (_conf("DV_CERT_FILE", "/etc/droneviewer/cert.pem"),
             _conf("DV_CERT_KEY_FILE",
                   "/etc/droneviewer/cert-key.pem"))
@@ -124,6 +135,20 @@ def _cert_valid(cert):
     return r.returncode == 0
 
 
+def selfsigned_paths():
+    """Emplacement auto-signe effectif : l'ancien s'il est encore
+    valide et que le nouveau n'existe pas, sinon le configure,
+    dans les donnees persistantes que le portail peut ecrire."""
+    cert, key = paths("selfsigned")
+    if os.path.isfile(key) and _cert_valid(cert):
+        return cert, key
+    old_cert, old_key = LEGACY_SELF
+    if (old_cert, old_key) != (cert, key) \
+            and os.path.isfile(old_key) and _cert_valid(old_cert):
+        return old_cert, old_key
+    return cert, key
+
+
 def expiry(cert):
     """Date d'expiration AAAA-MM-JJ, ou chaine vide."""
     try:
@@ -144,14 +169,19 @@ def ensure_selfsigned():
     """Genere le certificat auto-signe sur la carte s'il manque
     ou est perime. Cle EC locale, jamais exportee, 600, lisible
     par le compte du portail. Retourne (ok, message sobre)."""
-    cert, key = paths("selfsigned")
+    cert, key = selfsigned_paths()
     if os.path.isfile(key) and _cert_valid(cert):
         return True, "Certificat auto-signé déjà présent."
     host = _conf("DV_LOCAL_HOSTNAME", "droneviewer.local")
     ap_ip = _conf("DV_AP_IP", "192.168.4.1")
     san = ("subjectAltName=DNS:%s,DNS:localhost,"
            "IP:%s,IP:127.0.0.1" % (host, ap_ip))
-    os.makedirs(os.path.dirname(cert), exist_ok=True)
+    os.makedirs(os.path.dirname(cert), mode=0o700, exist_ok=True)
+    if os.path.basename(os.path.dirname(cert)) == "tls":
+        try:
+            os.chmod(os.path.dirname(cert), 0o700)
+        except OSError:
+            pass
     tmp_cert = cert + ".tmp.%d" % os.getpid()
     tmp_key = key + ".tmp.%d" % os.getpid()
     try:
@@ -194,26 +224,29 @@ def standard_present():
 
 def https_context():
     """(contexte TLS, etat sobre) ou (None, raison sobre).
-    Ne leve jamais : sans HTTPS, le HTTP continue, garde-fou."""
+    HTTPS est provisionne d'avance : le certificat auto-signe est
+    genere ici s'il manque, quel que soit le choix coche et le
+    mode Wi-Fi. Ne leve jamais : si la generation echoue, le HTTP
+    continue, garde-fou."""
     kind = mode()
-    if kind == "none":
-        return None, "Pas de certificat : HTTP local seulement."
-    if kind == "standard" and not standard_present():
-        return None, ("Certificat standard : coming soon, "
-                      "HTTPS en attente.")
-    cert, key = paths(kind)
-    if not (os.path.isfile(cert) and os.path.isfile(key)):
-        return None, "Certificat absent : HTTPS en attente."
+    if kind == "standard" and standard_present():
+        cert, key = paths("standard")
+        label = "standard"
+    else:
+        ok, message = ensure_selfsigned()
+        if not ok:
+            return None, message + " HTTPS en attente, HTTP actif."
+        cert, key = selfsigned_paths()
+        label = "auto-signé provisionné d'avance, local seulement"
     try:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cert, key)
     except Exception:
-        return None, "Certificat illisible : HTTPS en attente."
-    label = ("auto-signé, local seulement"
-             if kind == "selfsigned" else "standard")
+        return None, "Certificat illisible : HTTPS en attente, HTTP actif."
     until = expiry(cert)
-    state = "HTTPS actif, certificat %s" % label
+    state = ("HTTP et HTTPS actifs, certificat %s, port %d"
+             % (label, https_port()))
     if until:
         state += ", jusqu'au " + until
     return ctx, state + "."

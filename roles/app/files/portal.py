@@ -952,9 +952,10 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     # Portail captif HTTP toujours : c'est lui que les telephones
-    # ouvrent tout seuls. HTTPS s'ajoute selon le choix certificat
-    # de l'admin, meme page et memes proxys, pour le contexte
-    # securise des navigateurs (capteurs SBS, geolocalisation).
+    # ouvrent tout seuls, jamais redirige vers HTTPS. HTTPS ecoute
+    # aussi toujours, provisionne d'avance quel que soit le choix
+    # certificat coche et le mode Wi-Fi, meme page et memes proxys,
+    # pour le contexte securise (capteurs SBS, geolocalisation).
     # Echec HTTPS : le HTTP continue, jamais l'inverse.
     ctx, state = certmode.https_context()
     print("droneviewer-portal:", state, flush=True)

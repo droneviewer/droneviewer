@@ -1,25 +1,33 @@
 # Certificat HTTPS — les trois choix de l'administration
 
+HTTP et HTTPS écoutent toujours, en mode point d'accès comme en
+mode client, quel que soit le choix coché dans l'admin. Le
+certificat auto-signé est provisionné d'avance sur la carte au
+démarrage du portail, généré localement s'il manque ou est
+périmé, clé en droits 600 jamais exportée. Le choix règle le
+comportement proposé, pas l'existence de l'écoute.
+
 Dans l'admin, onglet Système, rubrique « Certificat »,
 catégorie en soi :
 
-- **Pas de certificat** : situation actuelle, rien de
-  particulier. HTTP local seulement, perte de fonctionnalités
-  liée aux exigences des navigateurs (capteurs SBS,
-  géolocalisation).
-- **Certificat auto-signé** : généré sur la carte, valable
-  localement seulement, aucune synchronisation serveur. Le
-  navigateur affiche un avertissement pouvant perturber la
-  confiance des spectateurs, puis le contexte devient sécurisé.
+- **Pas de certificat** : les spectateurs restent en HTTP sans
+  alerte et aucun lien HTTPS n'est proposé, mais l'adresse
+  HTTPS sur le port 8443 répond si on la saisit.
+- **Certificat auto-signé** : l'administration et le menu
+  organisateur proposent volontairement les liens HTTPS pour
+  l'opérateur et la vue masque, avec l'alerte du navigateur à
+  accepter, puis le contexte devient sécurisé pour les capteurs
+  SBS et la géolocalisation. Les spectateurs restent en HTTP.
 - **Certificat standard** : toutes fonctionnalités sans
   alertes — coming soon. Choix grisé, indisponible.
 
 Le portail captif reste en HTTP, ouvert tout seul par les
-téléphones. HTTPS s'ajoute sur le port 8443, même page, admin
-par `/admin`, récupération par `/recovery`, capteurs SBS en
-contexte sécurisé. Aucun certificat, aucune clé et aucun
-domaine personnel dans le projet public : mécanisme générique
-seulement, clé auto-signée générée et gardée sur la carte.
+téléphones, et il n'est jamais redirigé vers le HTTPS
+auto-signé. HTTPS sert la même page, l'admin par `/admin` et la
+récupération par `/recovery`. Aucun certificat, aucune clé et
+aucun domaine personnel dans le projet public : mécanisme
+générique seulement, clé auto-signée générée et gardée sur la
+carte.
 
 ## Chaîne retenue
 
