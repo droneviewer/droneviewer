@@ -3,6 +3,7 @@
 Aucun domaine ni certificat personnel, tout en repertoire jetable."""
 import os
 import sys
+import subprocess
 import tempfile
 
 sys.path.insert(0, "roles/app/files")
@@ -19,7 +20,7 @@ certmode.CONF.update({
     "DV_LOCAL_HOSTNAME": "droneviewer.local",
     "DV_AP_IP": "192.168.4.1",
     "DV_CERT_KNOWN_HOSTS": "droneviewer,droneviewer.local,droneviewer.home,droneviewer.lan,droneviewer.box,droneviewer.internal,localhost",
-    "DV_CERT_KNOWN_IPS": "192.168.4.1,192.168.1.23,100.123.209.85",
+    "DV_CERT_KNOWN_IPS": "192.168.1.23,100.123.209.85",
     "DV_CERT_MAX_NAMES": "32",
     "DV_CERT_SELF_DAYS": "36500",
     "DV_CERT_RENEW_BEFORE_DAYS": "30",
@@ -85,6 +86,32 @@ assert certmode._cert_sans(home_cert) == {"droneviewer.home"}
 assert certmode._ensure_identity("droneviewer.local")[0] == \
     tmp + "/selfsigned-cert.pem"
 
+# Adresse AP fixe et maitrisee : provisionnee meme absente de
+# DV_CERT_KNOWN_IPS, avec SAN IP exact et duree tres longue.
+# Un ancien certificat court couvrant 192.168.4.1 est remplace
+# pour cette adresse par un certificat dedie de 100 ans.
+assert "192.168.4.1" in certmode.known_identities()
+ap_pair = certmode._ensure_identity("192.168.4.1")
+assert ap_pair and certmode._covers(ap_pair[0], "192.168.4.1")
+assert int(certmode.expiry(ap_pair[0])[:4]) >= 2120
+subprocess.run(
+    ["openssl", "req", "-x509", "-key",
+     tmp + "/selfsigned-key.pem", "-days", "825",
+     "-out", tmp + "/selfsigned-cert.pem",
+     "-subj", "/CN=droneviewer.local",
+     "-addext",
+     "subjectAltName=DNS:droneviewer.local,IP:192.168.4.1"],
+    check=True, capture_output=True)
+certmode._valid_cache.clear()
+certmode._sans_cache.clear()
+certmode._context_cache.pop("192.168.4.1", None)
+ap_pair = certmode._ensure_identity("192.168.4.1")
+ap_cert, ap_key = certmode._identity_paths("192.168.4.1")
+assert ap_pair == (ap_cert, ap_key), ap_pair
+assert certmode._cert_sans(ap_cert) == {"192.168.4.1"}
+assert int(certmode.expiry(ap_cert)[:4]) >= 2120
+assert oct(os.stat(ap_key).st_mode)[-3:] == "600"
+
 # SNI : le nom demande choisit son certificat ; sans SNI, cas
 # d'une URL en adresse IP, l'adresse locale visee choisit.
 class FakeTls:
@@ -96,6 +123,9 @@ class FakeTls:
 fake = FakeTls("192.168.1.23")
 certmode._sni_callback(fake, "droneviewer.home", ctx)
 assert fake.context is certmode._context_cache["droneviewer.home"]
+fake = FakeTls("192.168.4.1")
+certmode._sni_callback(fake, None, ctx)
+assert fake.context is certmode._context_cache["192.168.4.1"]
 fake = FakeTls("100.123.209.85")
 certmode._sni_callback(fake, None, ctx)
 assert fake.context is certmode._context_cache["100.123.209.85"]
@@ -171,4 +201,4 @@ assert "https://droneviewer.example.net/" in bloc, bloc
 assert "droneviewer.local" not in bloc, bloc
 certmode.save_mode("none")
 
-print("certificat : HTTPS provisionne par nom/adresse, SNI coherent, 100 ans, regeneration expiration proche/corruption, cles 600, bloc admin rendu")
+print("certificat : HTTPS provisionne par nom/adresse, IP AP 192.168.4.1 dediee 100 ans, SNI et sans SNI coherents, regeneration expiration proche/corruption, cles 600, bloc admin rendu")

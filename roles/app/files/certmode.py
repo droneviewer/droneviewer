@@ -16,7 +16,7 @@ regle le comportement propose, pas l'existence de l'ecoute :
 Les certificats auto-signes sont generes sur la carte au
 demarrage du portail, avant la premiere requete HTTPS, pour les
 noms et adresses connus : nom local, nom du reseau maison, point
-d'acces, adresse cliente et nom/adresse Tailscale si detectables.
+d'acces 192.168.4.1, adresse cliente et nom/adresse Tailscale si detectables.
 Chaque nom demande en SNI recoit ensuite son propre certificat,
 coherent avec l'URL appelee ; une adresse IP sans SNI est servie
 selon l'adresse locale visee. Generation bornee en nombre et en
@@ -203,6 +203,29 @@ def _cert_valid(cert, key=None, renew_before=False):
     return valid
 
 
+def _ap_identity():
+    """Adresse fixe et maitrisee du point d'acces."""
+    return _identity(_conf("DV_AP_IP", "192.168.4.1"))
+
+
+def _cert_long_enough(cert):
+    """Vrai si la duree restante reste tres longue.
+
+    Sert a remplacer une fois, pour l'adresse AP maitrisee,
+    un ancien certificat court par le certificat ephemere de
+    100 ans par defaut, sans gestion dediee ensuite.
+    """
+    horizon = int(_cert_days() * 86400 * 0.9)
+    try:
+        r = subprocess.run(
+            ["openssl", "x509", "-noout", "-checkend",
+             str(horizon), "-in", cert],
+            capture_output=True, timeout=10)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
 def selfsigned_paths():
     """Emplacement auto-signe effectif : l'ancien s'il est encore
     valide et que le nouveau n'existe pas, sinon le configure,
@@ -365,9 +388,12 @@ def known_identities():
             "droneviewer.lan,droneviewer.box,"
             "droneviewer.internal,localhost"):
         _add_identity(result, value)
+    # Adresse AP fixe et maitrisee : toujours provisionnee
+    # d'avance, meme si la liste configurable des adresses
+    # connues est remplacee par l'operateur.
+    _add_identity(result, _ap_identity())
     for value in _split_conf(
-            "DV_CERT_KNOWN_IPS",
-            "%s,127.0.0.1" % _conf("DV_AP_IP", "192.168.4.1")):
+            "DV_CERT_KNOWN_IPS", "127.0.0.1"):
         _add_identity(result, value)
     _state_identities(result)
     _interface_identities(result)
@@ -516,15 +542,25 @@ def _ensure_identity(identity, dynamic=False):
         return None
     with _generation_lock:
         default_cert, default_key = selfsigned_paths()
+        # L'adresse AP est fixe et maitrisee : son certificat
+        # doit etre provisionne d'avance a tres long terme.
+        # Un ancien certificat court qui la couvre ne suffit
+        # donc pas, meme s'il reste valide quelques annees.
+        long_required = identity == _ap_identity()
         if os.path.isfile(default_key) \
                 and _cert_valid(default_cert, default_key, True) \
-                and _covers(default_cert, identity):
+                and _covers(default_cert, identity) \
+                and (not long_required
+                     or _cert_long_enough(default_cert)):
             return default_cert, default_key
         cert, key = _identity_paths(identity)
         if os.path.isfile(key) and _cert_valid(cert, key, True) \
-                and _covers(cert, identity):
+                and _covers(cert, identity) \
+                and (not long_required
+                     or _cert_long_enough(cert)):
             return cert, key
-        if _certificate_count() >= _max_certificates():
+        if _certificate_count() >= _max_certificates() \
+                and not long_required:
             return None
         if dynamic:
             now = time.monotonic()
