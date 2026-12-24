@@ -509,28 +509,51 @@ def _purge_pycache():
                   ignore_errors=True)
 
 
+def _repo_root(src_files):
+    """Racine du depot extrait, depuis roles/app/files :
+    files -> app -> roles -> racine (trois niveaux, pas quatre)."""
+    return os.path.dirname(os.path.dirname(os.path.dirname(
+        src_files)))
+
+
+def _require_archive(src_files):
+    """Verifie TOUT ce que l'installation va copier, avant la
+    moindre copie : un fichier manquant echoue ici, sans
+    demi-installation ni retour en arriere a faire."""
+    repo_root = _repo_root(src_files)
+    wiki_src = os.path.join(repo_root, "wiki")
+    for name in APP_FILES:
+        _require_file(os.path.join(src_files, name))
+    for name in PORTAL_FILES:
+        _require_file(os.path.join(src_files, "portal", name))
+    _require_file(os.path.join(src_files, "admin",
+                               "analytics.html"))
+    _require_file(os.path.join(wiki_src, "Home.md"))
+    _require_file(os.path.join(repo_root, "config",
+                               "droneviewer.conf"))
+    _require_file(os.path.join(src_files,
+                               "droneviewer-set-password"))
+    return repo_root, wiki_src
+
+
 def _install(src_files, version, commit=""):
     """Installe tout ou echoue : chaque fichier attendu doit
     etre present dans l'archive, chaque copie est atomique
     (temporaire + fsync + os.replace)."""
+    repo_root, wiki_src = _require_archive(src_files)
     os.makedirs(APP_DIR, exist_ok=True)
     os.makedirs(SBIN, exist_ok=True)
     for name in APP_FILES:
-        _atomic_copy(_require_file(os.path.join(src_files, name)),
+        _atomic_copy(os.path.join(src_files, name),
                      os.path.join(APP_DIR, name), 0o755)
     for name in PORTAL_FILES:
         _atomic_copy(
-            _require_file(os.path.join(src_files, "portal", name)),
+            os.path.join(src_files, "portal", name),
             os.path.join(PORTAL_DIR, name), 0o644)
     _atomic_copy(
-        _require_file(os.path.join(src_files, "admin",
-                                   "analytics.html")),
+        os.path.join(src_files, "admin", "analytics.html"),
         os.path.join(ADMIN_ASSETS, "analytics.html"), 0o644)
-    # Wiki embarque : les pages .md a la racine de la release.
-    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(src_files))))
-    wiki_src = os.path.join(repo_root, "wiki")
-    _require_file(os.path.join(wiki_src, "Home.md"))
+    # Wiki embarque : les pages .md du dossier wiki/ du depot.
     os.makedirs(WIKI_DIR, exist_ok=True)
     for name in sorted(os.listdir(wiki_src)):
         if name.endswith(".md"):
@@ -540,12 +563,10 @@ def _install(src_files, version, commit=""):
     # Les surcharges operateur /etc/droneviewer/droneviewer.conf et
     # les reglages enregistres (social.json...) ne sont pas touches.
     _atomic_copy(
-        _require_file(os.path.join(repo_root, "config",
-                                   "droneviewer.conf")),
+        os.path.join(repo_root, "config", "droneviewer.conf"),
         os.path.join(APP_DIR, "droneviewer.conf"), 0o644)
     _atomic_copy(
-        _require_file(os.path.join(src_files,
-                                   "droneviewer-set-password")),
+        os.path.join(src_files, "droneviewer-set-password"),
         os.path.join(SBIN, "droneviewer-set-password"), 0o755)
     _purge_pycache()
     _atomic_write(VERSION_FILE, (version + "\n").encode(), 0o644)

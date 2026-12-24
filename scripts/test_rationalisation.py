@@ -101,7 +101,67 @@ def test_updater():
         else:
             raise AssertionError("fichier manquant accepte")
     assert "bt_agent.py" in updater.APP_FILES
-    print("Updater HTTPS/hotes/extraction/fichier manquant : OK")
+    # Archive complete simulee, arborescence reelle du depot :
+    # la racine se deduit de roles/app/files en trois niveaux,
+    # le wiki et la config vivent a la racine. Regression du
+    # 24 dec : un niveau de trop cherchait wiki/Home.md a cote
+    # de l'archive, chaque mise a jour echouait et revenait en
+    # arriere, le compteur restait bloque sur les commits.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = os.path.join(tmp, "droneviewer-main")
+        src = os.path.join(root, "roles", "app", "files")
+        for name in updater.APP_FILES:
+            path = os.path.join(src, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").write("# test\n")
+        for name in updater.PORTAL_FILES:
+            path = os.path.join(src, "portal", name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "wb").write(b"x")
+        os.makedirs(os.path.join(src, "admin"), exist_ok=True)
+        open(os.path.join(src, "admin", "analytics.html"),
+             "w").write("<html></html>")
+        open(os.path.join(src, "droneviewer-set-password"),
+             "w").write("#!/bin/sh\n")
+        os.makedirs(os.path.join(root, "wiki"), exist_ok=True)
+        open(os.path.join(root, "wiki", "Home.md"),
+             "w").write("# Accueil\n")
+        os.makedirs(os.path.join(root, "config"), exist_ok=True)
+        open(os.path.join(root, "config", "droneviewer.conf"),
+             "w").write("# conf\n")
+        assert updater._repo_root(src) == root
+        found = updater._find_app_files(tmp)
+        assert found == src, found
+        repo_root, wiki_src = updater._require_archive(found)
+        assert repo_root == root
+        assert os.path.isfile(os.path.join(wiki_src, "Home.md"))
+        # Installation complete dans un prefixe de test.
+        saved = {name: getattr(updater, name) for name in (
+            "APP_DIR", "PORTAL_DIR", "WIKI_DIR", "ADMIN_ASSETS",
+            "SBIN", "VERSION_FILE", "COMMIT_FILE")}
+        try:
+            base = os.path.join(tmp, "install")
+            updater.APP_DIR = os.path.join(base, "app")
+            updater.PORTAL_DIR = os.path.join(base, "portal")
+            updater.WIKI_DIR = os.path.join(base, "wiki")
+            updater.ADMIN_ASSETS = os.path.join(base, "admin")
+            updater.SBIN = os.path.join(base, "sbin")
+            updater.VERSION_FILE = os.path.join(base, "version")
+            updater.COMMIT_FILE = os.path.join(
+                base, "installed-commit")
+            updater._install(found, "0.9.1", commit="abc1234")
+            assert open(updater.COMMIT_FILE).read().strip() \
+                == "abc1234"
+            assert os.path.isfile(os.path.join(
+                updater.WIKI_DIR, "Home.md"))
+            assert os.path.isfile(os.path.join(
+                updater.APP_DIR, "droneviewer.conf"))
+            assert os.path.isfile(os.path.join(
+                updater.APP_DIR, "updater.py"))
+        finally:
+            for name, value in saved.items():
+                setattr(updater, name, value)
+    print("Updater HTTPS/hotes/extraction/archive complete : OK")
 
 
 def test_scan():

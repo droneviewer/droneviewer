@@ -294,6 +294,20 @@ drone, ni le démarrage systemd complet. Une image assemblée en
 simulation n'est pas une image bootable validée : bootloader, noyau et
 firmware radio restent à éprouver sur la vraie carte.
 
+## Mise à jour qui échoue en silence (24 décembre 2026)
+
+Le bouton Mettre à jour a échoué plusieurs fois de suite sans que le
+compteur de commits en attente retombe : l'updater déduisait la racine
+du dépôt extrait de `roles/app/files` en remontant quatre niveaux au
+lieu de trois, donc il cherchait `wiki/Home.md` à côté de l'archive
+au lieu de dedans, échouait après avoir déjà copié le code, puis
+revenait proprement en arrière. Le retour en arrière a fait son
+travail, la carte n'a jamais été cassée, mais le message d'échec
+n'était visible que dans le journal. Leçons : vérifier la présence de
+tous les fichiers attendus avant la moindre copie, et tester
+l'installation complète sur une arborescence simulée fidèle au dépôt,
+pas seulement les fonctions isolées.
+
 ## Boucle vertueuse
 
 Si cette expérience vous a fait gagner du temps, partagez la vôtre :
