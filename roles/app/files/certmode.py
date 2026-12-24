@@ -21,7 +21,11 @@ Chaque nom demande en SNI recoit ensuite son propre certificat,
 coherent avec l'URL appelee ; une adresse IP sans SNI est servie
 selon l'adresse locale visee. Generation bornee en nombre et en
 frequence, valable localement seulement, aucune synchronisation
-serveur, cles locales jamais exportees.
+serveur, cles locales jamais exportees. Solution ephemere en
+attente du certificat standard du domaine : duree tres longue
+(100 ans par defaut), aucune gestion dediee, regeneration
+seulement si expiration proche, certificat illisible ou cle
+illisible/incoherente.
 Aucun certificat ni domaine personnel dans le projet public :
 mecanisme generique seulement.
 
@@ -143,20 +147,58 @@ def save_mode(value):
     _fsync_dir(path)
 
 
-def _cert_valid(cert):
-    """Certificat lisible et pas encore perime, avec cache."""
+def _cert_days():
+    """Duree des auto-signes ephemeres, tres longue par defaut."""
     try:
-        stamp = os.stat(cert).st_mtime_ns
+        return max(365, min(36500, int(_conf(
+            "DV_CERT_SELF_DAYS", "36500"))))
+    except ValueError:
+        return 36500
+
+
+def _renew_before_seconds():
+    try:
+        days = max(1, min(365, int(_conf(
+            "DV_CERT_RENEW_BEFORE_DAYS", "30"))))
+    except ValueError:
+        days = 30
+    return days * 86400
+
+
+def _cert_valid(cert, key=None, renew_before=False):
+    """Paire lisible, coherente et loin de l'expiration.
+
+    Pour l'auto-signe ephemere, renew_before fait regenerer
+    seulement dans le dernier mois (par defaut) ou si le
+    certificat, la cle ou leur correspondance est corrompu.
+    Le certificat standard reste servi jusqu'a son expiration.
+    """
+    try:
+        stamp = (os.stat(cert).st_mtime_ns,
+                 os.stat(key).st_mtime_ns if key else 0,
+                 renew_before)
     except OSError:
         return False
     cached = _valid_cache.get(cert)
     if cached and cached[0] == stamp:
         return cached[1]
+    horizon = _renew_before_seconds() if renew_before else 0
     r = subprocess.run(
-        ["openssl", "x509", "-noout", "-checkend", "0",
+        ["openssl", "x509", "-noout", "-checkend", str(horizon),
          "-in", cert],
         capture_output=True, timeout=10)
     valid = r.returncode == 0
+    if valid and key:
+        cert_pub = subprocess.run(
+            ["openssl", "x509", "-pubkey", "-noout", "-in", cert],
+            capture_output=True, timeout=10)
+        key_pub = subprocess.run(
+            ["openssl", "pkey", "-pubout", "-in", key],
+            capture_output=True, timeout=10)
+        valid = (cert_pub.returncode == 0
+                 and key_pub.returncode == 0
+                 and cert_pub.stdout == key_pub.stdout
+                 and bool(cert_pub.stdout))
     _valid_cache[cert] = (stamp, valid)
     return valid
 
@@ -166,11 +208,11 @@ def selfsigned_paths():
     valide et que le nouveau n'existe pas, sinon le configure,
     dans les donnees persistantes que le portail peut ecrire."""
     cert, key = paths("selfsigned")
-    if os.path.isfile(key) and _cert_valid(cert):
+    if os.path.isfile(key) and _cert_valid(cert, key, True):
         return cert, key
     old_cert, old_key = LEGACY_SELF
     if (old_cert, old_key) != (cert, key) \
-            and os.path.isfile(old_key) and _cert_valid(old_cert):
+            and os.path.isfile(old_key) and _cert_valid(old_cert, old_key, True):
         return old_cert, old_key
     return cert, key
 
@@ -421,13 +463,13 @@ def _generate(cert, key, identity, reuse_key=None):
             # nom/adresse : provisionnement rapide, confiance et
             # stockage identiques, aucune cle supplementaire.
             command = ["openssl", "req", "-x509", "-key", reuse_key,
-                       "-days", "825", "-out", tmp_cert,
+                       "-days", str(_cert_days()), "-out", tmp_cert,
                        "-subj", "/CN=" + identity[:64],
                        "-addext", san]
         else:
             command = ["openssl", "req", "-x509", "-newkey", "ec",
                        "-pkeyopt", "ec_paramgen_curve:prime256v1",
-                       "-nodes", "-days", "825",
+                       "-nodes", "-days", str(_cert_days()),
                        "-keyout", tmp_key, "-out", tmp_cert,
                        "-subj", "/CN=" + identity[:64],
                        "-addext", san]
@@ -475,11 +517,11 @@ def _ensure_identity(identity, dynamic=False):
     with _generation_lock:
         default_cert, default_key = selfsigned_paths()
         if os.path.isfile(default_key) \
-                and _cert_valid(default_cert) \
+                and _cert_valid(default_cert, default_key, True) \
                 and _covers(default_cert, identity):
             return default_cert, default_key
         cert, key = _identity_paths(identity)
-        if os.path.isfile(key) and _cert_valid(cert) \
+        if os.path.isfile(key) and _cert_valid(cert, key, True) \
                 and _covers(cert, identity):
             return cert, key
         if _certificate_count() >= _max_certificates():
@@ -492,7 +534,8 @@ def _ensure_identity(identity, dynamic=False):
             if len(_dynamic_generations) >= 6:
                 return None
             _dynamic_generations.append(now)
-        reuse = default_key if os.path.isfile(default_key) else None
+        reuse = default_key if os.path.isfile(default_key) \
+            and _cert_valid(default_cert, default_key, True) else None
         if not _generate(cert, key, identity, reuse_key=reuse):
             return None
         return cert, key
@@ -514,7 +557,7 @@ def ensure_selfsigned():
     provisionne d'avance chaque nom/adresse connu. Cles EC
     locales, jamais exportees, 600. Retourne (ok, message)."""
     cert, key = selfsigned_paths()
-    already = os.path.isfile(key) and _cert_valid(cert)
+    already = os.path.isfile(key) and _cert_valid(cert, key, True)
     if not already:
         host = _identity(_conf("DV_LOCAL_HOSTNAME",
                                "droneviewer.local")) \
@@ -533,7 +576,7 @@ def ensure_selfsigned():
             r = subprocess.run(
                 ["openssl", "req", "-x509", "-newkey", "ec",
                  "-pkeyopt", "ec_paramgen_curve:prime256v1",
-                 "-nodes", "-days", "825",
+                 "-nodes", "-days", str(_cert_days()),
                  "-keyout", tmp_key, "-out", tmp_cert,
                  "-subj", "/CN=" + host, "-addext", san],
                 capture_output=True, text=True, timeout=30)

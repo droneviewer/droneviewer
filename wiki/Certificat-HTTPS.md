@@ -16,7 +16,13 @@ local nouveau mais valide peut recevoir son certificat à la
 première requête, dans une limite de nombre et de fréquence qui
 empêche un balayage de noms de remplir la carte ; un nom public
 ne reçoit aucun certificat auto-signé. Clés en droits 600,
-générées et gardées sur la carte, jamais exportées. Le choix
+générées et gardées sur la carte, jamais exportées. Cette
+solution auto-signée est éphémère, en attente du certificat
+standard du domaine acquis, donc sa durée est très longue,
+100 ans par défaut, sans gestion dédiée : la carte ne régénère
+un certificat que si son expiration approche, à moins de
+30 jours par défaut, ou si le certificat ou sa clé devient
+illisible ou incohérent. Le choix
 règle le comportement proposé, pas l'existence de l'écoute.
 
 Dans l'admin, onglet Système, rubrique « Certificat »,

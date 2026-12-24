@@ -21,6 +21,8 @@ certmode.CONF.update({
     "DV_CERT_KNOWN_HOSTS": "droneviewer,droneviewer.local,droneviewer.home,droneviewer.lan,droneviewer.box,droneviewer.internal,localhost",
     "DV_CERT_KNOWN_IPS": "192.168.4.1,192.168.1.23,100.123.209.85",
     "DV_CERT_MAX_NAMES": "32",
+    "DV_CERT_SELF_DAYS": "36500",
+    "DV_CERT_RENEW_BEFORE_DAYS": "30",
     "DV_RUN_DIR": tmp,
     "DV_HTTPS_PORT": "443",
 })
@@ -114,6 +116,34 @@ assert certmode._certificate_count() == before
 assert certmode._certificate_count() == before
 certmode.CONF["DV_CERT_MAX_NAMES"] = "32"
 
+# Duree tres longue, sans gestion dediee : les certificats
+# provisionnes depassent largement un siecle d'usage du projet.
+assert int(certmode.expiry(home_cert)[:4]) >= 2120, certmode.expiry(home_cert)
+# Corruption : certificat ou cle illisible/incoherent declenche
+# une regeneration, sans attendre l'expiration.
+with open(home_cert, "w") as f:
+    f.write("corrompu\n")
+certmode._valid_cache.clear()
+pair = certmode._ensure_identity("droneviewer.home")
+assert pair and certmode._covers(pair[0], "droneviewer.home")
+with open(pair[1], "w") as f:
+    f.write("corrompu\n")
+certmode._valid_cache.clear()
+pair = certmode._ensure_identity("droneviewer.home")
+assert pair and certmode._cert_valid(pair[0], pair[1], True)
+# Expiration proche : un certificat d'un jour est renouvele
+# quand l'horizon de renouvellement est de trente jours.
+import subprocess
+subprocess.run(
+    ["openssl", "req", "-x509", "-key", pair[1], "-days", "1",
+     "-out", pair[0], "-subj", "/CN=droneviewer.home",
+     "-addext", "subjectAltName=DNS:droneviewer.home"],
+    check=True, capture_output=True)
+certmode._valid_cache.clear()
+certmode._sans_cache.clear()
+pair = certmode._ensure_identity("droneviewer.home")
+assert int(certmode.expiry(pair[0])[:4]) >= 2120, certmode.expiry(pair[0])
+
 # Retour none, persistance relue depuis le fichier operateur.
 certmode.save_mode("none")
 assert certmode.mode() == "none"
@@ -141,4 +171,4 @@ assert "https://droneviewer.example.net/" in bloc, bloc
 assert "droneviewer.local" not in bloc, bloc
 certmode.save_mode("none")
 
-print("certificat : HTTPS provisionne par nom/adresse, SNI coherent, cles 600, bloc admin rendu")
+print("certificat : HTTPS provisionne par nom/adresse, SNI coherent, 100 ans, regeneration expiration proche/corruption, cles 600, bloc admin rendu")
