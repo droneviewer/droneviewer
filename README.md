@@ -40,8 +40,8 @@ flux et le redistribue localement.
 
 ## Intention
 
-Un vol de drone est souvent contemplatif pour le pilote et passif pour les
-accompagnants, qui ne voient qu’un point dans le ciel. L’intention de
+Un vol de drone est souvent solitaire pour le pilote, et contemplatif et
+passif pour les accompagnants, qui ne voient qu’un point dans le ciel. L’intention de
 droneviewer est simple : **rendre le vol convivial et moins égoïste**, en
 partageant le retour caméra avec les personnes présentes, sur leurs propres
 appareils, sans friction.
