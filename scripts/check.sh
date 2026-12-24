@@ -22,6 +22,8 @@ echo "== Certificat, trois choix =="
 python3 scripts/test_certmode.py
 echo "== Rationalisation (Range, CSRF, updater, scan, recorder, cast) =="
 python3 scripts/test_rationalisation.py
+echo "== Moteur vidéo MediaMTX et segment rapide =="
+python3 scripts/test_video_engine.py
 echo "== Deconnexion admin =="
 python3 scripts/test_logout.py
 echo "== Serveur social (tests) =="

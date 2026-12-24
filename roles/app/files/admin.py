@@ -3364,7 +3364,7 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
 <button>Enregistrer les réglages</button></form>
-<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés.</p>
+<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement.</p>
 </details>
 <details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…)</summary>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
@@ -3457,7 +3457,7 @@ pollUpd();setInterval(pollUpd,3000);
 <p>Flux <b>DrVr</b> — droneviewer, côté masque VR. Adresse RTMP
 personnalisée à saisir dans l'application de vol :
 <code>{rtmp_ap_url}</code> (en mode AP) ou
-<code>{rtmp_local_url}</code> (en mode client).</p></details>
+<code>{rtmp_local_url}</code> (en mode client).</p><p>MediaMTX sert au test comparatif du direct. Enregistrement, relais, démo et Cast restent avec go2rtc.</p></details>
 <details class="card" style="order:3"><summary id="services">Services techniques</summary>
 <p>Bluetooth arrêté pendant un flux ; démarrage forcé ici si
 besoin. Le DLNA (galerie sur TV) est dans l'onglet Direct.</p>

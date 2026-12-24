@@ -54,7 +54,7 @@ Voir `group_vars/all.example.yml` commenté : utilisateur, interface Wi-Fi, SSID
 - NetworkManager/systemd-networkd sont désactivés car droneviewer pilote hostapd/wpa_supplicant/dhcpcd lui-même : n'appliquez pas sur une machine dont le réseau doit rester géré autrement.
 - Le flux DJI réel, la thermique et la portée radio dépendent du matériel, pas du playbook.
 - Épinglez les checksums des binaires go2rtc/MediaMTX depuis les releases officielles avant production.
-- MediaMTX est une alternative, pas un moteur livré prêt : son binaire et `/etc/droneviewer/mediamtx.yml` doivent être installés et vérifiés avant de basculer le moteur dans l'admin. Sans eux, la bascule échoue et il faut revenir à go2rtc.
+- MediaMTX est une alternative de test comparatif : Ansible et le script d'installation rendent `/etc/droneviewer/mediamtx.yml`, mais son binaire doit être installé et vérifié avant de basculer le moteur dans l'admin. Sans lui, la bascule échoue et il faut revenir à go2rtc. Enregistrement, relais, démo et Cast restent avec go2rtc.
 
 ## Licence
 Code sous licence MIT, documentation sous CC BY 4.0 (voir `LICENSE` et `LICENSE-docs.md` dans le dépôt principal).

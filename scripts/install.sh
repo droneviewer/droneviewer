@@ -196,6 +196,10 @@ render() {
     -e "s|{{ droneviewer_go2rtc_port | default(1984) }}|$DV_GO2RTC_PORT|g" \
     -e "s|{{ droneviewer_rtsp_port | default(8554) }}|$DV_RTSP_PORT|g" \
     -e "s|{{ droneviewer_rtmp_port | default(1935) }}|$DV_RTMP_PORT|g" \
+    -e "s|{{ droneviewer_mediamtx_api_port | default(9997) }}|$DV_MEDIAMTX_API_PORT|g" \
+    -e "s|{{ droneviewer_mediamtx_hls_port | default(8888) }}|$DV_MEDIAMTX_HLS_PORT|g" \
+    -e "s|{{ droneviewer_mediamtx_whep_port | default(8889) }}|$DV_MEDIAMTX_WHEP_PORT|g" \
+    -e "s|{{ droneviewer_mediamtx_ice_udp_port | default(8189) }}|$DV_MEDIAMTX_ICE_UDP_PORT|g" \
     "$1"
 }
 # Aucun Jinja résiduel dans un fichier rendu : un gabarit non
@@ -222,6 +226,13 @@ render "$TEMPLATES/video/templates/go2rtc.yaml.j2" \
   > /etc/droneviewer/go2rtc.yaml
 check_rendered /etc/droneviewer/go2rtc.yaml
 chmod 0644 /etc/droneviewer/go2rtc.yaml
+# MediaMTX reste basculable pour comparaison : sa configuration est
+# rendue aussi, sans chiffrement HTTP local ni certificat auto.*
+# a generer dans un repertoire protege du service.
+render "$TEMPLATES/video/templates/mediamtx.yml.j2" \
+  > /etc/droneviewer/mediamtx.yml
+check_rendered /etc/droneviewer/mediamtx.yml
+chmod 0644 /etc/droneviewer/mediamtx.yml
 
 # Réseaux connus : jamais écrasés, aucun secret dans ce script.
 if [ ! -e /etc/droneviewer/known-networks.json ]; then

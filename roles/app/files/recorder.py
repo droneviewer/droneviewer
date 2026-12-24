@@ -14,7 +14,9 @@ import http.client
 import json
 import os
 import shutil
+import socket
 import subprocess
+import threading
 import time
 
 import dvconfig
@@ -177,6 +179,21 @@ def producer_active():
         return False
 
 
+def _stop_reason():
+    """Raison de fermer le segment en cours, ou chaine vide.
+
+    Le segment ne doit pas rester invisible jusqu'a sa duree
+    nominale quand le flux s'arrete, quand l'operateur decoche
+    l'enregistrement ou quand le moteur bascule. Deux controles
+    consecutifs evitent de fermer sur un hoquet de l'API locale.
+    """
+    if not load_config().get("enabled"):
+        return "recording disabled"
+    if demo_active():
+        return "demo started"
+    return ""
+
+
 def record_segment(cfg):
     seg = max(15, min(300, int(cfg.get("segment_sec") or 120)))
     name = time.strftime("drone-%Y%m%d-%H%M%S.mp4")
@@ -184,43 +201,91 @@ def record_segment(cfg):
     final = os.path.join(MEDIA, name)
     cleanup_orphan_parts(max_age_sec=seg + 180)
     conn = http.client.HTTPConnection(*GO2RTC, timeout=seg + 30)
-    written = 0
-    since_check = 0
+    state = {"written": 0, "error": None, "reserve": False}
+    stop = threading.Event()
+
+    def reader(resp):
+        since_check = 0
+        try:
+            with open(part, "wb") as f:
+                while not stop.is_set():
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    # Bounded, live-first: if the SD stalls, this
+                    # write blocks only the recorder, never the
+                    # viewers; the socket buffer drops recording
+                    # data, not live data.
+                    f.write(chunk)
+                    state["written"] += len(chunk)
+                    since_check += len(chunk)
+                    if since_check >= 4194304:
+                        since_check = 0
+                        if shutil.disk_usage(MEDIA).free < RESERVE:
+                            state["reserve"] = True
+                            break
+                if state["written"] > 65536:
+                    # fsync en fin de segment seulement : durable
+                    # apres coupure, sans ralentir l'ecriture du flux.
+                    f.flush()
+                    os.fsync(f.fileno())
+        except Exception as e:
+            # Fermeture volontaire par le fil de surveillance :
+            # l'erreur de lecture qui suit n'est pas un echec du
+            # segment, le partiel deja recu doit etre conserve.
+            if not stop.is_set():
+                state["error"] = e
+
     try:
-        conn.request("GET", "/api/stream.mp4?src=%s&duration=%d" % (CONF["DV_STREAM_NAME"], seg))
+        conn.request(
+            "GET", "/api/stream.mp4?src=%s&duration=%d"
+            % (CONF["DV_STREAM_NAME"], seg))
         resp = conn.getresponse()
         if resp.status != 200:
             log("go2rtc mp4 HTTP", resp.status)
             return False
-        with open(part, "wb") as f:
-            while True:
-                chunk = resp.read(65536)
-                if not chunk:
+        log("recording", name, "segment", seg, "s")
+        worker = threading.Thread(target=reader, args=(resp,),
+                                  daemon=True)
+        worker.start()
+        deadline = time.monotonic() + seg + 30
+        missing = 0
+        reason = ""
+        while worker.is_alive() and time.monotonic() < deadline:
+            worker.join(2)
+            if not worker.is_alive():
+                break
+            reason = _stop_reason()
+            if reason:
+                break
+            if producer_active():
+                missing = 0
+            else:
+                missing += 1
+                if missing >= 2:
+                    reason = "stream stopped"
                     break
-                # Bounded, live-first: if the SD stalls, this write
-                # blocks only the recorder, never the viewers; the
-                # socket buffer drops recording data, not live data.
-                f.write(chunk)
-                written += len(chunk)
-                since_check += len(chunk)
-                if since_check >= 4194304:
-                    since_check = 0
-                    if demo_active():
-                        log("demo started, discarding segment")
-                        written = 0
-                        break
-                    if shutil.disk_usage(MEDIA).free < RESERVE:
-                        log("reserve reached, stopping segment")
-                        break
-            if written > 65536:
-                # fsync en fin de segment seulement : durable
-                # apres coupure, sans ralentir l'ecriture du flux.
-                f.flush()
-                os.fsync(f.fileno())
+        if worker.is_alive():
+            if not reason:
+                reason = "segment timeout"
+            log("closing segment:", reason)
+            stop.set()
+            try:
+                if conn.sock is not None:
+                    conn.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            conn.close()
+            worker.join(10)
     except Exception as e:
-        log("segment error", repr(e))
+        state["error"] = e
     finally:
         conn.close()
+    if state["reserve"]:
+        log("reserve reached, stopping segment")
+    if state["error"] is not None:
+        log("segment error", repr(state["error"]))
+    written = state["written"]
     if written > 65536:
         os.replace(part, final)
         try:

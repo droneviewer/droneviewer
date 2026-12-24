@@ -537,6 +537,16 @@ def parse_range(header, size):
     return (start, min(end, size - 1), 206)
 
 
+def whep_target(engine):
+    """(port boucle locale, chemin WHEP) du moteur choisi."""
+    stream = urllib.parse.quote(CONF["DV_STREAM_NAME"], safe="")
+    if engine == "mediamtx":
+        return (dvconfig.get_int("DV_MEDIAMTX_WHEP_PORT", 8889),
+                "/" + stream + "/whep")
+    return (dvconfig.get_int("DV_GO2RTC_PORT", 1984),
+            "/api/webrtc?src=" + stream)
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 20  # un client lent ne garde pas un fil pour toujours
 
@@ -754,15 +764,26 @@ class Handler(BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8"))
 
     def _proxy_whep(self):
-        """Same-origin WHEP proxy to go2rtc (127.0.0.1:1984): the portal
-        page never calls another port, so no CORS allowance is needed
-        whatever IP/name the board has (AP, LAN, .local, .home)."""
+        """Same-origin WHEP proxy to the selected video engine.
+
+        The portal page never calls another port, so no CORS
+        allowance is needed whatever IP/name the board has (AP,
+        LAN, .local, .home). go2rtc and MediaMTX both stay behind
+        this proxy; only their loopback WHEP endpoints differ.
+        """
         body = self._read_body(MAX_PROXY_BYTES)
         if body is None:
             return
-        conn = http.client.HTTPConnection("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984), timeout=10)
+        config = {}
         try:
-            conn.request("POST", "/api/webrtc?src=" + CONF["DV_STREAM_NAME"],
+            with open(CONF["DV_ETC_DIR"] + "/config.json") as f:
+                config = json.load(f)
+        except Exception:
+            pass
+        port, path = whep_target(config.get("video_engine"))
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            conn.request("POST", path,
                          body=body,
                          headers={"Content-Type": "application/sdp"})
             resp = conn.getresponse()

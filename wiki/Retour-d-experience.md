@@ -15,7 +15,13 @@ ni réseaux personnels, ni secrets.
   une latence faible. go2rtc s’est révélé léger et rapide à servir une image
   à un spectateur qui arrive en cours de flux, grâce à son cache d’images
   clés. MediaMTX est une alternative crédible, mais il a refusé en WebRTC
-  un flux H.264 contenant des B-frames pendant les simulations.
+  un flux H.264 contenant des B-frames pendant les simulations. Au premier
+  test DJI réel, il ne démarrait même pas : chiffrement HTTP local laissé
+  implicite, il cherchait `auto.crt` dans le répertoire courant protégé
+  par systemd. La configuration rendue désactive donc explicitement ce
+  chiffrement local pour API, RTSP, RTMP, HLS et WebRTC, et le portail
+  relaie WHEP vers le moteur choisi. MediaMTX reste un test comparatif
+  du direct, pendant que go2rtc porte enregistrement, relais, démo et Cast.
 - **SBS côté spectateur.** Un seul flux décodé, dessiné deux fois dans le
   même canvas, recadrage « cover » centré sur le centre de l’image source :
   les deux yeux sont synchrones par construction, sans coût côté carte.

@@ -16,6 +16,8 @@
   when: droneviewer_video_engine == 'go2rtc'
 - name: Config go2rtc
   ansible.builtin.template: {src: go2rtc.yaml.j2, dest: /etc/droneviewer/go2rtc.yaml, mode: "0644"}
+- name: Config MediaMTX
+  ansible.builtin.template: {src: mediamtx.yml.j2, dest: /etc/droneviewer/mediamtx.yml, mode: "0644"}
 - name: MediaMTX (optionnel, archive officielle)
   ansible.builtin.debug: {msg: "Installez MediaMTX {{ droneviewer_mediamtx_version }} pour {{ dv_arch }} depuis les releases officielles, checksum epingle, si vous basculez le moteur."}
   when: droneviewer_video_engine == 'mediamtx'

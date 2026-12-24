@@ -1,0 +1,38 @@
+# droneviewer - MediaMTX (alternative basculable) : video sans son,
+# aucune piste audio exigee du flux RTMP {{ droneviewer_stream_name }}.
+# API, RTSP et HLS en boucle locale seulement. RTMP entrant et
+# WebRTC spectateurs restent ouverts sur le reseau local.
+# Chiffrement HTTP local explicitement desactive partout : sinon
+# MediaMTX cherche ou genere auto.crt/auto.key dans le repertoire
+# courant, protege par systemd, et refuse de demarrer. Le media
+# WebRTC lui-meme reste chiffre par le protocole WebRTC.
+logLevel: info
+logDestinations: [stdout]
+readTimeout: 10s
+writeTimeout: 10s
+api: true
+apiAddress: 127.0.0.1:{{ droneviewer_mediamtx_api_port | default(9997) }}
+apiEncryption: false
+metrics: false
+pprof: false
+playback: false
+rtsp: true
+rtspEncryption: false
+rtspAddress: 127.0.0.1:{{ droneviewer_rtsp_port | default(8554) }}
+rtmp: true
+rtmpEncryption: "no"
+rtmpAddress: :{{ droneviewer_rtmp_port | default(1935) }}
+hls: true
+hlsEncryption: false
+hlsAddress: 127.0.0.1:{{ droneviewer_mediamtx_hls_port | default(8888) }}
+hlsVariant: lowLatency
+hlsSegmentCount: 7
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+webrtc: true
+webrtcEncryption: false
+webrtcAddress: :{{ droneviewer_mediamtx_whep_port | default(8889) }}
+webrtcLocalUDPAddress: :{{ droneviewer_mediamtx_ice_udp_port | default(8189) }}
+srt: false
+paths:
+  {{ droneviewer_stream_name }}:
