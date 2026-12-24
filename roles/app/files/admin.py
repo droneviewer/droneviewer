@@ -3777,7 +3777,7 @@ if(wikiListLoaded)return;wikiListLoaded=true;
 fetch(location.pathname.replace(/\\/$/,"")+"/wiki.json")
 .then(function(r){{return r.json();}}).then(function(d){{
 document.getElementById("wiki-list").innerHTML=d.pages.map(
-                  r'<a href="#" onclick="loadWiki(&quot;\2&quot;);return false">'
+function(p){{return '<button data-page="'+p+'" onclick="loadWiki(&quot;'
 +p+'&quot;)">'+(wikiLabels[p]||p.replace(/-/g," "))+"</button>";}}
 ).join(" ");
 if(d.pages.length)loadWiki(d.pages[0],false);

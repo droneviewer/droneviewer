@@ -72,6 +72,8 @@ def test_navigation():
     # Premiere page = premier mode d'emploi, sans defilement initial.
     assert "loadWiki(d.pages[0],false)" in rendered
     assert "Mode d'emploi organisateur" in rendered
+    assert '<button data-page="' in rendered
+    assert "r'<a href=" not in rendered
 
 
 if __name__ == "__main__":
