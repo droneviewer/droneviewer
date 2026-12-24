@@ -26,6 +26,8 @@ echo "== Modes Wi-Fi client / AP / AP+client =="
 python3 scripts/test_wifi_modes.py
 echo "== Moteur vidéo MediaMTX et segment rapide =="
 python3 scripts/test_video_engine.py
+echo "== Mode démo MP4 classique et fragmenté =="
+python3 scripts/test_demo_mp4.py
 echo "== Deconnexion admin =="
 python3 scripts/test_logout.py
 echo "== Serveur social (tests) =="

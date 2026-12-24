@@ -178,7 +178,10 @@ mauvaises raisons et échouer sur le terrain.
   l’avertissement HTTP vaut mieux.
 - Le mode démo ne doit être ni enregistré ni relayé comme un vrai flux :
   sinon la galerie se remplit toute seule et le relais public peut partir
-  sans pilote.
+  sans pilote. Il doit aussi relire les enregistrements de la galerie :
+  ce sont des MP4 fragmentés, dont les échantillons sont décrits par les
+  fragments `moof`, et non par les tables classiques du `moov`, qui sont
+  alors vides.
 - La LED doit dire le mode sans sortir un téléphone. Règle finale, après
   usage réel : fixe = cliente d’un réseau connu, clignotante = point
   d’accès actif. Un appareil d’usage occasionnel doit rester lisible sans
