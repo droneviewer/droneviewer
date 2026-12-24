@@ -3774,7 +3774,7 @@ document.getElementById("wiki-list").scrollIntoView(
 }}
 function loadWikiList(){{
 if(wikiListLoaded)return;wikiListLoaded=true;
-fetch(location.pathname.replace(/\/$/,"")+"/wiki.json")
+fetch(location.pathname.replace(/\\/$/,"")+"/wiki.json")
 .then(function(r){{return r.json();}}).then(function(d){{
 document.getElementById("wiki-list").innerHTML=d.pages.map(
                   r'<a href="#" onclick="loadWiki(&quot;\2&quot;);return false">'
@@ -3788,7 +3788,7 @@ var body=document.getElementById("wiki-body");
 document.querySelectorAll("#wiki-list button").forEach(function(b){{
 b.classList.toggle("actif",b.getAttribute("data-page")===page);}});
 body.innerHTML="<p>Chargement…</p>";
-fetch(location.pathname.replace(/\/$/,"")+"/wiki/"+page)
+fetch(location.pathname.replace(/\\/$/,"")+"/wiki/"+page)
 .then(function(r){{return r.text();}}).then(function(html){{
 body.innerHTML=html;
 if(scroll!==false)body.scrollIntoView(
