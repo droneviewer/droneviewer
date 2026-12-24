@@ -67,7 +67,18 @@ body.sbs #sbsMenu:not([hidden]) { display: block; }
 #sbsHttpsNote .https-eye { width: 50%; padding: 0 .6rem;
   text-align: center; }
 #sbsHttpsNote a { color: #9fc9ff; pointer-events: auto;
-  overflow-wrap: anywhere; padding: .15rem .1rem; }
+  padding: .15rem .1rem; }
+/* Meme rappel en vue unique pour le Cast, en HTTP et mode client
+   seulement : petit, au-dessus des commandes, efface par le
+   script apres quelques secondes. */
+#castHttpsNote { position: absolute; left: 0; right: 0;
+  bottom: calc(4.9rem + env(safe-area-inset-bottom));
+  margin: 0; text-align: center; font-size: .82rem;
+  color: rgba(255,255,255,.84);
+  text-shadow: 0 1px 4px #000, 0 0 8px rgba(0,0,0,.8); }
+#castHttpsNote[hidden] { display: none; }
+body.sbs #castHttpsNote { display: none; }
+#castHttpsNote a { color: #9fc9ff; padding: .2rem .1rem; }
 /* Paysage bas (telephone dans le masque) : menu compact,
    boutons et note tiennent sur la faible hauteur. */
 @media (orientation: landscape) and (max-height: 520px) {

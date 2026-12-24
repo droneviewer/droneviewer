@@ -33,7 +33,9 @@ d'usage réels — voir le processus de release dans le wiki.
   paysage bas, panneau Cast accessible (Échap, rafraîchir),
   copie des logs de debug honnête. Au démarrage SBS en HTTP, une
   petite mention dans chaque œil rappelle que HTTPS simplifie la
-  navigation et donne le lien correspondant, puis s'efface.
+  navigation, le mot HTTPS étant le lien correspondant, puis
+  s'efface ; en vue unique et mode client, une mention similaire
+  rappelle que HTTPS simplifie le Cast.
 
 ### Modifié
 - Admin alignée sur le style de la page kiosque : fond sombre,

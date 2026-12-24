@@ -65,14 +65,16 @@ window.__dvLogs = [];
     <div class="eye left"></div>
     <div class="eye right" aria-hidden="true"></div>
     <div id="sbsHttpsNote" hidden>
-      <span class="https-eye left">Navigation simplifiée en HTTPS :
-        <a class="https-link" href="#"></a></span>
+      <span class="https-eye left">Navigation simplifiée en
+        <a class="https-link" href="#">HTTPS</a></span>
       <span class="https-eye right" aria-hidden="true">Navigation
-        simplifiée en HTTPS :
-        <a class="https-link" href="#" tabindex="-1"></a></span>
+        simplifiée en
+        <a class="https-link" href="#" tabindex="-1">HTTPS</a></span>
     </div>
   </nav>
   <div id="status"><span class="dot"></span><span id="statusText">Connexion à la vidéo…</span></div>
+  <p id="castHttpsNote" hidden>Cast simplifié en
+    <a id="castHttpsLink" href="#">HTTPS</a></p>
   <nav id="hud" aria-label="Commandes">
     <button id="btnFullscreen" class="icon-btn" type="button" aria-label="Plein écran" title="Plein écran"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button id="btnSbs" class="icon-btn" type="button" aria-pressed="false" aria-label="Mode masque (SBS)" title="Mode masque (SBS)"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v6a2.5 2.5 0 0 1-2.5 2.5h-2.2a2 2 0 0 1-1.6-.8l-1.2-1.5a2.2 2.2 0 0 0-3 0l-1.2 1.5a2 2 0 0 1-1.6.8H5.5A2.5 2.5 0 0 1 3 14.5z"/><circle cx="8" cy="11.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="16" cy="11.5" r="1.6" fill="currentColor" stroke="none"/></svg></button>
@@ -457,7 +459,11 @@ function stopSbsLoop() {
 const sbsMenu = document.getElementById("sbsMenu");
 const reticles = document.getElementById("reticles");
 const sbsHttpsNote = document.getElementById("sbsHttpsNote");
+const castHttpsNote = document.getElementById("castHttpsNote");
+const castHttpsLink = document.getElementById("castHttpsLink");
 let sbsHttpsTimer = null;
+let castHttpsTimer = null;
+let castHttpsShown = false;
 function httpsMaskUrl() {
   /* Lien correspondant a l'acces en cours, calcule par la carte
      selon le nom reellement appele. Repli local si l'etat public
@@ -479,7 +485,7 @@ function updateSbsHttpsNote() {
   if (!url) { sbsHttpsNote.hidden = true; return false; }
   sbsHttpsNote.querySelectorAll(".https-link").forEach((a) => {
     a.href = url;
-    a.textContent = url;
+    a.title = url;
   });
   return true;
 }
@@ -500,6 +506,27 @@ function showSbsHttpsNote() {
 function hideSbsHttpsNote() {
   clearTimeout(sbsHttpsTimer);
   sbsHttpsNote.hidden = true;
+}
+function updateCastHttpsNote() {
+  /* Meme rappel discret en vue unique, pour le Cast : seulement
+     en HTTP et en mode Wi-Fi client, la ou le bouton Cast existe.
+     Affiche une fois au demarrage, puis efface tout seul. */
+  const client = !!(castState && castState.mode === "client");
+  if (location.protocol !== "http:" || view.sbs || !client) {
+    castHttpsNote.hidden = true;
+    return;
+  }
+  const url = httpsMaskUrl();
+  if (!url) { castHttpsNote.hidden = true; return; }
+  castHttpsLink.href = url;
+  castHttpsLink.title = url;
+  if (castHttpsShown) return;
+  castHttpsShown = true;
+  castHttpsNote.hidden = false;
+  clearTimeout(castHttpsTimer);
+  castHttpsTimer = setTimeout(() => {
+    castHttpsNote.hidden = true;
+  }, 8000);
 }
 const sbsActions = [
   ["Plein écran", toggleFullscreen, null],
@@ -954,6 +981,7 @@ async function refreshCastVisibility() {
     if (voluntary) httpsLink.href = httpsMaskUrl();
   }
   castBox.hidden = !client;      // jamais en point d'acces
+  updateCastHttpsNote();
   if (view.sbs && !sbsHttpsNote.hidden) updateSbsHttpsNote();
   refreshDebugVisibility();
   if (!client) {

@@ -176,9 +176,10 @@ for needle in ("attente.mp4", "waitVideo", "reticle", "sbsMenu",
                "maskPosture", "updateHeadPosture", "headReady",
                "quatFromOrientation", "gazeAngles",
                "Placez le téléphone en paysage, vertical, dans le masque",
-               "sbsHttpsNote", "Navigation simplifiée en HTTPS",
+               "sbsHttpsNote", "Navigation simplifiée en",
+               "castHttpsNote", "Cast simplifié en",
                'location.protocol !== "http:"', "showSbsHttpsNote",
-               "httpsMaskUrl"):
+               "updateCastHttpsNote", "httpsMaskUrl"):
     assert needle in html, needle
 # Boutons fixes, cible mobile : plus aucun deplacement du menu.
 # Etat unique : un seul ecouteur SBS, optique persistante, les
@@ -194,6 +195,13 @@ assert "sbsMenu.style.transform" not in html
 assert html.count("showSbsHttpsNote();") == 1
 assert "sbsHttpsNote.hidden = true" in html
 assert "8000" in html
+# Le mot HTTPS lui-meme est le lien, dans le masque comme en vue
+# unique pour le Cast ; aucun lien affiche en toutes lettres.
+assert html.count('class="https-link" href="#">HTTPS</a>') == 1
+assert 'id="castHttpsLink" href="#">HTTPS</a>' in html
+assert "a.textContent = url" not in html
+assert 'castState.mode === "client"' in html
+assert "castHttpsShown" in html
 portal_state = open("roles/app/files/portal.py").read()
 assert '"https_url": https_url' in portal_state
 assert "PROBE_HOSTS" in portal_state
