@@ -32,6 +32,7 @@ echo "== Wiki embarque (ordre, navigation, markdown) =="
 python3 scripts/test_wiki.py
 echo "== Sous-onglets, galerie, media, analytics =="
 python3 scripts/test_subtabs_media.py
+python3 scripts/test_update_block.py
 echo "== Deconnexion admin =="
 python3 scripts/test_logout.py
 echo "== Serveur social (tests) =="

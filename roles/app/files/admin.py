@@ -3686,8 +3686,8 @@ aria-selected="false" onclick="showSub('systeme','analytics')">📊 Analytics</b
 <b>{engine}</b> — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
 <details class="card" style="order:1"><summary id="maj">Mise à jour
-· <span id="updpending">commits en attente : vérification…</span>
-· <button type="button" style="padding:.15rem .5rem;font-size:.85rem"
+· <span id="updpending">vérification…</span>
+<button type="button" id="upd-news" hidden style="padding:.15rem .5rem;font-size:.85rem"
 onclick="event.preventDefault();event.stopPropagation();showTab('news')">News</button></summary>
 <p>Version installée : <b>{version}</b>{installed_commit_note}</p>
 <p id="updnet">Internet : vérification…</p>
@@ -3699,7 +3699,7 @@ rel="noopener">{update_repo_url}</a></p>
 </form>
 <form method="post" action="/update" style="display:inline"
 onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarreront, ne pas lancer pendant un vol.')">
-<button name="action" value="apply" data-needs="internet">Mettre à jour</button>
+<button name="action" value="apply" id="upd-apply" data-needs="internet">Mettre à jour</button>
 </form>
 <form method="post" action="/update">
 <label>URL du dépôt source<br>
@@ -3722,15 +3722,22 @@ document.getElementById("updstate").textContent=
 (d.message||d.status||"")+(d.latest?" (dernière : "+d.latest+")":"");
 var p=document.getElementById("updpending");
 if(d.pending_commits===null||d.pending_commits===undefined)
-p.textContent="commits en attente : inconnu";
+p.textContent="état inconnu";
 else if(d.pending_commits===0)
-p.textContent="code à jour · 0 commit en attente";
+p.textContent="code à jour";
 else p.textContent=d.pending_commits
 +(d.pending_commits>1?" commits en attente":" commit en attente");
+var pending=d.pending_commits>0;
 var dot=document.getElementById("upd-dot");
-if(dot)dot.hidden=!(d.pending_commits>0);
+if(dot)dot.hidden=!pending;
+var news=document.getElementById("upd-news");
+if(news)news.hidden=!pending;
+window.dvPendingCommits=d.pending_commits;
+var apply=document.getElementById("upd-apply");
+if(apply){{apply.disabled=d.pending_commits===0;
+apply.style.opacity=d.pending_commits===0?"0.45":"";}}
 var bs=document.getElementById("btn-systeme");
-if(bs)bs.title=d.pending_commits>0
+if(bs)bs.title=pending
 ?d.pending_commits+" commit(s) en attente, voir Mise à jour":"";
 }}).catch(function(){{}});}}
 pollUpd();setInterval(pollUpd,3000);
@@ -3996,9 +4003,10 @@ function(){{fetchMeteo("");}},{{timeout:6000}});
 // en client). Re-verifie toutes les 5 s, comme le globe.
 function applyDeps(internet){{
 document.querySelectorAll("[data-needs=internet]").forEach(function(el){{
-el.disabled=!internet;
-el.title=internet?"":"Nécessite internet : activez l'Internet Gateway (hotspot du téléphone) ou passez en mode client. Voir la section Wi-Fi connus.";
-el.style.opacity=internet?"":"0.45";
+var upToDate=el.id==="upd-apply"&&window.dvPendingCommits===0;
+el.disabled=!internet||upToDate;
+el.title=upToDate?"Code déjà à jour.":internet?"":"Nécessite internet : activez l'Internet Gateway (hotspot du téléphone) ou passez en mode client. Voir la section Wi-Fi connus.";
+el.style.opacity=internet&&!upToDate?"":"0.45";
 }});
 var net=document.getElementById("updnet");
 if(net)net.textContent=internet
