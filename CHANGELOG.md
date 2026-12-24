@@ -27,6 +27,15 @@ d'usage réels — voir le processus de release dans le wiki.
   Cast en cache, segments d'enregistrement orphelins nettoyés,
   relais et démo fermés en cas d'état incertain.
 
+### Ajouté
+- Mode Wi-Fi **point d'accès + client** dans l'administration :
+  spectateurs sur le Wi-Fi ouvert à adresse fixe pendant que la
+  carte reste cliente d'une box connue, même canal radio, sans
+  redistribution d'Internet. Le choix coché est le mode en cours,
+  le démarrage est inchangé et le mode combiné n'y est jamais
+  imposé ; bouton PWR : point d'accès → client, client ou combiné
+  → point d'accès.
+
 ### Interface
 - Glisser manuel SBS prioritaire sur les capteurs, Lentille −
   ne rallume plus une correction éteinte, menu masque compact en

@@ -194,7 +194,12 @@ def now_playing():
     relay = load("/run/droneviewer/relay-state.json", {})
     out = {"source": "aucun flux", "detail": "", "codec": "",
            "mbps": None, "viewers": 0, "duration_sec": None,
-           "mode": state.get("mode", "?"), "ip": state.get("ip", "?"),
+           "mode": wifi_mode_label(state.get("mode", "?")),
+           "mode_code": state.get("mode", "?"),
+           "ip": state.get("ip", "?"),
+           "ap_ip": state.get("ap_ip"),
+           "client_ip": state.get("client_ip"),
+           "uplink": state.get("uplink") or {},
            "ig": bool((state.get("ig") or {}).get("attached")),
            "ig_ssid": (state.get("ig") or {}).get("ssid"),
            "ig_state": (state.get("ig") or {}).get("state"),
@@ -506,6 +511,12 @@ def set_password(new):
 
 def current_mode():
     return load(CONF["DV_RUN_DIR"] + "/state.json", {}).get("mode", "?")
+
+
+def wifi_mode_label(mode):
+    return {"ap": "point d'accès", "client": "client",
+            "ap_client": "point d'accès + client",
+            "transition": "transition"}.get(mode, str(mode))
 
 
 def _mac_norm(value):
@@ -1115,7 +1126,7 @@ def operator_share_signals():
     names = []
     if attached and ig.get("ssid"):
         names.append(ig["ssid"])
-    if state.get("mode") == "ap":
+    if state.get("mode") in ("ap", "ap_client"):
         try:
             lines = []
             for lease_path in (CONF["DV_RUN_DIR"] + "/dnsmasq.leases",
@@ -2080,8 +2091,9 @@ def recovery_addresses_html(mode=None, ip=None, bt_share=None,
                           % (admin_port, suffix),
                           "http://%s:%d/" % (host, admin_port)))
 
-    if mode == "ap":
-        mode_label = "AP (point d'accès)"
+    if mode in ("ap", "ap_client"):
+        mode_label = ("Point d'accès + client" if mode == "ap_client"
+                      else "AP (point d'accès)")
         host = CONF["DV_AP_IP"]
         links.append(("Portail", CONF["DV_PORTAL_AP_URL"]))
         add_admin_links(host)
@@ -2097,6 +2109,10 @@ def recovery_addresses_html(mode=None, ip=None, bt_share=None,
         if ip:
             add_admin_links(ip, " par IP")
         flux = CONF["DV_RTMP_LOCAL_URL"]
+    if mode == "ap_client" and ip:
+        add_admin_links(CONF["DV_LOCAL_HOSTNAME"], " par le réseau connu")
+        add_admin_links(ip, " par IP du réseau connu")
+        card_ip = "%s / %s" % (host, ip)
     if bt_share and bt_share.get("card_ip"):
         add_admin_links(bt_share["card_ip"],
                         " via partage Bluetooth")
@@ -3299,7 +3315,7 @@ pollInet();setInterval(pollInet,5000);
 function fmtDur(s){{if(s===null||s===undefined)return "?";
 var m=Math.floor(s/60),h=Math.floor(m/60);
 return (h?h+" h ":"")+(m%60)+" min "+(s%60)+" s";}}
-function pollNow(){{fetch(location.pathname.replace(/\/$/,"")+"/now.json")
+function pollNow(){{fetch(location.pathname.replace(/\\/$/,"")+"/now.json")
 .then(function(r){{return r.json();}}).then(function(d){{
 var box=document.getElementById("now");box.textContent="";
 function line(parts){{var div=document.createElement("div");
@@ -3310,9 +3326,11 @@ box.appendChild(div);}}
 line([{{b:d.source}},d.detail?" — "+d.detail:""]);
 if(d.codec)line([d.codec+(d.mbps!==null?" · "+d.mbps+" Mbit/s entrant":"")
 +" · depuis "+fmtDur(d.duration_sec)]);
-var igtxt=d.ig_state==="attached"?" · IG attachée ("+d.ig_ssid+", "+d.ig_ip+", canal "+d.ap_channel+")"
+var up=d.uplink||{};
+var igtxt=(d.mode_code==="ap_client"?(up.attached?" · cliente de "+up.ssid+" ("+up.ip+", canal "+d.ap_channel+")":" · cliente en recherche")
+:d.ig_state==="attached"?" · IG attachée ("+d.ig_ssid+", "+d.ig_ip+", canal "+d.ap_channel+")"
 :d.ig_state==="lost"?" · IG perdue, détache imminent ("+d.ig_ssid+")"
-:d.ig_state==="searching"?" · IG en recherche ("+d.ig_ssid+")":" · pas d'IG";
+:d.ig_state==="searching"?" · IG en recherche ("+d.ig_ssid+")":" · pas d'IG");
 line(["Spectateurs WebRTC : ",{{b:d.viewers}}," · Wi-Fi : ",{{b:d.mode}},
 " ("+d.ip+")"+igtxt]);
 var igel=document.getElementById("igstate");
@@ -3353,10 +3371,13 @@ pas besoin.</p>
 d'accès. <b>Hotspot IG en 2,4 GHz</b> (pas de 5 GHz sur la carte).
 Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <details class="card" style="order:{ord_mode}"><summary id="mode">Mode Wi-Fi</summary>
-<form method="post" action="/toggle" onsubmit="return confirm('Basculer le mode Wi-Fi ? Les spectateurs connectés seront coupés.')">
-<button>Basculer le mode Wi-Fi (AP ↔ client)</button>
+<form method="post" action="/toggle" onsubmit="return confirm('Appliquer ce mode Wi-Fi ? Un changement de canal peut couper brièvement les spectateurs.')">
+<label><input type="radio" name="wifi_mode" value="client"{wifi_client_checked}> Client</label><br>
+<label><input type="radio" name="wifi_mode" value="ap"{wifi_ap_checked}> Point d'accès</label><br>
+<label><input type="radio" name="wifi_mode" value="ap_client"{wifi_ap_client_checked}> Point d'accès + client</label><br>
+<button>Appliquer le mode Wi-Fi</button>
 </form>
-<p>Comme le bouton PWR : bascule immédiate.</p></details>
+<p>Le choix coché est le mode en cours. Point d'accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR : point d'accès → client, client ou point d'accès + client → point d'accès.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD</summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
@@ -4282,7 +4303,7 @@ class Handler(BaseHTTPRequestHandler):
         de la requête fait foi, après validation stricte.
         """
         fallback = (CONF["DV_AP_IP"]
-                    if current_mode() == "ap"
+                    if current_mode() in ("ap", "ap_client")
                     else CONF["DV_LOCAL_HOSTNAME"])
         if self.client_address[0] in ("127.0.0.1", "::1"):
             scheme = self.headers.get(
@@ -4728,7 +4749,7 @@ class Handler(BaseHTTPRequestHandler):
             sd_gb="%.1f" % (sd_total / 1e9),
             cap_gb="%.1f" % (sd_total * 0.70 / 1e9),
             media_used="%.2f" % (media_used / 1e9),
-            mode=html.escape(str(state.get("mode", "?"))),
+            mode=html.escape(wifi_mode_label(state.get("mode", "?"))),
             url_line=('<a href="%s">%s</a> · admin '
                       '<a href="%s">%s</a>'
                       % (html.escape(called_links["portal"],
@@ -4746,7 +4767,10 @@ class Handler(BaseHTTPRequestHandler):
                     "inconnu"),
             clients_note=(" — clients AP : %s" % html.escape(
                 str(state.get("ap_clients", "?")))
-                if state.get("mode") == "ap" else ""), rows=rows,
+                if state.get("mode") in ("ap", "ap_client") else ""), rows=rows,
+            wifi_client_checked=(" checked" if state.get("mode") == "client" else ""),
+            wifi_ap_checked=(" checked" if state.get("mode") == "ap" else ""),
+            wifi_ap_client_checked=(" checked" if state.get("mode") == "ap_client" else ""),
             ig_none="" if ig_ssid else " checked",
             relay_state=html.escape(str(relay_state)),
             relay_host=relay_host,
@@ -4763,8 +4787,8 @@ class Handler(BaseHTTPRequestHandler):
             update_repo_url=html.escape(_update_repo_url(), quote=True),
             rollback_rows=rollback_rows_html() or "<p>Liste des commits indisponible.</p>",
             open_engine="",
-            open_rec=" open" if state.get("mode") != "ap" else "",
-            open_relay=" open" if state.get("mode") == "ap" else "",
+            open_rec=" open" if state.get("mode") == "client" else "",
+            open_relay=" open" if state.get("mode") in ("ap", "ap_client") else "",
             # Onglet Direct, coeur seulement (streaming,
             # multimedia, portail), ordre selon le mode. AP,
             # streaming live d'abord : relais, enregistrement,
@@ -4779,7 +4803,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ord_ssid": 4, "ord_dlna": 5, "ord_demo": 6,
                 "cert_info": cert_info_html(called_links),
                 "debug_info": debug_info_html()}
-               if state.get("mode") == "ap" else
+               if state.get("mode") in ("ap", "ap_client") else
                {"ord_rec": 1, "ord_demo": 2, "ord_relais": 3,
                 "ord_dlna": 4, "ord_mode": 5, "ord_ssid": 6,
                 "cert_info": cert_info_html(called_links),
@@ -4959,14 +4983,24 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/toggle":
             os.makedirs("/run/droneviewer", exist_ok=True)
             mode = load("/run/droneviewer/state.json", {}).get("mode")
-            target = "client" if mode == "ap" else "ap"
+            target = get("wifi_mode")
+            if target not in ("ap", "client", "ap_client"):
+                # Old form / no explicit choice: keep the former
+                # toggle, never invent AP+client by default.
+                target = "client" if mode == "ap" else "ap"
+            if target == mode:
+                self._flash_msg = ("Mode Wi-Fi déjà en cours : "
+                                   + wifi_mode_label(mode) + ".")
+                self._redirect()
+                return
             save(TOGGLE, {"cause": "admin", "target": target,
                           "at": int(time.time()),
                           "id": "%d-admin" % int(time.time() * 1000)},
                  0o644)
-            print("droneviewer-admin: toggle requested target=%s "
+            print("droneviewer-admin: wifi mode requested target=%s "
                   "(mode was %s)" % (target, mode), flush=True)
-            self._flash_msg = "Bascule Wi-Fi demandée."
+            self._flash_msg = ("Mode Wi-Fi demandé : "
+                               + wifi_mode_label(target) + ".")
         elif path == "/engine":
             if get("engine") not in ("mediamtx", "go2rtc"):
                 self._flash_ok = False
@@ -5294,7 +5328,7 @@ class Handler(BaseHTTPRequestHandler):
             self._redirect(ok, message)
             return
         elif path == "/password":
-            if current_mode() == "ap":
+            if current_mode() in ("ap", "ap_client"):
                 self._redirect(False, "Indisponible en mode point "
                                       "d'accès.")
                 return

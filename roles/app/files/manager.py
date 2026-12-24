@@ -4,9 +4,15 @@ Simple rules (Iztoo, 2026-12-17, replacing the idle/force machine):
   - boot: scan known SSIDs; if one is seen with sufficient signal,
     join it as client; otherwise start the open AP "droneviewer"
     (192.168.4.1/24, DHCP + captive DNS);
-  - short press on the PWR button, or the admin toggle button:
-    unconditional toggle AP <-> client, even with AP clients
-    connected or a stream active (explicit user order, no test);
+  - short press on the PWR button: AP -> client, client or
+    AP+client -> AP (the safe reachable mode), even with AP
+    clients connected or a stream active;
+  - admin Wi-Fi choice: client, AP, or AP+client simultaneous
+    (spectators stay on the open AP while the board is also a
+    client of a known box, same radio channel). The admin radio
+    checked by default is always the current mode; AP+client is
+    never imposed at boot and boot is unchanged (known box seen
+    -> client, otherwise AP);
   - no automatic switch, no temporary forcing;
   - safety net only: client Wi-Fi lost for > 30 s -> back to AP;
     failed client switch (no known SSID, association/DHCP failure)
@@ -25,7 +31,8 @@ Services by mode, applied at each switch (apply_mode_services):
                (airtime/CPU) unless force-started from the admin
                Services buttons (manual-services.json).
 Toggle requests arrive as /run/droneviewer/toggle.json
-{"cause": "button"|"admin", "target": "ap"|"client", "at": epoch,
+{"cause": "button"|"admin",
+ "target": "ap"|"client"|"ap_client", "at": epoch,
 "id": unique}, written by button.py/admin. The target is decided at
 press time (client/transition/unknown -> AP, AP -> client), the
 request is kept until the manager acknowledges it after acting, and
@@ -45,8 +52,9 @@ to the hotspot channel (accepted micro-cut for spectators, even
 mid-stream). Internet is for the board only: ip_forward stays 0,
 no NAT, spectators are never forwarded to the uplink. IG loss:
 AP stays on the same channel, uplink torn down after 30 s
-hysteresis. The button still toggles plain AP <-> client; IG is
-an opportunistic supplement in AP mode only, not a third mode.
+hysteresis. IG remains an opportunistic supplement in plain AP
+mode only; AP+client uses the same AP+STA machinery with a known
+box as uplink, spectators never forwarded in either case.
 """
 import json
 import os
@@ -87,6 +95,11 @@ ig_attached = False
 ig_ip = None
 ig_lost_since = None
 last_ig_scan = 0.0
+uplink_kind = None       # None | "ig" | "client"
+uplink_ssid = None
+uplink_ip = None
+uplink_lost_since = None
+last_uplink_scan = 0.0
 IG_SCAN_EVERY = 30      # s, off-channel scan while AP is up
 IG_LOST_AFTER = 30      # s hysteresis before uplink teardown
 IG_CHANNEL_FILE = CONF["DV_DATA_DIR"] + "/ig-channel.json"
@@ -201,6 +214,15 @@ def ap_requested():
     return bool(req and req.get("target") == "ap")
 
 
+def other_target_requested(current_target):
+    """A fresh operator target different from the attempt under
+    way interrupts it, instead of being read after a long wait."""
+    req = peek_toggle()
+    return bool(req and req.get("target") in
+                ("ap", "client", "ap_client")
+                and req.get("target") != current_target)
+
+
 def known_networks():
     nets = load_json(KNOWN, [])
     return nets if isinstance(nets, list) else []
@@ -273,25 +295,44 @@ def deduce_fqdn(ip):
 
 def write_state(extra=None):
     os.makedirs(RUN, exist_ok=True)
-    ip = cfg()["ap_ip"] if mode == "ap" else current_ip()
-    fqdn = deduce_fqdn(ip) if mode != "ap" else None
+    client_ip = uplink_ip if uplink_kind else current_ip()
+    if mode == "client":
+        ip = client_ip
+    elif mode == "ap_client":
+        # ip stays the home-network address when attached (admin,
+        # Cast, DLNA); ap_ip below is always the spectator address.
+        ip = client_ip or cfg()["ap_ip"]
+    else:
+        ip = cfg()["ap_ip"]
+    fqdn = deduce_fqdn(client_ip) if client_ip and mode in (
+        "client", "ap_client") else None
+    ig_state = ("attached" if uplink_kind == "ig" and ig_attached
+                and not uplink_lost_since else
+                "lost" if uplink_kind == "ig" and ig_attached else
+                "searching" if mode == "ap" and ig_network()
+                else "none")
     st = {"mode": mode, "since": int(mode_since), "iface": IFACE,
-          "ip": ip, "fqdn": fqdn,
+          "ip": ip, "ap_ip": cfg()["ap_ip"],
+          "client_ip": client_ip, "ssid": uplink_ssid or current_ssid,
+          "fqdn": fqdn,
           "url": ("http://%s/" % fqdn) if fqdn else None,
           "admin_url": ("http://%s:%s/" % (fqdn, CONF["DV_ADMIN_PORT"])) if fqdn else None,
           "ap_ssid": cfg()["ap_ssid"],
           "video_engine": cfg()["video_engine"],
           "stream_active": stream_active(), "ap_clients": ap_clients(),
           "ap_channel": ap_channel,
+          "uplink": {"kind": uplink_kind, "ssid": uplink_ssid,
+                     "attached": bool(uplink_kind and uplink_ip),
+                     "ip": uplink_ip, "channel": ap_channel,
+                     "lost_since": int(uplink_lost_since)
+                     if uplink_lost_since else None},
           "ig": {"ssid": (ig_network() or {}).get("ssid"),
-                 "attached": ig_attached, "ip": ig_ip,
-                 "state": ("lost" if ig_attached and ig_lost_since
-                           else "attached" if ig_attached
-                           else "searching" if mode == "ap"
-                           and ig_network() else "none"),
-                 "channel": ap_channel if ig_attached else None,
-                 "lost_since": int(ig_lost_since)
-                 if ig_lost_since else None}}
+                 "attached": bool(uplink_kind == "ig" and ig_attached),
+                 "ip": ig_ip if uplink_kind == "ig" else None,
+                 "state": ig_state,
+                 "channel": ap_channel if uplink_kind == "ig" else None,
+                 "lost_since": int(uplink_lost_since)
+                 if uplink_kind == "ig" and uplink_lost_since else None}}
     if extra:
         st.update(extra)
     tmp = STATE + ".tmp"
@@ -301,6 +342,8 @@ def write_state(extra=None):
     # Variable unique reutilisee partout (admin, Bluetooth, scripts) :
     # /run/droneviewer/urls.env, format EnvironmentFile systemd/shell.
     env = {"DV_MODE": mode, "DV_IP": ip or "",
+           "DV_AP_IP": cfg()["ap_ip"],
+           "DV_CLIENT_IP": client_ip or "",
            "DV_FQDN": fqdn or "",
            "DV_URL": st["url"] or "http://%s/" % cfg()["ap_ip"],
            "DV_ADMIN_URL": st["admin_url"]
@@ -327,7 +370,7 @@ def current_ip():
 
 
 def ap_clients():
-    if mode != "ap":
+    if mode not in ("ap", "ap_client"):
         return 0
     r = run(["iw", "dev", AP_IFACE, "station", "dump"], timeout=10)
     if r:
@@ -517,12 +560,14 @@ def _proc_cmdline(pid):
         return []
 
 
-def kill_stale_network(include_ap=False):
+def kill_stale_network(include_ap=False, preserve_client=False):
     """Kill daemonised leftovers from previous modes (wpa_supplicant
     -B / dhcpcd forks not tracked in procs). Targeted by binary +
     our interfaces/configs; never touches droneviewer services.
     include_ap also kills stale hostapd/dnsmasq (full mode switch);
-    IG attach/detach must keep the running AP."""
+    IG attach/detach must keep the running AP. preserve_client
+    never touches wpa_supplicant/dhcpcd, even daemonised forks:
+    AP+client creation/removal must keep the box lease alive."""
     tracked = {p.pid for p in procs.values() if p.poll() is None}
     victims = []
     for name in os.listdir("/proc"):
@@ -536,11 +581,11 @@ def kill_stale_network(include_ap=False):
             continue
         exe = os.path.basename(argv[0]).rstrip(":")
         joined = " ".join(argv)
-        if exe == "wpa_supplicant" and (IFACE in argv or
-                                        "droneviewer" in joined):
+        if not preserve_client and exe == "wpa_supplicant" and (
+                IFACE in argv or "droneviewer" in joined):
             victims.append((pid, exe))
-        elif exe == "dhcpcd" and (IFACE in argv or
-                                  "wlan0" in joined):
+        elif not preserve_client and exe == "dhcpcd" and (
+                IFACE in argv or "wlan0" in joined):
             victims.append((pid, exe))
         elif include_ap and exe in ("hostapd", "dnsmasq") and \
                 ("droneviewer" in joined or "hostapd" in joined):
@@ -577,14 +622,14 @@ def associated_ssid(iface):
     return None
 
 
-def wait_association(iface, ssid, timeout=30):
+def wait_association(iface, ssid, timeout=30, target=None):
     """Wait until associated to the exact expected SSID; a leftover
     association to another network is a failure, not a success."""
     t0 = time.time()
     seen = None
     while time.time() - t0 < timeout:
-        if ap_requested():
-            log("association aborted: AP requested by operator")
+        if other_target_requested(target):
+            log("association aborted: other Wi-Fi target requested")
             return False
         seen = associated_ssid(iface)
         if seen == ssid:
@@ -598,8 +643,9 @@ def wait_association(iface, ssid, timeout=30):
 
 def stop_all_network():
     global ig_attached, ig_ip, ig_lost_since
+    global uplink_kind, uplink_ssid, uplink_ip, uplink_lost_since
     for n in ("hostapd", "dnsmasq", "wpa", "dhcpcd",
-              "wpa_ig", "dhcpcd_ig"):
+              "wpa_ig", "dhcpcd_ig", "wpa_uplink", "dhcpcd_uplink"):
         stop_proc(n)
     kill_stale_network(include_ap=True)
     if os.path.exists("/sys/class/net/" + AP_IFACE):
@@ -608,6 +654,10 @@ def stop_all_network():
     ig_attached = False
     ig_ip = None
     ig_lost_since = None
+    uplink_kind = None
+    uplink_ssid = None
+    uplink_ip = None
+    uplink_lost_since = None
     run(["ip", "addr", "flush", "dev", IFACE])
     run(["ip", "link", "set", IFACE, "down"])
 
@@ -629,9 +679,9 @@ def prepare_radio():
 
 
 # ---------------------------------------------------------------- AP mode
-def enter_ap(channel=None):
+def enter_ap(channel=None, target_mode="ap", preserve_uplink=False):
     global mode, mode_since, client_lost_since, current_ssid
-    global ap_channel, last_ig_scan
+    global ap_channel, last_ig_scan, last_uplink_scan
     c = cfg()
     if channel is None:
         # Start the AP on the last known IG channel when an IG is
@@ -644,8 +694,21 @@ def enter_ap(channel=None):
                 channel = saved
                 log("AP channel %s = last known IG channel" % channel)
     led_set("blink")
-    stop_all_network()
-    # Spectateurs jamais forwarded vers un eventuel uplink IG.
+    if preserve_uplink:
+        # AP+client from client mode: keep wpa/dhcpcd and the home
+        # lease, only (re)create the spectator AP on the same
+        # channel. Spectators are still never forwarded.
+        for n in ("hostapd", "dnsmasq"):
+            stop_proc(n)
+        kill_stale_network(include_ap=True, preserve_client=True)
+        if os.path.exists("/sys/class/net/" + AP_IFACE):
+            # Reuse a dormant AP iface: deleting it flaps the
+            # STA carrier and dhcpcd drops the home lease.
+            run(["ip", "addr", "flush", "dev", AP_IFACE])
+            run(["ip", "link", "set", AP_IFACE, "down"])
+    else:
+        stop_all_network()
+    # Spectateurs jamais forwarded vers un eventuel uplink.
     run(["sysctl", "-w", "net.ipv4.ip_forward=0"])
     os.makedirs(RUN, exist_ok=True)
     hostapd_conf = os.path.join(RUN, "hostapd.conf")
@@ -699,13 +762,21 @@ def enter_ap(channel=None):
     # reset the radio and retry; the LED blinks only once verified.
     for attempt in (1, 2, 3):
         if attempt > 1:
-            stop_all_network()
+            if preserve_uplink:
+                for n in ("hostapd", "dnsmasq"):
+                    stop_proc(n)
+                if os.path.exists("/sys/class/net/" + AP_IFACE):
+                    run(["ip", "addr", "flush", "dev", AP_IFACE])
+                    run(["ip", "link", "set", AP_IFACE, "down"])
+            else:
+                stop_all_network()
             wait_sleep(2)
         run(["iw", "dev", IFACE, "set", "type", "managed"])
         prepare_radio()
         # virtual AP iface first, then hostapd (brcmfmac AP+STA order)
-        run(["iw", "dev", IFACE, "interface", "add", AP_IFACE,
-             "type", "__ap"])
+        if not os.path.exists("/sys/class/net/" + AP_IFACE):
+            run(["iw", "dev", IFACE, "interface", "add", AP_IFACE,
+                 "type", "__ap"])
         run(["ip", "link", "set", AP_IFACE, "up"])
         tune_wlan_queues()
         run(["ip", "addr", "add", c["ap_ip"] + "/24", "dev", AP_IFACE])
@@ -725,17 +796,21 @@ def enter_ap(channel=None):
         mode = "transition"
         write_state()
         return False
-    mode = "ap"
+    mode = target_mode
     ap_channel = channel
-    last_ig_scan = 0.0  # check IG immediately on AP entry
-    current_ssid = c["ap_ssid"]
+    last_ig_scan = 0.0  # check uplink immediately on AP entry
+    last_uplink_scan = 0.0
+    if not preserve_uplink:
+        current_ssid = c["ap_ssid"]
     mode_since = time.time()
     client_lost_since = None
     led_set("blink")
-    ble_announce(c["ap_ip"], "AP " + c["ap_ssid"])
+    ble_announce(c["ap_ip"],
+                 ("AP+client " if mode == "ap_client" else "AP ")
+                 + c["ap_ssid"])
     write_state()
-    log("AP ready ssid=%s ip=%s channel=%s"
-        % (c["ap_ssid"], c["ap_ip"], channel))
+    log("AP ready mode=%s ssid=%s ip=%s channel=%s uplink=%r"
+        % (mode, c["ap_ssid"], c["ap_ip"], channel, uplink_ssid))
     return True
 
 
@@ -754,17 +829,18 @@ def parse_scan(stdout, nets, min_signal):
     Fonction pure, testee."""
     hist = wifi_history()
     best = None
-    ssid = signal = bssid = None
+    ssid = signal = bssid = freq = None
     for line in (stdout or "").splitlines() + ["BSS end"]:
         line = line.strip()
         if line.startswith("BSS "):
             if ssid in nets and signal is not None \
                     and signal >= min_signal:
                 cand = (wifi_score(nets[ssid], ssid, bssid, signal,
-                                   hist), signal, ssid)
+                                   hist), signal, ssid,
+                        _freq_to_channel(freq) if freq else None)
                 if best is None or cand > best:
                     best = cand
-            ssid, signal = None, None
+            ssid, signal, freq = None, None, None
             m = re.match(r"BSS ([0-9a-f:]{17})", line)
             bssid = m.group(1) if m else None
         elif line.startswith("SSID:"):
@@ -773,6 +849,10 @@ def parse_scan(stdout, nets, min_signal):
             m = re.search(r"(-?\d+)", line)
             if m:
                 signal = int(m.group(1))
+        elif line.startswith("freq:"):
+            m = re.search(r"(\d+)", line)
+            if m:
+                freq = int(m.group(1))
     return best
 
 
@@ -903,7 +983,7 @@ def enter_client(ssid):
     prepare_radio()
     start_proc("wpa", ["/usr/sbin/wpa_supplicant", "-i", IFACE,
                        "-c", wpa_conf, "-D", "nl80211,wext"])
-    if not wait_association(IFACE, ssid):
+    if not wait_association(IFACE, ssid, target="client"):
         log("client: association to %r failed" % ssid)
         return False
     # fresh lease only: drop any address from a previous mode
@@ -912,8 +992,8 @@ def enter_client(ssid):
                           "--noipv4ll", IFACE])
     t0 = time.time()
     while time.time() - t0 < 35:
-        if ap_requested():
-            log("DHCP wait aborted: AP requested by operator")
+        if other_target_requested("client"):
+            log("DHCP wait aborted: other Wi-Fi target requested")
             return False
         if current_ip():
             break
@@ -1014,6 +1094,30 @@ def scan_ig(full=True):
     return _parse_ig_scan(r.stdout, net["ssid"])
 
 
+def scan_client_uplink(full=True):
+    """Best known box for AP+client, as (net, signal, channel).
+
+    Targeted scan on the AP channel first, so a box already on
+    that channel attaches without moving spectators. Full scan
+    only as fallback and never during a stream."""
+    nets = {n["ssid"]: n for n in known_networks() if not n.get("ig")}
+    if not nets or not _ensure_uplink_iface():
+        return None
+    scans = []
+    if ap_channel:
+        scans.append(["iw", "dev", UPLINK, "scan", "freq",
+                      str(_channel_freq(ap_channel))])
+    if full:
+        scans.append(["iw", "dev", UPLINK, "scan"])
+    for cmd in scans:
+        r = run(cmd, timeout=30)
+        best = parse_scan(r.stdout if r else "", nets,
+                          cfg()["min_signal_dbm"])
+        if best and best[3]:
+            return nets[best[2]], best[1], best[3]
+    return None
+
+
 def _uplink_ip():
     r = run(["ip", "-4", "-o", "addr", "show", "dev", UPLINK])
     if r and r.stdout:
@@ -1023,13 +1127,17 @@ def _uplink_ip():
     return None
 
 
-def attach_ig(net, channel):
-    """AP+STA: move AP to the IG channel if needed (spectator
-    micro-cut, accepted), join the hotspot on wlan0, DHCP.
-    Board-only internet: ip_forward=0, no NAT/forwarding."""
+def attach_uplink(net, channel, kind):
+    """AP+STA: move AP to the uplink channel if needed (spectator
+    micro-cut, accepted), join the known network on wlan0, DHCP.
+    Board-only internet: ip_forward=0, no NAT/forwarding.
+    kind is "ig" in plain AP mode, "client" in AP+client mode."""
     global ig_attached, ig_ip, ig_lost_since, ap_channel
-    log("IG attach: ssid=%r channel=%s (AP channel %s)"
-        % (net["ssid"], channel, ap_channel))
+    global uplink_kind, uplink_ssid, uplink_ip, uplink_lost_since
+    global current_ssid
+    label = "IG" if kind == "ig" else "AP+client uplink"
+    log("%s attach: ssid=%r channel=%s (AP channel %s)"
+        % (label, net["ssid"], channel, ap_channel))
     if channel != ap_channel:
         # Try a CSA channel switch first: hostapd announces the
         # move in beacons and associated spectators follow,
@@ -1040,40 +1148,39 @@ def attach_ig(net, channel):
                  "-i", AP_IFACE, "chan_switch", "5", str(freq)],
                 timeout=10) if freq else None
         if r and "OK" in (r.stdout or ""):
-            log("IG: AP channel switch %s -> %s via CSA"
-                % (ap_channel, channel))
+            log("%s: AP channel switch %s -> %s via CSA"
+                % (label, ap_channel, channel))
             wait_sleep(1)
-            # Verification du repli : CSA annonce OK ne suffit
-            # pas, hostapd et l'interface AP doivent etre la.
             if "hostapd" in procs \
                     and procs["hostapd"].poll() is None \
                     and os.path.exists("/sys/class/net/" + AP_IFACE):
                 ap_channel = channel
                 write_state()
             else:
-                log("IG: CSA sans AP vivant, repli redemarrage AP "
-                    "canal %s" % channel)
-                if not enter_ap(channel=channel):
+                log("%s: CSA sans AP vivant, repli redemarrage AP "
+                    "canal %s" % (label, channel))
+                if not enter_ap(channel=channel, target_mode=mode):
                     return False
                 if not _ensure_uplink_iface():
                     return False
         else:
-            log("IG: CSA refused (%s), restarting AP on channel %s"
-                % ((r.stdout or r.stderr or "?").strip()
+            log("%s: CSA refused (%s), restarting AP on channel %s"
+                % (label,
+                   (r.stdout or r.stderr or "?").strip()
                    if r else "no freq", channel))
-            if not enter_ap(channel=channel):
+            if not enter_ap(channel=channel, target_mode=mode):
                 return False
             if not _ensure_uplink_iface():
                 return False
     os.makedirs(RUN, exist_ok=True)
-    wpa_conf = os.path.join(RUN, "wpa_ig.conf")
+    wpa_conf = os.path.join(RUN, "wpa_uplink.conf")
 
     def q(s):
         return s.replace("\\", "\\\\").replace('"', '\\"')
 
     with open(wpa_conf, "w") as f:
         freq = _channel_freq(channel)
-        f.write("ctrl_interface=/run/wpa_supplicant_ig\n"
+        f.write("ctrl_interface=/run/wpa_supplicant_uplink\n"
                 "country=%s\n"
                 # no scan offload / background scans: they take
                 # the radio off the AP channel and disassociate
@@ -1082,8 +1189,6 @@ def attach_ig(net, channel):
                 "network={\n  ssid=\"%s\"\n"
                 % (cfg()["country"], q(net["ssid"])))
         if freq:
-            # lock association to the known IG frequency: no
-            # full-channel scan at attach time
             f.write("  scan_freq=%d\n  freq_list=%d\n"
                     "  bgscan=\"\"\n" % (freq, freq))
         if net.get("psk"):
@@ -1095,62 +1200,102 @@ def attach_ig(net, channel):
     os.chmod(wpa_conf, 0o600)
     # spectators must never be forwarded to the uplink
     run(["sysctl", "-w", "net.ipv4.ip_forward=0"])
-    # a daemonised client-mode wpa/dhcpcd must not fake the IG
+    # a daemonised client-mode wpa/dhcpcd must not fake the uplink
     kill_stale_network(include_ap=False)
     run(["ip", "addr", "flush", "dev", UPLINK])
-    start_proc("wpa_ig", ["/usr/sbin/wpa_supplicant", "-i", UPLINK,
-                          "-c", wpa_conf, "-D", "nl80211,wext"])
-    if not wait_association(UPLINK, net["ssid"]):
-        log("IG attach FAILED: not associated to exact IG SSID %r"
-            % net["ssid"])
-        detach_ig("association failed")
+    start_proc("wpa_uplink", ["/usr/sbin/wpa_supplicant", "-i", UPLINK,
+                              "-c", wpa_conf, "-D", "nl80211,wext"])
+    target = "ap_client" if kind == "client" else "ap"
+    if not wait_association(UPLINK, net["ssid"], target=target):
+        log("%s attach FAILED: not associated to exact SSID %r"
+            % (label, net["ssid"]))
+        detach_uplink("association failed")
         return False
     run(["ip", "addr", "flush", "dev", UPLINK])
-    start_proc("dhcpcd_ig", ["/usr/sbin/dhcpcd", "-B", "-w", "-t", "30",
-                             "--noipv4ll", UPLINK])
+    start_proc("dhcpcd_uplink", ["/usr/sbin/dhcpcd", "-B", "-w", "-t", "30",
+                                 "--noipv4ll", UPLINK])
     t0 = time.time()
     while time.time() - t0 < 35:
+        if other_target_requested(target):
+            log("%s attach aborted: other Wi-Fi target requested"
+                % label)
+            detach_uplink("other target requested")
+            return False
         if _uplink_ip():
             break
         wait_sleep(1)
-    ig_ip = _uplink_ip()
-    if not ig_ip:
-        log("IG attach FAILED: no DHCP lease on %r" % net["ssid"])
-        detach_ig("no DHCP lease")
+    found_ip = _uplink_ip()
+    if not found_ip:
+        log("%s attach FAILED: no DHCP lease on %r"
+            % (label, net["ssid"]))
+        detach_uplink("no DHCP lease")
         return False
-    ig_attached = True
+    ap_net = cfg()["ap_ip"].rsplit(".", 1)[0] + "."
+    if found_ip.startswith(ap_net):
+        # Same /24 as the spectator AP: routing would be ambiguous.
+        log("%s attach FAILED: uplink %s conflicts with AP subnet"
+            % (label, found_ip))
+        detach_uplink("AP subnet conflict")
+        return False
+    uplink_kind = kind
+    uplink_ssid = net["ssid"]
+    uplink_ip = found_ip
+    uplink_lost_since = None
+    current_ssid = net["ssid"]
+    ig_attached = kind == "ig"
+    ig_ip = found_ip if kind == "ig" else None
     ig_lost_since = None
-    try:
-        os.makedirs(os.path.dirname(IG_CHANNEL_FILE), exist_ok=True)
-        with open(IG_CHANNEL_FILE, "w") as f:
-            json.dump({"channel": channel}, f)
-    except OSError:
-        pass
-    log("IG attached: ssid=%r uplink_ip=%s ap_channel=%s "
+    if kind == "ig":
+        try:
+            os.makedirs(os.path.dirname(IG_CHANNEL_FILE), exist_ok=True)
+            with open(IG_CHANNEL_FILE, "w") as f:
+                json.dump({"channel": channel}, f)
+        except OSError:
+            pass
+    else:
+        record_wifi_join(net["ssid"])
+    log("%s attached: ssid=%r uplink_ip=%s ap_channel=%s "
         "(board-only internet, no forwarding)"
-        % (net["ssid"], ig_ip, ap_channel))
+        % (label, net["ssid"], uplink_ip, ap_channel))
     write_state()
     return True
 
 
-def detach_ig(cause):
-    """Tear the uplink down; AP stays up on the same channel,
+def attach_ig(net, channel):
+    return attach_uplink(net, channel, "ig")
+
+
+def detach_uplink(cause):
+    """Tear the STA uplink down; AP stays up on the same channel,
     spectators and local stream untouched."""
     global ig_attached, ig_ip, ig_lost_since, last_ig_scan
-    if ig_attached or "wpa_ig" in procs:
-        log("IG detach (cause: %s); AP stays on channel %s"
+    global uplink_kind, uplink_ssid, uplink_ip, uplink_lost_since
+    global last_uplink_scan, current_ssid
+    if uplink_kind or "wpa_uplink" in procs or "wpa_ig" in procs:
+        log("uplink detach (cause: %s); AP stays on channel %s"
             % (cause, ap_channel))
+    stop_proc("wpa_uplink")
+    stop_proc("dhcpcd_uplink")
     stop_proc("wpa_ig")
     stop_proc("dhcpcd_ig")
     kill_stale_network(include_ap=False)
     run(["ip", "addr", "flush", "dev", UPLINK])
+    uplink_kind = None
+    uplink_ssid = None
+    uplink_ip = None
+    uplink_lost_since = None
     ig_attached = False
     ig_ip = None
     ig_lost_since = None
     last_ig_scan = time.time()  # rescan on the normal cadence
-    if mode == "ap":
+    last_uplink_scan = time.time()
+    if mode in ("ap", "ap_client"):
+        current_ssid = cfg()["ap_ssid"]
         write_state()
 
+
+def detach_ig(cause):
+    detach_uplink(cause)
 
 
 def ap_rescan_tick():
@@ -1185,36 +1330,69 @@ def ap_rescan_tick():
         switch_to_client("AP rescan, known box appeared")
 
 
-def ig_tick():
-    """Called from the main loop in AP mode."""
+def uplink_tick(force=False):
+    """Called from the main loop in AP and AP+client modes.
+
+    Plain AP seeks only the configured Internet Gateway.
+    AP+client seeks the best known box and keeps the spectator
+    AP up while searching, attached, or after a loss."""
+    global uplink_lost_since, uplink_ip, last_uplink_scan
     global ig_lost_since, ig_ip, last_ig_scan
+    if mode not in ("ap", "ap_client"):
+        return
+    if uplink_kind:
+        desired_ok = (
+            (mode == "ap" and uplink_kind == "ig"
+             and (ig_network() or {}).get("ssid") == uplink_ssid)
+            or (mode == "ap_client" and uplink_kind == "client"
+                and any(n.get("ssid") == uplink_ssid and not n.get("ig")
+                        for n in known_networks())))
+        if not desired_ok:
+            detach_uplink("uplink no longer selected for mode")
+            return
+        ip = _uplink_ip()
+        if associated_ssid(UPLINK) == uplink_ssid and ip:
+            uplink_lost_since = None
+            ig_lost_since = None
+            uplink_ip = ip
+            ig_ip = ip if uplink_kind == "ig" else None
+        else:
+            if uplink_lost_since is None:
+                uplink_lost_since = time.time()
+                ig_lost_since = uplink_lost_since
+                log("uplink lost, %d s hysteresis before teardown; "
+                    "AP stays up" % IG_LOST_AFTER)
+                write_state()
+            elif time.time() - uplink_lost_since > IG_LOST_AFTER:
+                detach_uplink("uplink disappeared")
+        return
+    if not force and time.time() - last_uplink_scan < IG_SCAN_EVERY:
+        return
+    last_uplink_scan = time.time()
+    last_ig_scan = last_uplink_scan
+    if mode == "ap_client":
+        found = scan_client_uplink(full=not stream_active())
+        if found:
+            net, signal, channel = found
+            log("AP+client: known box ssid=%r signal %d dBm "
+                "channel %s, attaching" % (net["ssid"], signal, channel))
+            attach_uplink(net, channel, "client")
+        else:
+            log("AP+client: no known box seen, AP stays up")
+            write_state()
+        return
     net = ig_network()
     if not net:
-        if ig_attached:
-            detach_ig("IG deselected in admin")
         return
-    if ig_attached:
-        ip = _uplink_ip()
-        if associated_ssid(UPLINK) == net["ssid"] and ip:
-            ig_lost_since = None
-            ig_ip = ip
-        else:
-            if ig_lost_since is None:
-                ig_lost_since = time.time()
-                log("IG uplink lost, %d s hysteresis before teardown"
-                    % IG_LOST_AFTER)
-                write_state()
-            elif time.time() - ig_lost_since > IG_LOST_AFTER:
-                detach_ig("IG disappeared")
-        return
-    if time.time() - last_ig_scan < IG_SCAN_EVERY:
-        return
-    last_ig_scan = time.time()
     found = scan_ig(full=not stream_active())
     if found and found[0] >= cfg()["min_signal_dbm"]:
         log("IG seen: ssid=%r signal %d dBm channel %s, attaching"
             % (net["ssid"], found[0], found[1]))
-        attach_ig(net, found[1])
+        attach_uplink(net, found[1], "ig")
+
+
+def ig_tick():
+    uplink_tick()
 
 
 def client_still_connected():
@@ -1301,8 +1479,10 @@ def partition_admin(active):
         run(["systemctl", "start", "bluetooth.service"], timeout=15)
         _bt_stopped_for_stream = False
         last_ble = None
-        if mode == "ap":
-            ble_announce(cfg()["ap_ip"], "AP " + cfg()["ap_ssid"])
+        if mode in ("ap", "ap_client"):
+            ble_announce(cfg()["ap_ip"],
+                         ("AP+client " if mode == "ap_client" else "AP ")
+                         + cfg()["ap_ssid"])
         elif mode == "client" and current_ip():
             ble_announce(current_ip(),
                          "client " + (current_ssid or ""))
@@ -1339,7 +1519,54 @@ def apply_mode_services():
     log("mode services applied:", mode, "stream_active=%s" % active)
 
 
+def _stop_spectator_ap():
+    for n in ("hostapd", "dnsmasq"):
+        stop_proc(n)
+    kill_stale_network(include_ap=True, preserve_client=True)
+    if os.path.exists("/sys/class/net/" + AP_IFACE):
+        # Dormant, not deleted: deleting wlan0ap flaps the STA
+        # carrier and dhcpcd drops the home lease for ~30 s
+        # (measured 2026-12-24). hostapd stopped = SSID gone.
+        run(["ip", "addr", "flush", "dev", AP_IFACE])
+        run(["ip", "link", "set", AP_IFACE, "down"])
+
+
 def switch_to_client(cause):
+    global mode, mode_since, client_lost_since, current_ssid
+    global uplink_kind, uplink_ssid, uplink_ip, uplink_lost_since
+    global ap_channel
+    if mode == "ap_client" and uplink_kind == "client" and uplink_ip:
+        # Already a client of the box: only the spectator AP goes
+        # away, no rescan, no reassociation, no DHCP churn.
+        log("switch -> client (cause: %s): stopping spectator AP, "
+            "keeping uplink %r" % (cause, uplink_ssid))
+        ssid = uplink_ssid
+        _stop_spectator_ap()
+        t0 = time.time()
+        while time.time() - t0 < 45:
+            if associated_ssid(IFACE) == ssid and current_ip():
+                break
+            wait_sleep(1)
+        if current_ip():
+            log("switch -> client: home lease kept %s after %.0f s"
+                % (current_ip(), time.time() - t0))
+        else:
+            log("switch -> client: home lease not back after 45 s, "
+                "main loop guardrail will fall back to AP")
+        mode = "client"
+        current_ssid = ssid
+        mode_since = time.time()
+        client_lost_since = None
+        uplink_kind = None
+        uplink_ssid = None
+        uplink_ip = None
+        uplink_lost_since = None
+        ap_channel = None
+        led_set("on")
+        ble_announce(current_ip(), "client " + ssid)
+        write_state({"ssid": ssid})
+        apply_mode_services()
+        return True
     log("switch -> client (cause: %s): scanning known SSIDs" % cause)
     led_set("blink")
     ssid = scan_known()
@@ -1355,9 +1582,92 @@ def switch_to_client(cause):
 
 
 def switch_to_ap(cause):
+    global mode, mode_since, current_ssid
+    global last_uplink_scan, last_ig_scan
     log("switch -> AP (cause: %s)" % cause)
+    if mode == "ap_client":
+        # Spectators stay associated: only the box uplink goes.
+        detach_uplink("operator chose plain AP")
+        last_uplink_scan = 0.0
+        last_ig_scan = 0.0
+        mode = "ap"
+        mode_since = time.time()
+        current_ssid = cfg()["ap_ssid"]
+        led_set("blink")
+        write_state()
+        apply_mode_services()
+        return True
     enter_ap()
     apply_mode_services()
+    return mode == "ap"
+
+
+def _current_channel():
+    r = run(["iw", "dev", IFACE, "link"], timeout=10)
+    if r:
+        m = re.search(r"freq:\s*(\d+)", r.stdout)
+        if m:
+            return _freq_to_channel(int(m.group(1)))
+    return None
+
+
+def switch_to_ap_client(cause):
+    """Spectator AP plus known-box client, same channel.
+
+    From client, the home lease is preserved and the AP is added.
+    From AP, the AP stays up while the box is sought/attached.
+    Failure to find a box leaves a working spectator AP in
+    AP+client searching state, never a dead board."""
+    global mode, mode_since, current_ssid
+    global uplink_kind, uplink_ssid, uplink_ip, uplink_lost_since
+    global last_uplink_scan, last_ig_scan
+    log("switch -> AP+client (cause: %s)" % cause)
+    if mode == "ap_client":
+        return True
+    if mode == "client" and current_ssid and current_ip():
+        channel = _current_channel()
+        if not channel:
+            log("AP+client FAILED: current client channel unknown, "
+                "staying client")
+            return False
+        if current_ip().startswith(cfg()["ap_ip"].rsplit(".", 1)[0] + "."):
+            log("AP+client FAILED: client subnet conflicts with AP "
+                "subnet, staying client")
+            return False
+        uplink_kind = "client"
+        uplink_ssid = current_ssid
+        uplink_ip = current_ip()
+        uplink_lost_since = None
+        if enter_ap(channel=channel, target_mode="ap_client",
+                    preserve_uplink=True):
+            apply_mode_services()
+            return True
+        # AP could not start: client lease was preserved, go back
+        # to plain client rather than tearing the radio down.
+        mode = "client"
+        mode_since = time.time()
+        uplink_kind = None
+        uplink_ssid = None
+        uplink_ip = None
+        led_set("on")
+        write_state({"ssid": current_ssid})
+        apply_mode_services()
+        return False
+    if mode != "ap":
+        if not enter_ap(target_mode="ap_client"):
+            apply_mode_services()
+            return False
+    else:
+        mode = "ap_client"
+        mode_since = time.time()
+        write_state()
+    if uplink_kind == "ig":
+        detach_uplink("operator chose AP+client")
+        last_uplink_scan = 0.0
+        last_ig_scan = 0.0
+    uplink_tick(force=True)
+    apply_mode_services()
+    return mode == "ap_client"
 
 
 def toggle_mode(req):
@@ -1367,14 +1677,16 @@ def toggle_mode(req):
     reachable mode. Acknowledged only after acting."""
     cause = req.get("cause", "?")
     target = req.get("target")
-    if target not in ("ap", "client"):
-        target = "client" if mode == "ap" else "ap"
+    if target not in ("ap", "client", "ap_client"):
+        target = "ap"
     log("toggle request: cause=%s target=%s mode=%s"
         % (cause, target, mode))
     if target == "ap" and mode != "ap":
         switch_to_ap(cause)
     elif target == "client" and mode != "client":
         switch_to_client(cause)
+    elif target == "ap_client" and mode != "ap_client":
+        switch_to_ap_client(cause)
     else:
         log("toggle: already in target mode %s" % target)
     ack_toggle(req)
@@ -1434,19 +1746,25 @@ def main():
                 continue
             active = stream_active()
             partition_admin(active)
-            if mode == "ap":
+            if mode in ("ap", "ap_client"):
                 # watchdog: restart AP if hostapd/dnsmasq died
                 dead = [n for n in ("hostapd", "dnsmasq")
                         if n not in procs or procs[n].poll() is not None]
                 if dead:
                     log("AP process dead", dead, "restarting AP")
                     ch = ap_channel
-                    detach_ig("AP restart")
-                    enter_ap(channel=ch)
+                    target = mode
+                    if target == "ap_client" and uplink_kind:
+                        enter_ap(channel=ch, target_mode=target,
+                                 preserve_uplink=True)
+                    else:
+                        detach_uplink("AP restart")
+                        enter_ap(channel=ch, target_mode=target)
                     continue
-                ap_rescan_tick()
                 if mode == "ap":
-                    ig_tick()
+                    ap_rescan_tick()
+                if mode in ("ap", "ap_client"):
+                    uplink_tick()
                     write_state()
             elif mode == "client":
                 if client_still_connected():

@@ -107,8 +107,12 @@ Le prototype de référence sait notamment :
   alternative dont le binaire et la configuration doivent être
   installés avant toute bascule de moteur) ;
 - afficher la vidéo en plein écran et en SBS centré pour masque Cardboard ;
-- basculer, au démarrage selon les réseaux connus et ensuite par bouton ou
-  administration, entre mode point d’accès et mode client Wi-Fi ;
+- basculer entre mode point d’accès et mode client Wi-Fi, au démarrage
+  selon les réseaux connus puis par bouton ou administration, avec en
+  plus, par l’administration seulement, un mode point d’accès + client
+  simultanés sur le même canal pour garder les spectateurs sur le
+  Wi-Fi du boîtier pendant les tests ; le choix coché dans l’admin est
+  le mode en cours et le démarrage reste inchangé ;
 - en mode point d’accès, s’attacher en plus à un « Internet Gateway »
   optionnel, typiquement le partage de connexion du téléphone, pour donner
   Internet à la carte seule, sans le redistribuer aux spectateurs ;
@@ -119,7 +123,7 @@ Le prototype de référence sait notamment :
 - relayer éventuellement le flux vers une plateforme RTMP externe, avec une
   piste audio silencieuse optionnelle pour les plateformes qui l’exigent ;
 - jouer une vidéo de la galerie en mode démo pour tester sans drone ;
-- en mode client Wi-Fi seulement, envoyer le direct vers un écran
+- en mode client ou point d’accès + client, envoyer le direct vers un écran
   Cast du réseau maison (choix explicite si plusieurs écrans), avec
   repli par le navigateur de la TV quand l'écran refuse l'envoi ;
 - servir la page en HTTP (portail captif, jamais redirigé) et en

@@ -4,12 +4,13 @@
 The board's PWR key is a gpio-keys input device (KEY_POWER or BTN_0
 depending on the DTS revision); RST is a hardware reset and is not
 touched. Semantics (validated by 2026-12-17):
-  - short press (< 1 s): unconditional Wi-Fi toggle AP <-> client
-    (2026-12-17: a toggle button, no test on AP clients or
-    stream activity), via /run/droneviewer/toggle.json. The target
-    is decided at press time from state.json (AP -> client, anything
-    else -> AP, the safe reachable mode) so a press during a failing
-    client attempt cannot be lost or inverted (2026-12-22).
+  - short press (< 1 s): unconditional Wi-Fi switch, no test on
+    AP clients or stream activity, via /run/droneviewer/toggle.json.
+    The target is decided at press time from state.json (AP ->
+    client; client, AP+client, transition or unknown -> AP, the
+    safe reachable mode) so a press during a failing client
+    attempt cannot be lost or inverted (2026-12-22). AP+client is
+    chosen in the admin only and is never imposed at boot.
   - press between 1 s and 3 s: ignored, nothing happens.
     Password recovery needs no button press: its page opens
     the Bluetooth window itself.
@@ -126,13 +127,19 @@ def sd_notify(msg):
         pass
 
 
+def target_for_mode(mode):
+    """AP -> client; every other state -> AP, the safe reachable
+    mode. AP+client is an admin choice, never a button default."""
+    return "client" if mode == "ap" else "ap"
+
+
 def toggle_wifi():
     try:
         with open(STATE) as f:
             mode = json.load(f).get("mode")
     except Exception:
         mode = None
-    target = "client" if mode == "ap" else "ap"
+    target = target_for_mode(mode)
     os.makedirs(RUN, exist_ok=True)
     tmp = TOGGLE + ".tmp"
     with open(tmp, "w") as f:
@@ -142,7 +149,7 @@ def toggle_wifi():
                                     os.getpid())}, f)
     os.chmod(tmp, 0o644)
     os.replace(tmp, TOGGLE)
-    log("short press: Wi-Fi toggle requested target=%s (mode was %s)"
+    log("short press: Wi-Fi switch requested target=%s (mode was %s)"
         % (target, mode))
 
 

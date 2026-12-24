@@ -22,6 +22,8 @@ echo "== Certificat, trois choix =="
 python3 scripts/test_certmode.py
 echo "== Rationalisation (Range, CSRF, updater, scan, recorder, cast) =="
 python3 scripts/test_rationalisation.py
+echo "== Modes Wi-Fi client / AP / AP+client =="
+python3 scripts/test_wifi_modes.py
 echo "== Moteur vidéo MediaMTX et segment rapide =="
 python3 scripts/test_video_engine.py
 echo "== Deconnexion admin =="
@@ -202,7 +204,7 @@ assert "8000" in html
 assert html.count('class="https-link" href="#">HTTPS</a>') == 1
 assert 'id="castHttpsLink" href="#">HTTPS</a>' in html
 assert "a.textContent = url" not in html
-assert 'castState.mode === "client"' in html
+assert 'castState.mode === "ap_client"' in html
 assert "castHttpsShown" in html
 portal_state = open("roles/app/files/portal.py").read()
 assert '"https_url": https_url' in portal_state
@@ -221,10 +223,10 @@ for rel in ("scripts/install.sh", "roles/app/tasks/main.yml",
             "roles/app/files/updater.py"):
     assert "attente.mp4" in open(rel).read(), rel
 print("attente.mp4 :", size, "octets")
-# Bouton Cast : mode client seulement, jamais en point d'acces,
+# Bouton Cast : client ou AP+client, jamais en point d'acces seul,
 # hors SBS, flux HLS du portail, recepteur Cast par defaut.
 for needle in ("btnCast", "castBox.hidden = !client",
-               'castState.mode === "client"',
+               'castState.mode === "ap_client"',
                "Envoyer à la TV", "/api/cast/devices",
                "/api/cast/send", "/api/cast/stop", "castFallback",
                # Plusieurs ecrans : choix du spectateur, etat et
@@ -236,13 +238,13 @@ assert "devices.length === 1 && !devices[0].active" in html
 # Aucune adresse ni SDK navigateur : la carte envoie, page http locale.
 assert "cast_sender" not in html and "PresentationRequest" not in html
 portal = open("roles/app/files/portal.py").read()
-for needle in ("_proxy_cast_hls", '_wifi_mode() != "client"',
-               "_cast_discover", "cast_send_to",
+for needle in ("_proxy_cast_hls", "_cast_allowed",
+               '"ap_client"', "_cast_discover", "cast_send_to",
                "Access-Control-Allow-Origin",
                "_cast_sessions", '"active": d["id"] in sessions'):
     assert needle in portal, needle
 assert "_cast_session." not in portal
-print("cast client seulement : OK")
+print("cast client ou AP+client : OK")
 PYEOF
 
 echo "Contrôles OK."

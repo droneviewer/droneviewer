@@ -511,7 +511,7 @@ function updateCastHttpsNote() {
   /* Meme rappel discret en vue unique, pour le Cast : seulement
      en HTTP et en mode Wi-Fi client, la ou le bouton Cast existe.
      Affiche une fois au demarrage, puis efface tout seul. */
-  const client = !!(castState && castState.mode === "client");
+  const client = !!(castState && (castState.mode === "client" || castState.mode === "ap_client"));
   if (location.protocol !== "http:" || view.sbs || !client) {
     castHttpsNote.hidden = true;
     return;
@@ -925,8 +925,9 @@ syncOpticsUi();
 
 
 
-/* ---------- Envoyer a la TV, mode client seulement ----------
-   En point d'acces, jamais affiche. En mode client, c'est la carte
+/* ---------- Envoyer a la TV, client ou AP+client ----------
+   En point d'acces seul, jamais affiche. Avec une liaison
+   cliente au reseau maison, c'est la carte
    qui trouve les TV du reseau maison et leur envoie le direct :
    le navigateur ne peut pas le faire depuis cette page http
    locale, Google Cast exige une page HTTPS. Ici, un geste :
@@ -972,7 +973,7 @@ async function refreshCastVisibility() {
     const resp = await fetch("/api/state.json", { cache: "no-store" });
     castState = await resp.json();
   } catch (e) { castState = null; }
-  const client = !!(castState && castState.mode === "client");
+  const client = !!(castState && (castState.mode === "client" || castState.mode === "ap_client"));
   const httpsLink = document.getElementById("orgaHttps");
   if (httpsLink) {
     const voluntary = location.protocol === "http:" &&
@@ -980,7 +981,7 @@ async function refreshCastVisibility() {
     httpsLink.hidden = !voluntary;
     if (voluntary) httpsLink.href = httpsMaskUrl();
   }
-  castBox.hidden = !client;      // jamais en point d'acces
+  castBox.hidden = !client;      // jamais en point d'acces seul
   updateCastHttpsNote();
   if (view.sbs && !sbsHttpsNote.hidden) updateSbsHttpsNote();
   refreshDebugVisibility();

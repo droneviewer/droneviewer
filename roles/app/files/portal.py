@@ -588,7 +588,7 @@ class Handler(BaseHTTPRequestHandler):
         scheme = ("https" if isinstance(self.connection,
                                         ssl.SSLSocket)
                   else "http")
-        fallback = (CONF["DV_AP_IP"] if self._wifi_mode() == "ap"
+        fallback = (CONF["DV_AP_IP"] if self._wifi_mode() in ("ap", "ap_client")
                     else CONF["DV_LOCAL_HOSTNAME"])
         return request_origin.called_base(
             scheme, self.headers.get("Host", ""),
@@ -628,7 +628,7 @@ class Handler(BaseHTTPRequestHandler):
     def _captive_page(self):
         """Page d'accueil captive, adresse appelée en client.
 
-        En point d'accès, les sondes des téléphones arrivent
+        En point d'accès, seul ou combiné, les sondes arrivent
         sous des noms de contrôle : on garde alors l'adresse
         fixe et le nom local annoncés aux spectateurs. En mode
         client, l'adresse affichée est celle réellement
@@ -807,6 +807,11 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return None
 
+    def _cast_allowed(self):
+        """Cast needs the home network: plain client or AP+client,
+        never plain AP. In AP+client the spectator AP stays up."""
+        return self._wifi_mode() in ("client", "ap_client")
+
     def _board_state(self):
         try:
             with open(CONF["DV_RUN_DIR"] + "/state.json") as f:
@@ -815,8 +820,8 @@ class Handler(BaseHTTPRequestHandler):
             return {}
 
     def _cast_devices(self):
-        """TV du reseau maison, mode client seulement."""
-        if self._wifi_mode() != "client":
+        """TV du reseau maison, client ou AP+client seulement."""
+        if not self._cast_allowed():
             self._send(404, json.dumps({"error": "client seulement"}),
                        "application/json")
             return
@@ -851,7 +856,7 @@ class Handler(BaseHTTPRequestHandler):
         Decouverte et dialogue TV hors verrou : un envoi lent ne
         bloque ni la liste des ecrans ni un arret. Le verrou ne
         protege que le dictionnaire des sessions, par instantane."""
-        if self._wifi_mode() != "client":
+        if not self._cast_allowed():
             self._send(404, json.dumps({"error": "client seulement"}),
                        "application/json")
             return
@@ -940,16 +945,16 @@ class Handler(BaseHTTPRequestHandler):
     def _proxy_cast_hls(self, head_only=False):
         """Flux HLS du direct pour Chromecast / Android TV.
 
-        Mode client seulement, jamais en point d'acces : en AP les
-        spectateurs sont deja sur le Wi-Fi du boitier et un ecran
-        Cast n'y a pas sa place. Le navigateur envoie au recepteur
+        Client ou AP+client seulement, jamais en point d'acces
+        seul : sans liaison au reseau maison, aucun ecran Cast
+        n'est joignable. Le navigateur envoie au recepteur
         l'URL /cast/live.m3u8 de ce portail ; le recepteur vient
         chercher playlist et segments ici, proxifies depuis go2rtc
         en local, sans transcoder. Latence HLS superieure au
         WebRTC des spectateurs, assumee pour un ecran TV.
         CORS ouvert : le recepteur Cast charge depuis une autre
         origine, go2rtc le fait deja pour Chromecast."""
-        if self._wifi_mode() != "client":
+        if not self._cast_allowed():
             self._send(404, "", "text/plain")
             return
         parsed = urllib.parse.urlparse(self.path)
