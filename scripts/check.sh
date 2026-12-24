@@ -28,6 +28,8 @@ echo "== Moteur vidéo MediaMTX et segment rapide =="
 python3 scripts/test_video_engine.py
 echo "== Mode démo MP4 classique et fragmenté =="
 python3 scripts/test_demo_mp4.py
+echo "== Wiki embarque (ordre, navigation, markdown) =="
+python3 scripts/test_wiki.py
 echo "== Deconnexion admin =="
 python3 scripts/test_logout.py
 echo "== Serveur social (tests) =="

@@ -553,12 +553,25 @@ def _install(src_files, version, commit=""):
     _atomic_copy(
         os.path.join(src_files, "admin", "analytics.html"),
         os.path.join(ADMIN_ASSETS, "analytics.html"), 0o644)
-    # Wiki embarque : les pages .md du dossier wiki/ du depot.
+    # Wiki embarque : pages .md et images du dossier wiki/ du depot,
+    # pour une documentation complete et lisible hors ligne.
     os.makedirs(WIKI_DIR, exist_ok=True)
     for name in sorted(os.listdir(wiki_src)):
         if name.endswith(".md"):
             _atomic_copy(os.path.join(wiki_src, name),
                          os.path.join(WIKI_DIR, name), 0o644)
+    images_src = os.path.join(wiki_src, "images")
+    if os.path.isdir(images_src):
+        for base, _dirs, files in os.walk(images_src):
+            rel = os.path.relpath(base, images_src)
+            dest_dir = os.path.join(WIKI_DIR, "images", rel)
+            os.makedirs(dest_dir, exist_ok=True)
+            for name in sorted(files):
+                if os.path.splitext(name)[1].lower() in (
+                        ".png", ".jpg", ".jpeg", ".gif", ".webp",
+                        ".svg"):
+                    _atomic_copy(os.path.join(base, name),
+                                 os.path.join(dest_dir, name), 0o644)
     # Configuration unique de la version : installee a cote du code.
     # Les surcharges operateur /etc/droneviewer/droneviewer.conf et
     # les reglages enregistres (social.json...) ne sont pas touches.

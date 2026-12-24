@@ -80,6 +80,8 @@ adresse à utiliser, l'ancien chemin n'est plus accepté. Une pastille sur le bo
 Système signale des commits en attente, sans polluer l'onglet Direct ;
 le compteur détaillé reste dans le titre de la rubrique Mise à jour.
 
+L'onglet **Wiki** est la documentation embarquée, lisible hors ligne : les modes d'emploi d'abord, un toucher sur un bouton amène directement au contenu de la page, et le bouton « ↑ Menu wiki » en bas d'écran ramène aux boutons.
+
 Dans Direct, les rubriques s'ouvrent ou se referment toutes seules selon
 que la carte est en point d'accès ou connectée à un réseau connu : on ne
 voit d'abord que l'utile du moment. Toucher un titre ouvre ou referme la

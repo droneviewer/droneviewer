@@ -706,6 +706,8 @@ class Handler(BaseHTTPRequestHandler):
                 text = text.replace('href="/media', 'href="/admin/media')
                 text = text.replace("href='/media", "href='/admin/media")
                 text = text.replace("src='/media", "src='/admin/media")
+                text = text.replace('src="/wiki-images',
+                                    'src="/admin/wiki-images')
                 text = text.replace('href="/"', 'href="/admin"')
                 text = text.replace('action="/', 'action="/admin/')
                 text = text.replace("action='/", "action='/admin/")

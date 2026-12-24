@@ -118,6 +118,14 @@ install -m 0644 "$APP_FILES/admin/analytics.html" \
 for f in "$REPO_DIR"/wiki/*.md; do
   [ -f "$f" ] && install -m 0644 "$f" /usr/local/share/droneviewer/wiki/
 done
+# Images du wiki embarque (tableaux et captures lisibles hors ligne).
+if [ -d "$REPO_DIR/wiki/images" ]; then
+  (cd "$REPO_DIR/wiki" && find images -type f \
+      \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' \
+         -o -name '*.gif' -o -name '*.webp' -o -name '*.svg' \) \
+      -exec install -D -m 0644 {} \
+        /usr/local/share/droneviewer/wiki/{} \;)
+fi
 install -m 0755 "$APP_FILES/droneviewer-set-password" \
   /usr/local/sbin/droneviewer-set-password
 # SSH : clé recommandée et sans mot de passe, mot de passe autorisé

@@ -2842,69 +2842,201 @@ def meteo_payload(lat, lon):
     return out
 
 
+# Ordre d'interet operationnel : les modes d'emploi d'abord, le
+# terrain et le depannage ensuite, la comprehension et le projet apres.
+WIKI_ORDER = [
+    "Mode-d-emploi-organisateur", "Mode-d-emploi-spectateur",
+    "Sur-le-terrain-en-mode-point-d-acces", "Depannage-et-FAQ",
+    "Presentation-du-portail-captif", "Home",
+    "Avertissement-et-responsabilite",
+    "Architecture-technique", "Matrice-materielle",
+    "Reproduction-Ansible", "Reproduction-scripting-systeme",
+    "Reproduction-vibe-coding", "Retour-d-experience",
+    "Social-et-serveur", "Certificat-HTTPS", "Securite",
+    "Cle-SSH-operateur", "Gestion-deleguee", "Gestion-de-projet",
+    "Processus-de-release", "Runbook",
+]
+
+
 def wiki_pages():
-    """Pages du wiki embarquees sur la carte, lisibles hors-ligne."""
+    """Pages du wiki embarquees sur la carte, lisibles hors-ligne,
+    classees par interet operationnel (modes d'emploi en premier)."""
     try:
-        return sorted(f[:-3] for f in os.listdir(WIKI_DIR)
-                      if f.endswith(".md") and not f.startswith("_"))
+        pages = [f[:-3] for f in os.listdir(WIKI_DIR)
+                 if f.endswith(".md") and not f.startswith("_")]
     except OSError:
         return []
+    rang = {nom: i for i, nom in enumerate(WIKI_ORDER)}
+    return sorted(pages, key=lambda n: (rang.get(n, len(rang)), n))
 
 
 def _md_inline(text):
     text = html.escape(text)
-    text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
+    codes = []
+
+    def _code(m):
+        codes.append(m.group(1))
+        return "\x00%d\x00" % (len(codes) - 1)
+
+    text = re.sub(r"`([^`]+)`", _code, text)
+    # Images du wiki embarque : servies par l'admin, hors ligne.
+    text = re.sub(r"!\[([^\]]*)\]\(images/([A-Za-z0-9_./-]+)\)",
+                  r'<img src="/wiki-images/\2" alt="\1" loading="lazy">',
+                  text)
+    text = re.sub(r"!\[([^\]]*)\]\((https?://[^)]+)\)",
+                  r'<img src="\2" alt="\1" loading="lazy">', text)
     text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)",
                   r'<a href="\2" target="_blank" rel="noopener">\1</a>',
                   text)
     text = re.sub(r"\[([^\]]+)\]\(([A-Za-z0-9_-]+)\)",
-                  r'<a href="#" onclick="loadWiki(\'\2\');return false">\1</a>',
-                  text)
+                  r'<a href="#" onclick="loadWiki(&quot;\2&quot;);return false">'
+                  r'\1</a>', text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"(?<![\w*])\*([^\n*]+)\*(?![\w*])",
+                  r"<i>\1</i>", text)
+    text = re.sub(r"~~([^~]+)~~", r"<s>\1</s>", text)
+    for i, code in enumerate(codes):
+        text = text.replace("\x00%d\x00" % i, "<code>%s</code>" % code)
     return text
 
 
+def _md_cells(line):
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|"):
+        line = line[:-1]
+    return [c.strip() for c in line.split("|")]
+
+
+def _md_table(rows):
+    """Tableau markdown -> tableau HTML elegant, defilant si large."""
+    head = _md_cells(rows[0])
+    aligns = []
+    for cell in _md_cells(rows[1]):
+        if cell.startswith(":") and cell.endswith(":"):
+            aligns.append("center")
+        elif cell.endswith(":"):
+            aligns.append("right")
+        else:
+            aligns.append("left")
+    out = ['<div class="wiki-table"><table><thead><tr>']
+    for i, cell in enumerate(head):
+        style = (' style="text-align:%s"' % aligns[i]
+                 if i < len(aligns) and aligns[i] != "left" else "")
+        out.append("<th%s>%s</th>" % (style, _md_inline(cell)))
+    out.append("</tr></thead><tbody>")
+    for row in rows[2:]:
+        out.append("<tr>")
+        for i, cell in enumerate(_md_cells(row)):
+            style = (' style="text-align:%s"' % aligns[i]
+                     if i < len(aligns) and aligns[i] != "left" else "")
+            out.append("<td%s>%s</td>" % (style, _md_inline(cell)))
+        out.append("</tr>")
+    out.append("</tbody></table></div>")
+    return "".join(out)
+
+
 def wiki_html(name):
-    """Rendu HTML simple d'une page markdown du wiki embarque."""
+    """Rendu HTML d'une page markdown du wiki embarque : titres,
+    paragraphes, listes, tableaux, images, code et citations."""
     if name not in wiki_pages():
         return None
     with open(os.path.join(WIKI_DIR, name + ".md")) as f:
         lines = f.read().splitlines()
-    out, in_list, in_code = [], False, False
-    for line in lines:
-        if line.startswith("```"):
-            out.append("</pre>" if in_code else "<pre>")
-            in_code = not in_code
-            continue
-        if in_code:
-            out.append(html.escape(line))
-            continue
-        if line.startswith("- ") or line.startswith("* "):
-            if not in_list:
-                out.append("<ul>"); in_list = True
-            out.append("<li>%s</li>" % _md_inline(line[2:]))
-            continue
-        if in_list:
-            out.append("</ul>"); in_list = False
-        if line.startswith("### "):
-            out.append("<h3>%s</h3>" % _md_inline(line[4:]))
-        elif line.startswith("## "):
-            out.append("<h2>%s</h2>" % _md_inline(line[3:]))
-        elif line.startswith("# "):
-            out.append("<h2>%s</h2>" % _md_inline(line[2:]))
-        elif line.startswith("> "):
-            out.append("<blockquote>%s</blockquote>"
-                       % _md_inline(line[2:]))
-        elif line.strip() in ("---", "***"):
-            out.append("<hr>")
-        elif line.strip():
-            out.append("<p>%s</p>" % _md_inline(line))
-    if in_list:
-        out.append("</ul>")
-    if in_code:
-        out.append("</pre>")
-    return "\n".join(out)
+    out, para, liste, items, citation = [], [], None, [], []
 
+    def flush_para():
+        if para:
+            out.append("<p>%s</p>" % _md_inline(" ".join(para)))
+            para.clear()
+
+    def flush_liste():
+        nonlocal liste
+        if liste:
+            out.append("<%s>" % liste)
+            for item in items:
+                out.append("<li>%s</li>" % _md_inline(item))
+            out.append("</%s>" % liste)
+            liste = None
+            items.clear()
+
+    def flush_citation():
+        if citation:
+            out.append("<blockquote>%s</blockquote>"
+                       % _md_inline(" ".join(citation)))
+            citation.clear()
+
+    def flush_tout():
+        flush_para(); flush_liste(); flush_citation()
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("```"):
+            flush_tout()
+            bloc = []
+            i += 1
+            while i < len(lines) and not lines[i].startswith("```"):
+                bloc.append(lines[i]); i += 1
+            out.append('<pre class="wiki-code">%s</pre>'
+                       % html.escape("\n".join(bloc)))
+            i += 1
+            continue
+        # Tableau : ligne d'en-tete suivie du separateur ---.
+        if (line.strip().startswith("|") and i + 1 < len(lines)
+                and re.match(r"^\|[\s:|-]+\|$", lines[i + 1].strip())):
+            flush_tout()
+            rows = [line, lines[i + 1]]
+            i += 2
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                rows.append(lines[i]); i += 1
+            out.append(_md_table(rows))
+            continue
+        m = re.match(r"^(#{1,4})\s+(.*)$", line)
+        if m:
+            flush_tout()
+            niveau = min(len(m.group(1)) + 1, 4)
+            out.append("<h%d>%s</h%d>"
+                       % (niveau, _md_inline(m.group(2)), niveau))
+            i += 1
+            continue
+        if line.strip() in ("---", "***", "___"):
+            flush_tout(); out.append("<hr>"); i += 1; continue
+        if line.startswith("> "):
+            flush_para(); flush_liste()
+            citation.append(line[2:]); i += 1; continue
+        m = re.match(r"^\s*[-*]\s+(.*)$", line)
+        if m:
+            flush_para(); flush_citation()
+            if liste != "ul":
+                flush_liste(); liste = "ul"
+            item = re.sub(r"^\[ \]\s*", "☐ ", m.group(1))
+            item = re.sub(r"^\[[xX]\]\s*", "☑ ", item)
+            items.append(item)
+            i += 1
+            continue
+        m = re.match(r"^\s*\d+[.)]\s+(.*)$", line)
+        if m:
+            flush_para(); flush_citation()
+            if liste != "ol":
+                flush_liste(); liste = "ol"
+            items.append(m.group(1))
+            i += 1
+            continue
+        if not line.strip():
+            flush_tout(); i += 1; continue
+        # Suite indentee d'un element de liste : elle rejoint
+        # l'element precedent (le gras replie reste interprete).
+        if liste and items and line[:2] == "  ":
+            items[-1] += " " + line.strip()
+            i += 1
+            continue
+        flush_citation()
+        para.append(line.strip())
+        i += 1
+    flush_tout()
+    return "\n".join(out)
 
 def social_state_text():
     cfg = load(SOCIAL, {})
@@ -3132,6 +3264,35 @@ color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;
 font-weight:700;text-decoration:none;opacity:.8;transition:opacity .25s}}
 #btnPortail:hover,#btnPortail:focus-visible{{opacity:1;color:#fff;
 outline:2px solid #7db8ff;outline-offset:2px}}
+#wiki-list{{display:flex;flex-wrap:wrap;gap:.35rem;margin:.4rem 0 .8rem}}
+#wiki-list button{{background:#1c2a38;color:#c9d6e2;border:1px solid #2c4258;
+padding:.5rem .85rem;font-size:.92rem;margin:0}}
+#wiki-list button.actif{{background:#1f8fff;color:#fff;border-color:#1f8fff}}
+#wiki-body{{scroll-margin-top:.5rem;line-height:1.55}}
+#wiki-body h2{{font-size:1.25rem;margin:.9rem 0 .4rem}}
+#wiki-body h3{{font-size:1.08rem;margin:.9rem 0 .35rem;color:#fff}}
+#wiki-body h4{{font-size:1rem;margin:.8rem 0 .3rem;color:#fff}}
+#wiki-body img{{max-width:100%;height:auto;border-radius:.8rem;
+border:1px solid #22344a;margin:.4rem 0}}
+#wiki-body blockquote{{border-left:3px solid #1f8fff;margin:.6rem 0;
+padding:.3rem .8rem;color:#c9d6e2;background:#0b0f14;border-radius:0 .6rem .6rem 0}}
+#wiki-body hr{{border:0;border-top:1px solid #22344a;margin:.9rem 0}}
+#wiki-body ul,#wiki-body ol{{padding-left:1.4rem;margin:.4rem 0}}
+#wiki-body li{{margin:.25rem 0}}
+.wiki-code{{background:#0b0f14;border:1px solid #22344a;border-radius:.7rem;
+padding:.7rem .8rem;overflow-x:auto;font-size:.85rem;line-height:1.45;
+color:#d7e6f5;white-space:pre}}
+.wiki-table{{overflow-x:auto;margin:.6rem 0;border:1px solid #22344a;
+border-radius:.7rem}}
+.wiki-table table{{border-collapse:collapse;width:100%;font-size:.92rem}}
+.wiki-table th{{background:#1c2a38;color:#fff;text-align:left;
+padding:.55rem .65rem;border-bottom:2px solid #2c4258;white-space:nowrap}}
+.wiki-table td{{padding:.5rem .65rem;border-bottom:1px solid #1a2836;
+color:#c9d6e2;vertical-align:top}}
+.wiki-table tbody tr:nth-child(even){{background:#0e1620}}
+.wiki-table tbody tr:last-child td{{border-bottom:0}}
+#wiki-top{{position:fixed;right:1rem;bottom:1rem;z-index:48;
+box-shadow:0 4px 18px rgba(0,0,0,.55);min-height:2.75rem}}
 </style></head><body>
 <h1><span class="titre">droneviewer</span><span id="temp" style="font-size:1.1rem">n/a</span><span id="inet" title="Accès internet de droneviewer" style="color:#888;line-height:0"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Retour à la partie publique"
 title="Retour à la partie publique"><svg viewBox="0 0 24 24" width="18"
@@ -3184,6 +3345,7 @@ position mémorisée sur ce téléphone.</small></p>
 <p>Documentation embarquée, lisible hors ligne.</p>
 <div id="wiki-list"></div>
 <div id="wiki-body"></div>
+<button id="wiki-top" type="button" hidden onclick="wikiHaut()">↑ Menu wiki</button>
 </div>
 <div id="tab-news" class="tabpanel" hidden>
 <h2>News drone</h2>
@@ -3583,35 +3745,54 @@ document.getElementById("btn-"+n).setAttribute(
 }});
 if(name==="meteo")loadMeteo();
 if(name==="wiki")loadWikiList();
+document.getElementById("wiki-top").hidden=name!=="wiki";
 if(name==="news")loadNews();
 if(name==="social"&&window.socialMapDraw)window.socialMapDraw();
 }}
 var wikiListLoaded=false;
-function meteoManual(){{
-var lat=parseFloat(document.getElementById("meteo-lat").value),
-lon=parseFloat(document.getElementById("meteo-lon").value);
-if(isNaN(lat)||isNaN(lon)){{dvToast(false,"Coordonnées invalides.");return;}}
-try{{localStorage.setItem("dv-position",
-JSON.stringify({{lat:lat,lon:lon}}));}}catch(e){{}}
-meteoLoaded=false;loadMeteo();
-dvToast(true,"Position utilisée, météo en chargement.");
+var wikiLabels={{"Mode-d-emploi-organisateur":"Mode d'emploi organisateur",
+"Mode-d-emploi-spectateur":"Mode d'emploi spectateur",
+"Sur-le-terrain-en-mode-point-d-acces":"Sur le terrain en mode AP",
+"Depannage-et-FAQ":"Dépannage et FAQ",
+"Presentation-du-portail-captif":"Présentation du portail captif",
+"Avertissement-et-responsabilite":"Avertissement",
+"Architecture-technique":"Architecture technique",
+"Matrice-materielle":"Matrice matérielle",
+"Reproduction-Ansible":"Reproduction Ansible",
+"Reproduction-scripting-systeme":"Reproduction scripting",
+"Reproduction-vibe-coding":"Reproduction vibe coding",
+"Retour-d-experience":"Retour d'expérience",
+"Social-et-serveur":"Social et serveur",
+"Certificat-HTTPS":"Certificat HTTPS","Securite":"Sécurité",
+"Cle-SSH-operateur":"Clé SSH de l'opérateur",
+"Gestion-deleguee":"Gestion déléguée",
+"Gestion-de-projet":"Gestion de projet",
+"Processus-de-release":"Processus de release"}};
+function wikiHaut(){{
+document.getElementById("wiki-list").scrollIntoView(
+{{behavior:"smooth",block:"start"}});
 }}
 function loadWikiList(){{
 if(wikiListLoaded)return;wikiListLoaded=true;
-fetch(location.pathname.replace(/\\/$/,"")+"/wiki.json")
+fetch(location.pathname.replace(/\/$/,"")+"/wiki.json")
 .then(function(r){{return r.json();}}).then(function(d){{
 document.getElementById("wiki-list").innerHTML=d.pages.map(
-function(p){{return '<button onclick="loadWiki(&quot;'+p+'&quot;)">'
-+p.replace(/-/g," ")+"</button>";}}).join(" ");
-if(d.pages.length)loadWiki(d.pages.indexOf("Home")>=0?"Home":d.pages[0]);
+                  r'<a href="#" onclick="loadWiki(&quot;\2&quot;);return false">'
++p+'&quot;)">'+(wikiLabels[p]||p.replace(/-/g," "))+"</button>";}}
+).join(" ");
+if(d.pages.length)loadWiki(d.pages[0],false);
 }}).catch(function(){{wikiListLoaded=false;}});
 }}
-function loadWiki(page){{
+function loadWiki(page,scroll){{
 var body=document.getElementById("wiki-body");
+document.querySelectorAll("#wiki-list button").forEach(function(b){{
+b.classList.toggle("actif",b.getAttribute("data-page")===page);}});
 body.innerHTML="<p>Chargement…</p>";
-fetch(location.pathname.replace(/\\/$/,"")+"/wiki/"+page)
+fetch(location.pathname.replace(/\/$/,"")+"/wiki/"+page)
 .then(function(r){{return r.text();}}).then(function(html){{
 body.innerHTML=html;
+if(scroll!==false)body.scrollIntoView(
+{{behavior:"smooth",block:"start"}});
 }}).catch(function(){{body.innerHTML="<p>Page indisponible.</p>";}});
 }}
 var newsLoaded=false;
@@ -4300,7 +4481,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _send_file(self, fp, download=False):
+    def _send_file(self, fp, download=False, ctype="video/mp4"):
         size = os.path.getsize(fp)
         parsed = parse_range(self.headers.get("Range", ""), size)
         if parsed is None:
@@ -4311,7 +4492,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         start, end, code = parsed
         self.send_response(code)
-        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
         if code == 206:
@@ -4644,6 +4825,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, "page inconnue")
             else:
                 self._send(200, page)
+            return
+        if path.startswith("/wiki-images/"):
+            rel = urllib.parse.unquote(path[len("/wiki-images/"):])
+            fp = os.path.normpath(os.path.join(WIKI_DIR, "images", rel))
+            base = os.path.normpath(os.path.join(WIKI_DIR, "images"))
+            if (fp.startswith(base + os.sep) and os.path.isfile(fp)
+                    and os.path.splitext(fp)[1].lower() in
+                    (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")):
+                types = {".png": "image/png", ".jpg": "image/jpeg",
+                         ".jpeg": "image/jpeg", ".gif": "image/gif",
+                         ".webp": "image/webp",
+                         ".svg": "image/svg+xml"}
+                self._send_file(
+                    fp, ctype=types[os.path.splitext(fp)[1].lower()])
+            else:
+                self._send(404, "image inconnue")
             return
         if path == "/news.json":
             self._send(200, json.dumps(news_payload()),

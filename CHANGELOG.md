@@ -28,6 +28,11 @@ d'usage réels — voir le processus de release dans le wiki.
   relais et démo fermés en cas d'état incertain.
 
 ### Ajouté
+- Wiki embarqué dans l'admin : boutons classés par intérêt
+  opérationnel (modes d'emploi en premier), clic qui défile
+  jusqu'au contenu, bouton permanent en bas d'écran pour revenir
+  au menu, et rendu Markdown complet hors ligne (tableaux,
+  images, listes, citations, code).
 - Mode Wi-Fi **point d'accès + client** dans l'administration :
   spectateurs sur le Wi-Fi ouvert à adresse fixe pendant que la
   carte reste cliente d'une box connue, même canal radio, sans
