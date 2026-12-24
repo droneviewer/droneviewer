@@ -17,7 +17,8 @@ metrics: false
 pprof: false
 playback: false
 rtsp: true
-rtspEncryption: false
+rtspEncryption: "no"
+rtspTransports: [tcp]
 rtspAddress: 127.0.0.1:{{ droneviewer_rtsp_port | default(8554) }}
 rtmp: true
 rtmpEncryption: "no"
@@ -34,5 +35,6 @@ webrtcEncryption: false
 webrtcAddress: :{{ droneviewer_mediamtx_whep_port | default(8889) }}
 webrtcLocalUDPAddress: :{{ droneviewer_mediamtx_ice_udp_port | default(8189) }}
 srt: false
+moq: false
 paths:
   {{ droneviewer_stream_name }}:

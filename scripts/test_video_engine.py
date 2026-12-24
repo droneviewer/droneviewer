@@ -28,7 +28,8 @@ def test_mediamtx_config():
     text = render_template("roles/video/templates/mediamtx.yml.j2")
     # Sans ces lignes, MediaMTX cherche auto.crt dans le répertoire
     # courant protégé par systemd et refuse de démarrer.
-    for needle in ("apiEncryption: false", "rtspEncryption: false",
+    for needle in ("apiEncryption: false", 'rtspEncryption: "no"',
+                   "rtspTransports: [tcp]", "moq: false",
                    'rtmpEncryption: "no"', "hlsEncryption: false",
                    "webrtcEncryption: false",
                    "apiAddress: 127.0.0.1:9997",
