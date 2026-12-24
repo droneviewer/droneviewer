@@ -58,6 +58,25 @@ mais chaque spectateur doit décoder une image plus grande. Le
 **720P est donc le réglage recommandé**, avec le débit le plus bas
 qui reste agréable à regarder.
 
+Le parcours dans DJI Fly est le suivant :
+
+1. Dans **Transmission**, ouvrir **Plateformes de diffusion en direct**.
+
+   ![DJI Fly, onglet Transmission et entrée Plateformes de diffusion en direct](images/dji-fly-transmission.jpg)
+
+2. Choisir **RTMP**.
+
+   ![DJI Fly, choix de la plateforme RTMP](images/dji-fly-plateformes-rtmp.jpg)
+
+3. Saisir l'adresse du flux, laisser la clé de diffusion vide, puis
+   choisir la définition et le débit avant de démarrer. La capture
+   montre l'adresse en mode client et le réglage 1080P / Haute
+   qualité du premier essai réel ; en point d'accès, l'adresse est
+   `rtmp://192.168.4.1:1935/DrVr`, et le réglage recommandé reste
+   **720P avec un débit modéré**.
+
+   ![DJI Fly, paramètres RTMP, adresse DrVr, choix 1080P ou 720P et débit](images/dji-fly-parametres-rtmp.jpg)
+
 Ce qui charge le réseau, c'est d'abord le **débit** du flux. Lors du
 premier essai réel du 24 décembre 2026, le flux reçu en 1920×1080
 représentait environ **5,2 Mbit/s** en moyenne, bande son comprise.
