@@ -48,6 +48,10 @@ d'usage réels — voir le processus de release dans le wiki.
   pour l'épisode en cours.
 
 ### Interface
+- Administration : **Galerie** devient un sous-onglet de Direct et
+  **Analytics** un sous-onglet de Système, avec retour exact après
+  action. Galerie admin, page publique `/media` et Analytics
+  partagent un style sombre en cartes, lisible sur téléphone.
 - Glisser manuel SBS prioritaire sur les capteurs, Lentille −
   ne rallume plus une correction éteinte, menu masque compact en
   paysage bas, panneau Cast accessible (Échap, rafraîchir),

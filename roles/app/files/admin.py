@@ -3293,6 +3293,36 @@ color:#c9d6e2;vertical-align:top}}
 .wiki-table tbody tr:last-child td{{border-bottom:0}}
 #wiki-top{{position:fixed;right:1rem;bottom:1rem;z-index:48;
 box-shadow:0 4px 18px rgba(0,0,0,.55);min-height:2.75rem}}
+.subtabs{{display:flex;gap:.4rem;margin:.1rem 0 .7rem;flex-wrap:wrap}}
+.subtabs button{{flex:1 1 8rem;background:#0b0f14;color:#9fb6c9;
+border:1px solid #2c4258;margin:0;min-height:2.75rem}}
+.subtabs button[aria-selected="true"]{{background:#1f8fff;color:#fff;
+border-color:#1f8fff;box-shadow:0 4px 14px rgba(31,143,255,.28)}}
+.subpanel{{display:flex;flex-direction:column;min-width:0}}
+.subpanel[hidden]{{display:none!important}}
+.gallery-grid{{display:grid;grid-template-columns:
+repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:.9rem;
+list-style:none;padding:0;margin:.6rem 0}}
+.gallery-card{{background:#0b0f14;border:1px solid #22344a;
+border-radius:1rem;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.28)}}
+.gallery-card video{{display:block;width:100%;aspect-ratio:16/9;
+object-fit:cover;background:#000}}
+.gallery-meta{{padding:.75rem .85rem .9rem}}
+.gallery-meta b{{display:block;overflow-wrap:anywhere;line-height:1.35}}
+.gallery-meta span{{display:block;color:#9fb6c9;font-size:.9rem;
+margin:.25rem 0 .65rem}}
+.gallery-actions{{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}}
+.gallery-actions a,.gallery-actions button{{display:inline-flex;
+align-items:center;justify-content:center;min-height:2.75rem;
+padding:.55rem .9rem;border-radius:999px;font-weight:700;
+text-decoration:none;margin:0}}
+.gallery-actions a{{background:#1f8fff;color:#fff}}
+.gallery-actions button{{background:transparent;color:#fca5a5;
+border:1px solid #7f2d2d}}
+.gallery-empty{{background:#0b0f14;border:1px dashed #2c4258;
+border-radius:1rem;padding:1rem;color:#c9d6e2}}
+#analytics-frame{{width:100%;height:min(78vh,52rem);border:1px solid #22344a;
+border-radius:1rem;background:#0f1419}}
 </style></head><body>
 <h1><span class="titre">droneviewer</span><span id="temp" style="font-size:1.1rem">n/a</span><span id="inet" title="Accès internet de droneviewer" style="color:#888;line-height:0"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Retour à la partie publique"
 title="Retour à la partie publique"><svg viewBox="0 0 24 24" width="18"
@@ -3501,6 +3531,13 @@ e.target.submit();
 </script>
 </div>
 <div id="tab-direct" class="tabpanel">
+<nav class="subtabs" role="tablist" aria-label="Sous-onglets Direct">
+<button type="button" role="tab" id="subbtn-direct-main"
+aria-selected="true" onclick="showSub('direct','main')">Direct</button>
+<button type="button" role="tab" id="subbtn-direct-galerie"
+aria-selected="false" onclick="showSub('direct','galerie')">🎞️ Galerie</button>
+</nav>
+<div id="sub-direct-main" class="subpanel">
 <script>
 function paintInet(ok){{var e=document.getElementById("inet");
 e.style.color=ok?"#22c55e":"#ef4444";
@@ -3561,7 +3598,6 @@ line(["Enregistreur : ",{{b:d.recorder?"actif":"arrêté"}},
 }}).catch(function(){{}});}}
 pollNow();setInterval(pollNow,3000);
 </script>
-<p><a href="/media">🎞️ Galerie vidéos enregistrées</a></p>
 <p>État : <b>{mode}</b> — IP : <b>{ip}</b>
 — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
@@ -3632,11 +3668,23 @@ destination conservée.</p></details>
 <p>Vidéo de la galerie en boucle. Un flux réel l'arrête.</p>
 </details>
 </div>
+<div id="sub-direct-galerie" class="subpanel" hidden>
+<h2 id="galerie">Galerie vidéos enregistrées</h2>
+<p>Lecture, téléchargement et suppression des segments fermés.</p>
+{gallery_html}
+</div>
+</div>
 <div id="tab-systeme" class="tabpanel" hidden>
+<nav class="subtabs" role="tablist" aria-label="Sous-onglets Système">
+<button type="button" role="tab" id="subbtn-systeme-main"
+aria-selected="true" onclick="showSub('systeme','main')">Système</button>
+<button type="button" role="tab" id="subbtn-systeme-analytics"
+aria-selected="false" onclick="showSub('systeme','analytics')">📊 Analytics</button>
+</nav>
+<div id="sub-systeme-main" class="subpanel">
 <p>État carte : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo :
 <b>{engine}</b> — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
-<p><a href="/analytics">📊 Analytics / dashboard troubleshoot</a></p>
 <details class="card" style="order:1"><summary id="maj">Mise à jour
 · <span id="updpending">commits en attente : vérification…</span>
 · <button type="button" style="padding:.15rem .5rem;font-size:.85rem"
@@ -3733,6 +3781,13 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <button name="action" value="poweroff" onclick="return confirm('Éteindre la carte ? Il faudra la rallumer à la main.')">Éteindre</button>
 </form></details>
 </div>
+<div id="sub-systeme-analytics" class="subpanel" hidden>
+<h2 id="analytics">Analytics</h2>
+<p>Collecte locale, utile au diagnostic du direct et des spectateurs.</p>
+<iframe id="analytics-frame" title="Analytics droneviewer"
+data-src="/analytics" loading="lazy"></iframe>
+</div>
+</div>
 <script>
 function showTab(name){{
 if(name==="admin"||name==="vol")name="direct";
@@ -3748,7 +3803,37 @@ if(name==="wiki")loadWikiList();
 document.getElementById("wiki-top").hidden=name!=="wiki";
 if(name==="news")loadNews();
 if(name==="social"&&window.socialMapDraw)window.socialMapDraw();
+if(name==="direct"||name==="systeme")showSub(name,
+window.dvSub&&window.dvSub[name]||"main",true);
 }}
+window.dvSub={{direct:"main",systeme:"main"}};
+function showSub(parent,name,keepScroll){{
+var allowed={{direct:["main","galerie"],
+systeme:["main","analytics"]}};
+if(!allowed[parent]||allowed[parent].indexOf(name)<0)name="main";
+window.dvSub[parent]=name;
+allowed[parent].forEach(function(n){{
+var panel=document.getElementById("sub-"+parent+"-"+n);
+var btn=document.getElementById("subbtn-"+parent+"-"+n);
+if(panel)panel.hidden=n!==name;
+if(btn)btn.setAttribute("aria-selected",n===name);
+}});
+if(parent==="systeme"&&name==="analytics"){{
+var frame=document.getElementById("analytics-frame");
+if(frame&&!frame.getAttribute("src"))
+frame.setAttribute("src",frame.getAttribute("data-src"));
+}}
+try{{sessionStorage.setItem("dv-subtabs",
+JSON.stringify(window.dvSub));}}catch(e){{}}
+if(!keepScroll){{
+var nav=document.querySelector("#tab-"+parent+" .subtabs");
+if(nav)nav.scrollIntoView({{behavior:"smooth",block:"start"}});
+}}
+}}
+try{{var savedSub=JSON.parse(
+sessionStorage.getItem("dv-subtabs")||"null");
+if(savedSub){{window.dvSub.direct=savedSub.direct||"main";
+window.dvSub.systeme=savedSub.systeme||"main";}}}}catch(e){{}}
 var wikiListLoaded=false;
 var wikiLabels={{"Mode-d-emploi-organisateur":"Mode d'emploi organisateur",
 "Mode-d-emploi-spectateur":"Mode d'emploi spectateur",
@@ -3948,6 +4033,10 @@ if(document.getElementById("btn-"+t[i])
 .getAttribute("aria-selected")==="true")return t[i];
 return "direct";
 }}
+function dvCurrentSub(){{
+var tab=dvCurrentTab();
+return window.dvSub&&window.dvSub[tab]||"main";
+}}
 function dvAnchorFor(form){{
 var det=form.closest("details");
 if(det){{var sum=det.querySelector("summary[id]");
@@ -3962,10 +4051,12 @@ document.querySelectorAll("details.card").forEach(function(det){{
 var sum=det.querySelector("summary[id]");
 if(sum&&det.open)open.push(sum.id);}});
 try{{sessionStorage.setItem("dv-pending",JSON.stringify({{
-t:Date.now(),tab:dvCurrentTab(),scroll:window.scrollY,
+t:Date.now(),tab:dvCurrentTab(),sub:dvCurrentSub(),
+scroll:window.scrollY,
 anchor:dvAnchorFor(form),open:open,
 label:btn?btn.textContent.trim():""}}));}}catch(e){{}}
-[["_anchor",dvAnchorFor(form)],["_tab",dvCurrentTab()]]
+[["_anchor",dvAnchorFor(form)],["_tab",dvCurrentTab()],
+["_sub",dvCurrentSub()]]
 .forEach(function(pair){{
 var h=form.querySelector('input[name="'+pair[0]+'"]');
 if(!h){{h=document.createElement("input");h.type="hidden";
@@ -3987,13 +4078,18 @@ dvMarkPending(form,btn);
 }});
 (function dvRestore(){{
 var q=new URLSearchParams(location.search);
-var flash=q.get("flash"),msg=q.get("msg"),tab=q.get("tab");
+var flash=q.get("flash"),msg=q.get("msg"),tab=q.get("tab"),
+sub=q.get("sub");
 var pending=null;
 try{{pending=JSON.parse(sessionStorage.getItem("dv-pending")||"null");
 sessionStorage.removeItem("dv-pending");}}catch(e){{}}
 if(pending&&Date.now()-pending.t>180000)pending=null;
 if(pending||tab){{
-showTab((pending&&pending.tab)||tab||"direct");
+var restoreTab=(pending&&pending.tab)||tab||"direct";
+var restoreSub=(pending&&pending.sub)||sub;
+if(restoreSub&&(restoreTab==="direct"||restoreTab==="systeme"))
+window.dvSub[restoreTab]=restoreSub;
+showTab(restoreTab);
 if(pending&&pending.open)
 document.querySelectorAll("details.card").forEach(function(det){{
 var sum=det.querySelector("summary[id]");
@@ -4016,6 +4112,11 @@ location.pathname+location.hash);}}catch(e){{}}
 function dvOpen(id){{var s=document.getElementById(id);if(!s)return false;
 var panel=s.closest(".tabpanel");
 if(panel)showTab(panel.id.replace("tab-",""));
+var subpanel=s.closest(".subpanel");
+if(subpanel&&panel){{
+var parent=panel.id.replace("tab-","");
+showSub(parent,subpanel.id.replace("sub-"+parent+"-",""),true);
+}}
 var n=s;
 while(n){{if(n.tagName==="DETAILS")n.open=true;n=n.parentElement;}}
 s.scrollIntoView();return true;}}
@@ -4033,6 +4134,139 @@ showTab(id);}}
 window.addEventListener("hashchange",openAnchor);openAnchor();
 </script>
 </body></html>"""
+
+
+def media_entries():
+    """Segments fermes de la galerie, plus recents d'abord."""
+    try:
+        names = sorted(os.listdir(MEDIA), reverse=True)
+    except OSError:
+        return []
+    entries = []
+    for name in names:
+        if not name.endswith(".mp4") or name.endswith(".part.mp4"):
+            continue
+        fp = os.path.join(MEDIA, name)
+        try:
+            st = os.stat(fp)
+        except OSError:
+            continue
+        entries.append((name, st))
+    return entries
+
+
+def gallery_cards_html():
+    """Cartes galerie partagees par le sous-onglet Direct et /media."""
+    rows = ""
+    for name, st in media_entries():
+        quoted = urllib.parse.quote(name)
+        date = time.strftime("%d/%m/%Y %H:%M:%S",
+                             time.localtime(st.st_mtime))
+        rows += (
+            "<li class='gallery-card'>"
+            "<video controls preload='none' playsinline "
+            "src='/media/file/%s'></video>"
+            "<div class='gallery-meta'><b>%s</b>"
+            "<span>%s · %.1f Mio</span>"
+            "<div class='gallery-actions'>"
+            "<a href='/media/download/%s'>Télécharger</a>"
+            "<form method='post' action='/media/delete' "
+            "onsubmit=\"return confirm('Supprimer cette vidéo ?')\">"
+            "<input type='hidden' name='name' value='%s'>"
+            "<input type='hidden' name='_sub' value='galerie'>"
+            "<button>Supprimer</button></form>"
+            "</div></div></li>"
+            % (quoted, html.escape(name), date,
+               st.st_size / 1048576, quoted,
+               html.escape(name, quote=True)))
+    if not rows:
+        return ("<p class='gallery-empty'>Aucune vidéo enregistrée "
+                "pour le moment.</p>")
+    return "<ul class='gallery-grid'>" + rows + "</ul>"
+
+
+def gallery_page_html():
+    """Page galerie autonome, meme style que le sous-onglet."""
+    return ("<!doctype html><html lang='fr'><head>"
+            "<meta charset='utf-8'><meta name='viewport' "
+            "content='width=device-width,initial-scale=1'>"
+            "<title>droneviewer — galerie</title>"
+            "<link rel='icon' type='image/x-icon' "
+            "href='/favicon.ico'><style>"
+            "*{box-sizing:border-box}body{font-family:system-ui,"
+            "-apple-system,'Segoe UI',Roboto,sans-serif;margin:0 auto;"
+            "padding:1rem;max-width:72rem;background:#0b0f14;"
+            "color:#eef4f9;line-height:1.5}"
+            "header{display:flex;align-items:center;gap:1rem;"
+            "flex-wrap:wrap}h1{margin:.2rem auto .2rem 0;font-size:1.5rem}"
+            "a{color:#9fc9ff}.back{display:inline-flex;align-items:center;"
+            "min-height:2.75rem;padding:.55rem .95rem;border-radius:999px;"
+            "background:#1c2a38;border:1px solid #2c4258;color:#eef4f9;"
+            "font-weight:700;text-decoration:none}"
+            ".gallery-grid{display:grid;grid-template-columns:"
+            "repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:1rem;"
+            "list-style:none;padding:0;margin:1rem 0}"
+            ".gallery-card{background:#121c26;border:1px solid #22344a;"
+            "border-radius:1rem;overflow:hidden;"
+            "box-shadow:0 10px 28px rgba(0,0,0,.32)}"
+            ".gallery-card video{display:block;width:100%;"
+            "aspect-ratio:16/9;object-fit:cover;background:#000}"
+            ".gallery-meta{padding:.8rem .9rem 1rem}"
+            ".gallery-meta b{display:block;overflow-wrap:anywhere}"
+            ".gallery-meta span{display:block;color:#9fb6c9;"
+            "font-size:.92rem;margin:.3rem 0 .7rem}"
+            ".gallery-actions{display:flex;gap:.5rem;flex-wrap:wrap}"
+            ".gallery-actions a,.gallery-actions button{display:inline-flex;"
+            "align-items:center;justify-content:center;min-height:2.75rem;"
+            "padding:.55rem .95rem;border-radius:999px;font:inherit;"
+            "font-weight:700;text-decoration:none;cursor:pointer}"
+            ".gallery-actions a{background:#1f8fff;color:#fff}"
+            ".gallery-actions button{background:transparent;color:#fca5a5;"
+            "border:1px solid #7f2d2d}"
+            ".gallery-empty{background:#121c26;border:1px dashed #2c4258;"
+            "border-radius:1rem;padding:1rem;color:#c9d6e2}"
+            "#dvtoast{position:fixed;left:50%;transform:translateX(-50%);"
+            "bottom:1rem;z-index:50;padding:.7rem 1rem;border-radius:.8rem;"
+            "font-weight:700;color:#fff;background:#15803d;"
+            "box-shadow:0 4px 18px rgba(0,0,0,.4)}"
+            "#dvtoast.err{background:#b91c1c}"
+            "button.dv-busy{opacity:.55;pointer-events:none}"
+            "</style></head><body><header><h1>🎞️ Galerie vidéos</h1>"
+            "<a class='back' href='/?tab=direct&sub=galerie'>"
+            "← Admin · Direct · Galerie</a></header>"
+            + gallery_cards_html() +
+            "<script>"
+            "if('scrollRestoration' in history)"
+            "history.scrollRestoration='manual';"
+            "document.querySelectorAll('form').forEach("
+            "function(f){f.addEventListener('submit',"
+            "function(e){if(f.dataset.done){"
+            "e.preventDefault();return;}f.dataset.done=1;"
+            "try{sessionStorage.setItem('dv-media-scroll',"
+            "window.scrollY);}catch(err){}"
+            "var b=e.submitter||f.querySelector('button');"
+            "if(b){b.textContent='En cours…';"
+            "b.classList.add('dv-busy');}});});"
+            "(function(){var q=new URLSearchParams("
+            "location.search);"
+            "var y=null;try{y=sessionStorage.getItem("
+            "'dv-media-scroll');sessionStorage.removeItem("
+            "'dv-media-scroll');}catch(e){}"
+            "if(y!==null)setTimeout(function(){"
+            "window.scrollTo(0,parseInt(y,10)||0);},50);"
+            "if(q.get('flash')){var d=document.createElement("
+            "'div');d.id='dvtoast';"
+            "d.className=q.get('flash')==='ok'?'':'err';"
+            "var n=new Date();"
+            "d.textContent=(q.get('flash')==='ok'?'✓ ':'⚠ ')"
+            "+(q.get('msg')||'Action effectuée.')+' — '"
+            "+n.toLocaleTimeString('fr-FR');"
+            "d.onclick=function(){d.remove();};"
+            "document.body.appendChild(d);"
+            "setTimeout(function(){d.remove();},8000);"
+            "history.replaceState(null,'',location.pathname);}"
+            "})();"
+            "</script></body></html>")
 
 
 def analytics_records(hours):
@@ -4698,86 +4932,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             hours = 0
         if path == "/media":
-            rows = ""
-            try:
-                names = sorted(os.listdir(MEDIA), reverse=True)
-            except OSError:
-                names = []
-            for n in names:
-                if not n.endswith(".mp4") or n.endswith(".part.mp4"):
-                    continue
-                fp = os.path.join(MEDIA, n)
-                try:
-                    st = os.stat(fp)
-                except OSError:
-                    continue
-                date = time.strftime("%d/%m/%Y %H:%M:%S",
-                                     time.localtime(st.st_mtime))
-                rows += ("<li class='card'>"
-                         "<video controls preload='none' "
-                         "src='/media/file/%s'></video>"
-                         "<div><b>%s</b><br>%s · %.1f Mio · "
-                         "<a href='/media/download/%s'>Télécharger</a>"
-                         "<form method='post' action='/media/delete' onsubmit=\"return confirm('Supprimer cette vidéo ?')\">"
-                         "<input type='hidden' name='name' value='%s'>"
-                         "<button>Supprimer</button></form></div></li>"
-                         % (n, html.escape(n), date, st.st_size / 1048576,
-                            n, html.escape(n, quote=True)))
-            if not rows:
-                rows = "<li>Aucune vidéo enregistrée pour le moment.</li>"
-            self._send(200, "<!doctype html><html lang='fr'><head>"
-                       "<meta charset='utf-8'><meta name='viewport' "
-                       "content='width=device-width,initial-scale=1'>"
-                       "<title>droneviewer galerie</title><link rel='icon' type='image/x-icon' href='/favicon.ico'><style>"
-                       "body{font-family:system-ui,sans-serif;margin:1rem}"
-                       "ul{display:grid;grid-template-columns:"
-                       "repeat(auto-fill,minmax(220px,1fr));gap:1rem;"
-                       "list-style:none;padding:0}"
-                       ".card video{width:100%;aspect-ratio:16/9;"
-                       "object-fit:cover;background:#000;border-radius:"
-                       ".5rem}.card div{margin-top:.35rem;font-size:"
-                       ".9rem;word-break:break-all}"
-                       "#dvtoast{position:fixed;left:50%;"
-                       "transform:translateX(-50%);bottom:1rem;z-index:50;"
-                       "padding:.7rem 1rem;border-radius:.8rem;"
-                       "font-weight:700;color:#fff;background:#15803d;"
-                       "box-shadow:0 4px 18px rgba(0,0,0,.4)}"
-                       "#dvtoast.err{background:#b91c1c}"
-                       "button.dv-busy{opacity:.55;pointer-events:none}"
-                       "</style></head><body>"
-                       "<h1>Galerie vidéos</h1><p><a href='/'>← Admin</a></p>"
-                       "<ul>" + rows + "</ul><script>"
-                       "if('scrollRestoration' in history)"
-                       "history.scrollRestoration='manual';"
-                       "document.querySelectorAll('form').forEach("
-                       "function(f){f.addEventListener('submit',"
-                       "function(e){if(f.dataset.done){"
-                       "e.preventDefault();return;}f.dataset.done=1;"
-                       "try{sessionStorage.setItem('dv-media-scroll',"
-                       "window.scrollY);}catch(err){}"
-                       "var b=e.submitter||f.querySelector('button');"
-                       "if(b){b.textContent='En cours…';"
-                       "b.classList.add('dv-busy');}});});"
-                       "(function(){var q=new URLSearchParams("
-                       "location.search);"
-                       "var y=null;try{y=sessionStorage.getItem("
-                       "'dv-media-scroll');sessionStorage.removeItem("
-                       "'dv-media-scroll');}catch(e){}"
-                       "if(y!==null)setTimeout(function(){"
-                       "window.scrollTo(0,parseInt(y,10)||0);},50);"
-                       "if(q.get('flash')){var d=document.createElement("
-                       "'div');d.id='dvtoast';"
-                       "d.className=q.get('flash')==='ok'?'':'err';"
-                       "var n=new Date();"
-                       "d.textContent=(q.get('flash')==='ok'?'✓ ':'⚠ ')"
-                       "+(q.get('msg')||'Action effectuée.')+' — '"
-                       "+n.toLocaleTimeString('fr-FR');"
-                       "d.onclick=function(){d.remove();};"
-                       "document.body.appendChild(d);"
-                       "setTimeout(function(){d.remove();},8000);"
-                       "history.replaceState(null,'',location.pathname);}"
-                       "})();"
-                       "</script></body></html>")
+            self._send(200, gallery_page_html())
             return
         if path.startswith("/media/view/") or \
                 path.startswith("/media/download/") or \
@@ -4991,7 +5146,8 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         called_links = self._called_links()
-        self._send(200, PAGE.format(svc_dlna_rows=svc_dlna_rows,
+        self._send(200, PAGE.format(gallery_html=gallery_cards_html(),
+            svc_dlna_rows=svc_dlna_rows,
             svc_sys_rows=svc_sys_rows,
             portal_port=html.escape(str(CONF["DV_PORTAL_PORT"]), quote=True),
             rec_checked=" checked" if rec.get("enabled", True) else "",
@@ -5404,11 +5560,15 @@ class Handler(BaseHTTPRequestHandler):
                     done = True
                 except OSError:
                     pass
-            loc = "/media?flash=%s&msg=%s" % (
-                "ok" if done else "err",
-                urllib.parse.quote(
-                    "Vidéo supprimée : " + name if done
-                    else "Suppression impossible : " + name))
+            msg = urllib.parse.quote(
+                "Vidéo supprimée : " + name if done
+                else "Suppression impossible : " + name)
+            if get("_sub") == "galerie":
+                loc = "/?flash=%s&msg=%s&tab=direct&sub=galerie" % (
+                    "ok" if done else "err", msg)
+            else:
+                loc = "/media?flash=%s&msg=%s" % (
+                    "ok" if done else "err", msg)
             self.send_response(303)
             self.send_header("Location", loc)
             self.send_header("Content-Length", "0")

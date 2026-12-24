@@ -703,6 +703,12 @@ class Handler(BaseHTTPRequestHandler):
                 text = data.decode("utf-8", "replace")
                 text = text.replace('href="/analytics',
                                     'href="/admin/analytics')
+                text = text.replace('src="/analytics',
+                                    'src="/admin/analytics')
+                text = text.replace('data-src="/analytics',
+                                    'data-src="/admin/analytics')
+                text = text.replace('src="/media',
+                                    'src="/admin/media')
                 text = text.replace('href="/media', 'href="/admin/media')
                 text = text.replace("href='/media", "href='/admin/media")
                 text = text.replace("src='/media", "src='/admin/media")
@@ -1141,6 +1147,8 @@ class Handler(BaseHTTPRequestHandler):
     MEDIA_DIR = "/var/lib/droneviewer/media"
 
     def _media_list(self):
+        """Page media publique : meme style sombre et cartes que
+        la galerie admin, sans action de suppression."""
         try:
             names = sorted((n for n in os.listdir(self.MEDIA_DIR)
                             if n.endswith(".mp4")
@@ -1149,33 +1157,70 @@ class Handler(BaseHTTPRequestHandler):
             names = []
         rows = ""
         for n in names:
+            fp = os.path.join(self.MEDIA_DIR, n)
             try:
-                size = os.path.getsize(os.path.join(self.MEDIA_DIR, n))
+                st = os.stat(fp)
+                size = st.st_size
+                date = time.strftime("%d/%m/%Y %H:%M",
+                                     time.localtime(st.st_mtime))
             except OSError:
                 size = 0
+                date = ""
             q = urllib.parse.quote(n)
             rows += ("<li class='card'><video controls preload='none' "
-                     "src='/media/file?name=%s'></video>"
-                     "<div><b>%s</b><br>%.1f Mio · "
-                     "<a href='/media/file?name=%s&dl=1'>Télécharger</a>"
+                     "playsinline src='/media/file?name=%s'></video>"
+                     "<div class='meta'><b>%s</b>"
+                     "<span>%s%s%.1f Mio</span>"
+                     "<a class='download' "
+                     "href='/media/file?name=%s&dl=1'>Télécharger</a>"
                      "</div></li>"
-                     % (q, html_mod.escape(n), size / 1048576, q))
+                     % (q, html_mod.escape(n), date,
+                        " · " if date else "", size / 1048576, q))
         if not rows:
-            rows = "<li>Aucune vidéo enregistrée pour le moment.</li>"
+            rows = ("<li class='empty'>Aucune vidéo enregistrée "
+                    "pour le moment.</li>")
         self._send(200, "<!doctype html><html lang='fr'><head>"
                         "<meta charset='utf-8'><meta name='viewport' "
                         "content='width=device-width,initial-scale=1'>"
-                        "<title>droneviewer — vidéos</title><link rel='icon' type='image/x-icon' href='/favicon.ico'></head><body "
-                        "style='font-family:system-ui,sans-serif;margin:1rem'>"
-                        "<style>ul{display:grid;grid-template-columns:"
-                        "repeat(auto-fill,minmax(220px,1fr));gap:1rem;"
-                        "list-style:none;padding:0}"
-                        ".card video{width:100%;aspect-ratio:16/9;"
-                        "object-fit:cover;background:#000;border-radius:"
-                        ".5rem}.card div{margin-top:.35rem;font-size:"
-                        ".9rem;word-break:break-all}</style>"
-                        "<h1>Vidéos enregistrées</h1><p><a href='/'>← "
-                        "Retour au direct</a></p><ul>" + rows +
+                        "<title>droneviewer — vidéos</title>"
+                        "<link rel='icon' type='image/x-icon' "
+                        "href='/favicon.ico'><style>"
+                        "*{box-sizing:border-box}body{font-family:system-ui,"
+                        "-apple-system,'Segoe UI',Roboto,sans-serif;"
+                        "margin:0 auto;padding:1rem;max-width:72rem;"
+                        "background:#0b0f14;color:#eef4f9;line-height:1.5}"
+                        "header{display:flex;align-items:center;gap:1rem;"
+                        "flex-wrap:wrap}h1{margin:.2rem auto .2rem 0;"
+                        "font-size:1.5rem}.back{display:inline-flex;"
+                        "align-items:center;min-height:2.75rem;"
+                        "padding:.55rem .95rem;border-radius:999px;"
+                        "background:#1c2a38;border:1px solid #2c4258;"
+                        "color:#eef4f9;font-weight:700;text-decoration:none}"
+                        ".intro{color:#c9d6e2;margin:.4rem 0 0}"
+                        "ul{display:grid;grid-template-columns:"
+                        "repeat(auto-fill,minmax(min(100%,17rem),1fr));"
+                        "gap:1rem;list-style:none;padding:0;margin:1rem 0}"
+                        ".card{background:#121c26;border:1px solid #22344a;"
+                        "border-radius:1rem;overflow:hidden;"
+                        "box-shadow:0 10px 28px rgba(0,0,0,.32)}"
+                        ".card video{display:block;width:100%;"
+                        "aspect-ratio:16/9;object-fit:cover;background:#000}"
+                        ".meta{padding:.8rem .9rem 1rem}"
+                        ".meta b{display:block;overflow-wrap:anywhere}"
+                        ".meta span{display:block;color:#9fb6c9;"
+                        "font-size:.92rem;margin:.3rem 0 .7rem}"
+                        ".download{display:inline-flex;align-items:center;"
+                        "justify-content:center;min-height:2.75rem;"
+                        "padding:.55rem .95rem;border-radius:999px;"
+                        "background:#1f8fff;color:#fff;font-weight:700;"
+                        "text-decoration:none}"
+                        ".empty{background:#121c26;border:1px dashed #2c4258;"
+                        "border-radius:1rem;padding:1rem;color:#c9d6e2}"
+                        "</style></head><body><header>"
+                        "<h1>🎞️ Vidéos enregistrées</h1>"
+                        "<a class='back' href='/'>← Retour au direct</a>"
+                        "</header><p class='intro'>Segments fermés, "
+                        "plus récents d'abord.</p><ul>" + rows +
                         "</ul></body></html>")
 
     def _media_file(self, query):

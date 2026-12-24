@@ -66,11 +66,11 @@ elle est connue.
 
 Six onglets : **Direct**, **Météo**, **Social**, **News**, **Wiki**,
 **Système**. Direct, le premier, ne contient que le cœur —
-streaming, multimédia, portail : Now playing, galerie, relais,
+streaming, multimédia, portail : Now playing, relais,
 enregistrement, démo, mode Wi-Fi, Wi-Fi connus / Internet Gateway,
-DLNA. Tout le très système vit dans l'onglet Système, à
+DLNA. Son sous-onglet **Galerie** liste les vidéos enregistrées en cartes lisibles, avec lecture, téléchargement et suppression. Tout le très système vit dans l'onglet Système, à
 droite : mise à jour et retour en arrière, moteur vidéo, services
-techniques, analytics, accès à l'administration (port 8080, mot de
+techniques, accès à l'administration (port 8080, mot de
 passe, récupération), redémarrage / arrêt. La rubrique Moteur vidéo
 y donne l'adresse du flux **DrVr** — droneviewer, côté masque VR —
 à saisir en RTMP personnalisé dans l'application de vol :
@@ -78,7 +78,7 @@ y donne l'adresse du flux **DrVr** — droneviewer, côté masque VR —
 `rtmp://droneviewer.local:1935/DrVr` en client. C'est la seule
 adresse à utiliser, l'ancien chemin n'est plus accepté. Une pastille sur le bouton
 Système signale des commits en attente, sans polluer l'onglet Direct ;
-le compteur détaillé reste dans le titre de la rubrique Mise à jour.
+le compteur détaillé reste dans le titre de la rubrique Mise à jour. Son sous-onglet **Analytics** intègre le tableau de bord de diagnostic : CPU, température, réseau, débit WebRTC et sessions. La page publique `/media` présente les mêmes vidéos en cartes, en lecture et téléchargement seulement.
 
 L'onglet **Wiki** est la documentation embarquée, lisible hors ligne : les modes d'emploi d'abord, un toucher sur un bouton amène directement au contenu de la page, et le bouton « ↑ Menu wiki » en bas d'écran ramène aux boutons.
 

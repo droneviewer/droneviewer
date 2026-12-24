@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Sous-onglets admin et styles galerie/media/analytics."""
+import os
+import string
+import sys
+import tempfile
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+sys.path.insert(0, os.path.join(ROOT, "roles", "app", "files"))
+import admin  # noqa: E402
+
+
+def test_subtabs():
+    fields = {name for _lit, name, _spec, _conv
+              in string.Formatter().parse(admin.PAGE) if name}
+    assert "gallery_html" in fields
+    rendered = admin.PAGE.format(**{name: "x" for name in fields})
+    for needle in (
+            'id="subbtn-direct-galerie"',
+            'id="sub-direct-galerie"',
+            'id="subbtn-systeme-analytics"',
+            'id="sub-systeme-analytics"',
+            'id="analytics-frame"',
+            'data-src="/analytics"',
+            "function showSub(parent,name,keepScroll)",
+            'window.dvSub={direct:"main",systeme:"main"}',
+            'sub=q.get("sub")',
+            'pending.sub',
+            'class="subtabs"'):
+        assert needle in rendered, needle
+    assert 'href="/media">🎞️ Galerie' not in rendered
+    assert 'href="/analytics">📊 Analytics' not in rendered
+
+
+def test_gallery():
+    old = admin.MEDIA
+    with tempfile.TemporaryDirectory() as tmp:
+        admin.MEDIA = tmp
+        try:
+            for name in ("drone-20261224-160606.mp4",
+                         "drone-20261224-160606.part.mp4"):
+                with open(os.path.join(tmp, name), "wb") as f:
+                    f.write(b"x" * 2048)
+            cards = admin.gallery_cards_html()
+            assert "gallery-grid" in cards
+            assert "drone-20261224-160606.mp4" in cards
+            assert ".part.mp4" not in cards
+            assert "Télécharger" in cards and "Supprimer" in cards
+            assert "name='_sub' value='galerie'" in cards
+            page = admin.gallery_page_html()
+            assert "background:#0b0f14" in page
+            assert "Admin · Direct · Galerie" in page
+        finally:
+            admin.MEDIA = old
+
+
+def test_portal_and_analytics_styles():
+    portal = open(os.path.join(
+        ROOT, "roles", "app", "files", "portal.py")).read()
+    for needle in ("Vidéos enregistrées", "background:#0b0f14",
+                   "class='download'", "Retour au direct",
+                   "data-src=\"/analytics"):
+        assert needle in portal, needle
+    analytics = open(os.path.join(
+        ROOT, "roles", "app", "files", "admin",
+        "analytics.html")).read()
+    for needle in ("body.embedded", "class=\"toolbar\"",
+                   "class=\"tablewrap\"",
+                   "window.top!==window"):
+        assert needle in analytics, needle
+
+
+if __name__ == "__main__":
+    test_subtabs()
+    test_gallery()
+    test_portal_and_analytics_styles()
+    print("test_subtabs_media: OK")
