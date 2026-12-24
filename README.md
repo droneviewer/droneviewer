@@ -120,8 +120,11 @@ Le prototype de référence sait notamment :
   Internet à la carte seule, sans le redistribuer aux spectateurs ;
 - annoncer son mode et son adresse en Bluetooth en début de session, et
   signaler son mode par la LED : fixe en cliente, clignotante en point d’accès ;
-- enregistrer le flux sur la carte SD sans transcodage, avec quota dynamique
-  et rotation FIFO, puis servir une galerie web et DLNA hors vol ;
+- enregistrer la session de vol sur la carte SD sans transcodage, avec quota
+  dynamique et rotation FIFO, puis servir une galerie web et DLNA hors vol ;
+  lorsque l’application de vol envoie une bande son, elle est conservée dans
+  l’enregistrement : lors du premier essai réel, c’était celle captée par le
+  micro du téléphone de l’opérateur ;
 - relayer éventuellement le flux vers une plateforme RTMP externe, avec une
   piste audio silencieuse optionnelle pour les plateformes qui l’exigent ;
 - jouer une vidéo de la galerie en mode démo pour tester sans drone ;
