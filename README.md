@@ -10,6 +10,8 @@ immédiatement la vidéo, en WebRTC, dans le navigateur du téléphone ou de
 l’ordinateur de chaque spectateur. Aucune application à installer — Il n'y a pas d'application téléphone pour les spectateurs : c'est un choix assumé, une volonté de ne pas les obliger à installer quoi que ce soit. Le navigateur de leur téléphone suffit. Aucun mot
 de passe Wi-Fi à saisir, aucun compte à créer.
 
+![Deux spectateurs en pique-nique, l’un regardant la vidéo sur son téléphone et l’autre équipé d’un masque VR en carton](docs/spectateurs-masque-vr.jpg)
+
 Le même flux peut être affiché en plein écran ou en vue **SBS**
 (side-by-side) pour un masque de type Cardboard. Les deux yeux montrent la
 même image, centrée et parfaitement synchrone par construction : il s’agit
