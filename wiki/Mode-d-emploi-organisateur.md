@@ -1,10 +1,17 @@
 # Mode d'emploi organisateur / admin
 
-## Les deux modes Wi-Fi
+## Les modes Wi-Fi
 
 - **Au démarrage**, la carte cherche un réseau Wi-Fi connu (box) : trouvé,
   elle s'y connecte en cliente ; sinon elle émet son point d'accès ouvert
   `droneviewer` (192.168.4.1).
+- **Administration, rubrique Mode Wi-Fi** : trois choix, **Client**,
+  **Point d'accès** et **Point d'accès + client**. Le choix coché est
+  toujours le mode en cours. Le mode combiné garde les spectateurs sur
+  le Wi-Fi ouvert `droneviewer` pendant que la carte est aussi cliente
+  d'une box connue, sur le même canal radio ; il facilite les tests
+  sans faire changer les spectateurs de Wi-Fi. Il n'est jamais imposé
+  au démarrage, dont la règle ci-dessus est inchangée.
 - **Bouton PWR** de la carte : appui court = mode Wi-Fi suivant du
   cycle client → point d'accès → point d'accès + client → client,
   sans condition ; appui de 1 à 3 s = rien ; appui long (≥ 3 s) =
@@ -41,7 +48,52 @@ même nom, au lieu de revenir au nom déduit du réseau local.
 En point d'accès, l'adresse fixe des spectateurs reste
 `192.168.4.1`.
 
-## Les deux moments
+## Qualité vidéo dans l'application de vol : 720P ou 1080P
+
+Dans l'écran de diffusion RTMP personnalisée de l'application de vol,
+le choix **720P / 1080P** mérite attention, ainsi que le débit qui
+l'accompagne. Sur un drone dont le retour vidéo est en 720p, le
+1080P n'apporte pas de détail supplémentaire : l'image est agrandie,
+mais chaque spectateur doit décoder une image plus grande. Le
+**720P est donc le réglage recommandé**, avec le débit le plus bas
+qui reste agréable à regarder.
+
+Ce qui charge le réseau, c'est d'abord le **débit** du flux. Lors du
+premier essai réel du 24 décembre 2026, le flux reçu en 1920×1080
+représentait environ **5,2 Mbit/s** en moyenne, bande son comprise.
+À débit égal, passer de 720P à 1080P change peu la bande passante,
+mais si le 1080P s'accompagne d'un débit plus élevé, toutes les
+conséquences ci-dessous augmentent en proportion.
+
+- **Réseau local et nombre de spectateurs** : chaque spectateur
+  reçoit sa propre copie du flux. En point d'accès, l'unique radio
+  de la carte porte en même temps la réception du téléphone pilote
+  et l'émission vers chaque spectateur, sur le même canal. À
+  5,2 Mbit/s, trois spectateurs représentent déjà environ
+  5,2 Mbit/s en réception plus 15,6 Mbit/s en émission, avant les
+  retransmissions Wi-Fi. Réduire le débit, par exemple vers
+  2 à 3 Mbit/s en 720P, laisse donc de la place à davantage de
+  spectateurs et réduit le risque de délai ou de saccades.
+- **Relais vers un service Internet** : renvoyer le flux vers un
+  service Internet consomme le débit du flux en données montantes,
+  en continu. À 5,2 Mbit/s, comptez environ **2,3 Go par heure** ;
+  à 2,5 Mbit/s, environ **1,1 Go par heure**. C'est la connexion
+  qui sert de sortie Internet qui paie cette consommation.
+- **Nécessité d'une Internet Gateway (IG)** : en mode point
+  d'accès seul, la carte n'a pas d'accès Internet, donc le relais
+  vers un service Internet est impossible sans Internet Gateway,
+  par exemple le partage de connexion du téléphone pilote. Dans ce
+  cas, la radio porte en plus ce trafic de relais, et la
+  consommation de données est celle du forfait du téléphone qui
+  partage sa connexion. En mode client d'une box, ou en mode point
+  d'accès + client attaché à une box, la sortie Internet passe par
+  la box et l'Internet Gateway n'est pas nécessaire pour ce relais.
+
+En résumé : **720P, débit modéré, et relais Internet seulement si
+une sortie Internet est réellement disponible** — box en mode
+client ou combiné, Internet Gateway en point d'accès terrain.
+
+## Les moments
 
 - **Point d'accès (AP)** : le rush, l'action, le grand moment. Sur le
   terrain, spectateurs connectés, flux en cours. L'admin y montre
@@ -50,8 +102,14 @@ En point d'accès, l'adresse fixe des spectateurs reste
 - **Client d'un réseau connu** : le moment plus calme, au chaud,
   moins de stress. C'est là qu'on prend le temps de réfléchir aux
   réglages, de mettre à jour, de préparer la prochaine sortie.
+- **Point d'accès + client** : les spectateurs restent sur le Wi-Fi
+  `droneviewer` à l'adresse fixe 192.168.4.1 pendant que la carte
+  garde son adresse sur le réseau connu pour l'administration, le
+  Cast et Internet. Une seule radio impose le même canal ; un
+  changement de canal peut couper brièvement les spectateurs, et
+  Internet n'est jamais redistribué au point d'accès.
 
-L'admin s'adapte à ces deux moments : rubriques ouvertes, refermées
+L'admin s'adapte à ces moments : rubriques ouvertes, refermées
 et ordonnées selon le mode, du plus utile au moins nécessaire.
 
 ## Administration
@@ -78,7 +136,7 @@ y donne l'adresse du flux **DrVr** — droneviewer, côté masque VR —
 `rtmp://droneviewer.local:1935/DrVr` en client. C'est la seule
 adresse à utiliser, l'ancien chemin n'est plus accepté. Une pastille sur le bouton
 Système signale des commits en attente, sans polluer l'onglet Direct ;
-le compteur détaillé reste dans le titre de la rubrique Mise à jour. Son sous-onglet **Analytics** intègre le tableau de bord de diagnostic : CPU, température, réseau, débit WebRTC et sessions. La page publique `/media` présente les mêmes vidéos en cartes, en lecture et téléchargement seulement.
+le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouverture de l'administration, ce compteur est actualisé en sous-requête après l'affichage de la page, afin de ne pas ralentir son ouverture. Son sous-onglet **Analytics** intègre le tableau de bord de diagnostic : CPU, température, réseau, débit WebRTC et sessions. La page publique `/media` présente les mêmes vidéos en cartes, en lecture et téléchargement seulement.
 
 L'onglet **Wiki** est la documentation embarquée, lisible hors ligne : les modes d'emploi d'abord, un toucher sur un bouton amène directement au contenu de la page, et le bouton « ↑ Menu wiki » en bas d'écran ramène aux boutons.
 
@@ -91,15 +149,21 @@ multimédia d'abord : enregistrement, démo, relais, DLNA, bascule,
 réseaux. La rubrique Mise à jour, dans Système, est repliée par défaut
 dans les deux modes ; son titre montre le nombre de commits en attente
 par rapport au code réellement installé sur la carte, pas seulement à
-la dernière release, et un bouton vers l'onglet News ; le retour en
-arrière est dedans.
+la dernière release ; le bouton vers l'onglet News et le point sur
+Système n'apparaissent que s'il y a au moins un commit en attente,
+et le bouton **Mettre à jour** est grisé quand le code est à jour.
+Après une mise à jour réussie, la recherche est relancée
+automatiquement et le titre affiche explicitement « 0 commit en
+attente · code à jour » quand il ne reste rien à installer. Le
+retour en arrière est dedans.
 
 ### Mise à jour, en détail
 
 Rien n'est automatique : la carte ne se met à jour que sur le bouton
 **Mettre à jour** de la rubrique Mise à jour (onglet Système), carte
 connectée à internet, et c'est refusé pendant un flux. Le bouton
-**Vérifier les mises à jour** ne fait que comparer. Le champ de
+**Vérifier les mises à jour** ne fait que comparer et relit le
+compteur sans attendre l’expiration du cache. Le champ de
 réglage de l'URL du dépôt source, sous ces boutons, ne sert qu'à
 pointer vers un autre dépôt ou un manifeste de release.
 
