@@ -187,6 +187,23 @@ def _svc_active(name):
     return active
 
 
+def combined_box_warning(state, now=None):
+    """Mode combiné sans box connue depuis assez longtemps :
+    recommander le point d'accès seul. Le gestionnaire fournit
+    l'épisode et le drapeau ; repli sur l'ancienneté du mode si
+    l'état vient d'un gestionnaire plus ancien."""
+    if state.get("mode") != "ap_client":
+        return False
+    uplink = state.get("uplink") or {}
+    if uplink.get("attached"):
+        return False
+    if uplink.get("box_warning") is not None:
+        return bool(uplink.get("box_warning"))
+    since = uplink.get("box_missing_since") or state.get("since")
+    now = time.time() if now is None else now
+    return bool(since and now - since >= 45)
+
+
 def now_playing():
     """At-a-glance stream state for the admin header. No secrets."""
     state = load("/run/droneviewer/state.json", {})
@@ -200,6 +217,9 @@ def now_playing():
            "ap_ip": state.get("ap_ip"),
            "client_ip": state.get("client_ip"),
            "uplink": state.get("uplink") or {},
+           "box_missing_since": (state.get("uplink") or {}).get(
+               "box_missing_since"),
+           "box_warning": combined_box_warning(state),
            "ig": bool((state.get("ig") or {}).get("attached")),
            "ig_ssid": (state.get("ig") or {}).get("ssid"),
            "ig_state": (state.get("ig") or {}).get("state"),
@@ -3093,6 +3113,15 @@ bottom:1rem;z-index:50;max-width:min(92vw,34rem);padding:.7rem 1rem;
 border-radius:.8rem;font-weight:700;color:#fff;cursor:pointer;
 box-shadow:0 4px 18px rgba(0,0,0,.55);text-align:center}}
 #dvtoast.ok{{background:#15803d}}#dvtoast.err{{background:#b91c1c}}
+#boxwarn{{position:fixed;left:50%;transform:translateX(-50%);
+bottom:1rem;z-index:49;width:min(92vw,34rem);padding:.9rem 1rem;
+border-radius:.9rem;background:#3a2b00;color:#fff7d6;
+border:1px solid #ffb020;box-shadow:0 8px 28px rgba(0,0,0,.55)}}
+#boxwarn h2{{font-size:1rem;margin:0 0 .35rem}}
+#boxwarn p{{margin:.2rem 0 .6rem;color:#fff7d6}}
+#boxwarn form{{display:inline}}
+#boxwarn .stay{{background:transparent;border:1px solid #ffb020;
+color:#fff7d6}}
 /* Retour partie publique : meme style pilule que le bouton
    Organisateur du portail, dans l'en-tete, a droite du symbole
    internet, sans pousser le reste de la page. */
@@ -3116,6 +3145,17 @@ fill="currentColor" stroke="none"/></svg>Portail</a></h1>
 if(location.port==="{admin_port}")a.href=location.protocol+"//"+
 location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";}})();
 </script>
+<div id="boxwarn" role="alertdialog" aria-labelledby="boxwarn-title"
+aria-describedby="boxwarn-text" hidden>
+<h2 id="boxwarn-title">Mode combiné sans box connue</h2>
+<p id="boxwarn-text">Aucune box connue n'est attachée. Les recherches
+répétées peuvent perturber les spectateurs : il est recommandé de
+basculer en point d'accès seul.</p>
+<form method="post" action="/toggle">
+<input type="hidden" name="wifi_mode" value="ap">
+<button type="submit">Basculer en point d'accès seul</button></form>
+<button type="button" class="stay" id="boxwarn-stay">Rester en mode combiné</button>
+</div>
 <nav class="tabs" role="tablist">
 <button role="tab" id="btn-direct" aria-selected="true"
 onclick="showTab('direct')">Direct</button>
@@ -3315,8 +3355,23 @@ pollInet();setInterval(pollInet,5000);
 function fmtDur(s){{if(s===null||s===undefined)return "?";
 var m=Math.floor(s/60),h=Math.floor(m/60);
 return (h?h+" h ":"")+(m%60)+" min "+(s%60)+" s";}}
+var boxWarnEpisode=null;
+function updateBoxWarning(d){{
+var box=document.getElementById("boxwarn");if(!box)return;
+if(!d.box_warning){{box.hidden=true;boxWarnEpisode=null;return;}}
+var episode=String(d.box_missing_since||"sans-box");
+var dismissed=null;
+try{{dismissed=sessionStorage.getItem("dv-box-warning-dismissed");}}catch(e){{}}
+boxWarnEpisode=episode;
+box.hidden=(dismissed===episode);
+}}
+document.getElementById("boxwarn-stay").addEventListener("click",function(){{
+try{{sessionStorage.setItem("dv-box-warning-dismissed",boxWarnEpisode||"sans-box");}}catch(e){{}}
+document.getElementById("boxwarn").hidden=true;
+}});
 function pollNow(){{fetch(location.pathname.replace(/\\/$/,"")+"/now.json")
 .then(function(r){{return r.json();}}).then(function(d){{
+updateBoxWarning(d);
 var box=document.getElementById("now");box.textContent="";
 function line(parts){{var div=document.createElement("div");
 parts.forEach(function(part){{if(part&&part.b!==undefined){{
@@ -3377,7 +3432,7 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <label><input type="radio" name="wifi_mode" value="ap_client"{wifi_ap_client_checked}> Point d'accès + client</label><br>
 <button>Appliquer le mode Wi-Fi</button>
 </form>
-<p>Le choix coché est le mode en cours. Point d'accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR, appui court : mode suivant du cycle client → point d'accès → point d'accès + client → client. LED : fixe en client, clignotante en point d'accès, trois éclats courts puis un long en boucle en point d'accès + client.</p></details>
+<p>Le choix coché est le mode en cours. Point d'accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR, appui court : mode suivant du cycle client → point d'accès → point d'accès + client → client. LED : fixe en client, clignotante en point d'accès, trois éclats courts puis un long en boucle en point d'accès + client. Sans box connue attachée, l'administration recommande après un court délai de basculer en point d'accès seul, car les recherches répétées peuvent perturber les spectateurs.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD</summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>

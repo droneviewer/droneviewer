@@ -33,6 +33,11 @@ def test_admin_choice_is_current_mode():
     # casser PAGE.format (admin connectee, 2026-12-24).
     rendered = admin.PAGE.format(**{name: "x" for name in fields})
     assert 'name="wifi_mode"' in rendered
+    assert 'id="boxwarn"' in rendered
+    assert "Mode combiné sans box connue" in rendered
+    assert "Basculer en point d'accès seul" in rendered
+    assert 'name="wifi_mode" value="ap"' in rendered
+    assert "Rester en mode combiné" in rendered
     print("Admin : trois modes, coché = mode en cours : OK")
 
 
@@ -121,6 +126,27 @@ def test_combined_to_client_keeps_uplink():
     print("AP+client -> client : liaison box conservée : OK")
 
 
+def test_combined_without_box_warning():
+    # Pas d'alerte au premier scan, alerte après le délai, jamais
+    # si la box est attachée ni dans un autre mode.
+    assert not manager.box_warning_due(
+        "ap_client", False, 1000, now=1044)
+    assert manager.box_warning_due(
+        "ap_client", False, 1000, now=1045)
+    assert not manager.box_warning_due(
+        "ap_client", True, 1000, now=2000)
+    assert not manager.box_warning_due(
+        "ap", False, 1000, now=2000)
+    state = {"mode": "ap_client", "since": 900,
+             "uplink": {"attached": False,
+                        "box_missing_since": 1000,
+                        "box_warning": True}}
+    assert admin.combined_box_warning(state, now=1045)
+    state["uplink"]["attached"] = True
+    assert not admin.combined_box_warning(state, now=2000)
+    print("AP+client sans box : popup recommandation AP : OK")
+
+
 if __name__ == "__main__":
     test_admin_choice_is_current_mode()
     test_button_cycles_modes()
@@ -128,4 +154,5 @@ if __name__ == "__main__":
     test_scan_returns_channel()
     test_combined_to_ap_keeps_spectators()
     test_combined_to_client_keeps_uplink()
+    test_combined_without_box_warning()
     print("Modes Wi-Fi : tests OK.")

@@ -13,6 +13,12 @@
 - **LED** : fixe en mode client, clignotante en mode point d'accès,
   trois éclats courts puis un long en boucle en mode point
   d'accès + client.
+- **Mode combiné sans box** : si aucune box connue n'est attachée
+  après un court délai, l'administration affiche une recommandation
+  non bloquante de basculer en point d'accès seul, car les recherches
+  répétées peuvent perturber les spectateurs. Le bouton de la popup
+  applique cette bascule ; « Rester en mode combiné » la ferme pour
+  l'épisode en cours.
 - **Bluetooth** : en début de session, l'annonce indique le mode et
   l'adresse, par exemple `droneviewer AP droneviewer 192.168.4.1`.
 

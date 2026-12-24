@@ -7,6 +7,12 @@ court sur PWR passe au mode suivant du cycle client → point
 d'accès → point d'accès + client → client. L'annonce Bluetooth en
 début de session donne aussi le mode et l'adresse.
 
+**L'administration recommande le point d'accès seul.** Vous êtes en
+mode point d'accès + client sans box connue attachée. Les recherches
+répétées de la box peuvent perturber les spectateurs ; basculez en
+point d'accès seul depuis la popup, ou fermez-la si vous voulez rester
+en mode combiné pour cet épisode.
+
 **La vidéo saccade.** Presque toujours l'encodage source : B-frames,
 images clés énormes en rafale, débit non lissé. Un flux temps réel sans
 B-frames se comporte bien. Réglage de référence dans le

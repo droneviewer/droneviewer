@@ -101,9 +101,11 @@ uplink_kind = None       # None | "ig" | "client"
 uplink_ssid = None
 uplink_ip = None
 uplink_lost_since = None
+box_missing_since = None  # AP+client: no known box attached
 last_uplink_scan = 0.0
 IG_SCAN_EVERY = 30      # s, off-channel scan while AP is up
 IG_LOST_AFTER = 30      # s hysteresis before uplink teardown
+BOX_MISSING_WARN_AFTER = 45  # s before admin recommends plain AP
 IG_CHANNEL_FILE = CONF["DV_DATA_DIR"] + "/ig-channel.json"
 WIFI_HISTORY = CONF["DV_DATA_DIR"] + "/wifi-history.json"
 ap_auto_rescan_until = 0.0   # boot AP: recheck for a known box
@@ -295,6 +297,38 @@ def deduce_fqdn(ip):
     _fqdn_cache[ip] = (time.time(), found)
     return found
 
+def box_warning_due(wifi_mode=None, attached=None,
+                    missing_since=None, now=None):
+    """AP+client without a known box for long enough that the
+    repeated searches can disturb spectators: the admin should
+    recommend plain AP. Pure helper, tested."""
+    wifi_mode = mode if wifi_mode is None else wifi_mode
+    if attached is None:
+        attached = bool(uplink_kind == "client" and uplink_ip
+                        and not uplink_lost_since)
+    if missing_since is None:
+        missing_since = box_missing_since
+    now = time.time() if now is None else now
+    return bool(wifi_mode == "ap_client" and not attached
+                and missing_since
+                and now - missing_since >= BOX_MISSING_WARN_AFTER)
+
+
+def note_box_missing(since=None):
+    """Start (or keep) the current no-box episode in AP+client."""
+    global box_missing_since
+    if mode != "ap_client":
+        return
+    since = time.time() if since is None else since
+    if box_missing_since is None or since < box_missing_since:
+        box_missing_since = since
+
+
+def clear_box_missing():
+    global box_missing_since
+    box_missing_since = None
+
+
 def write_state(extra=None):
     os.makedirs(RUN, exist_ok=True)
     client_ip = uplink_ip if uplink_kind else current_ip()
@@ -324,10 +358,14 @@ def write_state(extra=None):
           "stream_active": stream_active(), "ap_clients": ap_clients(),
           "ap_channel": ap_channel,
           "uplink": {"kind": uplink_kind, "ssid": uplink_ssid,
-                     "attached": bool(uplink_kind and uplink_ip),
+                     "attached": bool(uplink_kind and uplink_ip
+                                      and not uplink_lost_since),
                      "ip": uplink_ip, "channel": ap_channel,
                      "lost_since": int(uplink_lost_since)
-                     if uplink_lost_since else None},
+                     if uplink_lost_since else None,
+                     "box_missing_since": int(box_missing_since)
+                     if box_missing_since else None,
+                     "box_warning": box_warning_due()},
           "ig": {"ssid": (ig_network() or {}).get("ssid"),
                  "attached": bool(uplink_kind == "ig" and ig_attached),
                  "ip": ig_ip if uplink_kind == "ig" else None,
@@ -665,6 +703,7 @@ def wait_association(iface, ssid, timeout=30, target=None):
 def stop_all_network():
     global ig_attached, ig_ip, ig_lost_since
     global uplink_kind, uplink_ssid, uplink_ip, uplink_lost_since
+    clear_box_missing()
     for n in ("hostapd", "dnsmasq", "wpa", "dhcpcd",
               "wpa_ig", "dhcpcd_ig", "wpa_uplink", "dhcpcd_uplink"):
         stop_proc(n)
@@ -825,6 +864,11 @@ def enter_ap(channel=None, target_mode="ap", preserve_uplink=False):
         current_ssid = c["ap_ssid"]
     mode_since = time.time()
     client_lost_since = None
+    if mode == "ap_client" and not (
+            uplink_kind == "client" and uplink_ip):
+        note_box_missing()
+    else:
+        clear_box_missing()
     led_set(led_for_mode(mode))
     ble_announce(c["ap_ip"],
                  ("AP+client " if mode == "ap_client" else "AP ")
@@ -1027,6 +1071,7 @@ def enter_client(ssid):
     current_ssid = ssid
     mode_since = time.time()
     client_lost_since = None
+    clear_box_missing()
     led_set("on")
     ble_announce(ip, "client " + ssid)
     write_state({"ssid": ssid})
@@ -1262,6 +1307,7 @@ def attach_uplink(net, channel, kind):
     uplink_ssid = net["ssid"]
     uplink_ip = found_ip
     uplink_lost_since = None
+    clear_box_missing()
     current_ssid = net["ssid"]
     ig_attached = kind == "ig"
     ig_ip = found_ip if kind == "ig" else None
@@ -1292,6 +1338,7 @@ def detach_uplink(cause):
     global ig_attached, ig_ip, ig_lost_since, last_ig_scan
     global uplink_kind, uplink_ssid, uplink_ip, uplink_lost_since
     global last_uplink_scan, current_ssid
+    lost_at = uplink_lost_since
     if uplink_kind or "wpa_uplink" in procs or "wpa_ig" in procs:
         log("uplink detach (cause: %s); AP stays on channel %s"
             % (cause, ap_channel))
@@ -1310,6 +1357,10 @@ def detach_uplink(cause):
     ig_lost_since = None
     last_ig_scan = time.time()  # rescan on the normal cadence
     last_uplink_scan = time.time()
+    if mode == "ap_client":
+        note_box_missing(lost_at)
+    else:
+        clear_box_missing()
     if mode in ("ap", "ap_client"):
         current_ssid = cfg()["ap_ssid"]
         write_state()
@@ -1375,12 +1426,14 @@ def uplink_tick(force=False):
         if associated_ssid(UPLINK) == uplink_ssid and ip:
             uplink_lost_since = None
             ig_lost_since = None
+            clear_box_missing()
             uplink_ip = ip
             ig_ip = ip if uplink_kind == "ig" else None
         else:
             if uplink_lost_since is None:
                 uplink_lost_since = time.time()
                 ig_lost_since = uplink_lost_since
+                note_box_missing(uplink_lost_since)
                 log("uplink lost, %d s hysteresis before teardown; "
                     "AP stays up" % IG_LOST_AFTER)
                 write_state()
@@ -1399,6 +1452,7 @@ def uplink_tick(force=False):
                 "channel %s, attaching" % (net["ssid"], signal, channel))
             attach_uplink(net, channel, "client")
         else:
+            note_box_missing()
             log("AP+client: no known box seen, AP stays up")
             write_state()
         return
@@ -1578,6 +1632,7 @@ def switch_to_client(cause):
         current_ssid = ssid
         mode_since = time.time()
         client_lost_since = None
+        clear_box_missing()
         uplink_kind = None
         uplink_ssid = None
         uplink_ip = None
@@ -1614,6 +1669,7 @@ def switch_to_ap(cause):
         mode = "ap"
         mode_since = time.time()
         current_ssid = cfg()["ap_ssid"]
+        clear_box_missing()
         led_set("blink")
         write_state()
         apply_mode_services()
@@ -1667,6 +1723,7 @@ def switch_to_ap_client(cause):
         # to plain client rather than tearing the radio down.
         mode = "client"
         mode_since = time.time()
+        clear_box_missing()
         uplink_kind = None
         uplink_ssid = None
         uplink_ip = None
@@ -1681,6 +1738,7 @@ def switch_to_ap_client(cause):
     else:
         mode = "ap_client"
         mode_since = time.time()
+        note_box_missing()
         led_set(led_for_mode(mode))
         write_state()
     if uplink_kind == "ig":

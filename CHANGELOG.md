@@ -37,6 +37,10 @@ d'usage réels — voir le processus de release dans le wiki.
   client → point d'accès → point d'accès + client → client.
   LED : fixe en client, clignotante en point d'accès, trois
   éclats courts puis un long en boucle en mode combiné.
+  Sans box connue attachée, l'administration recommande après un
+  court délai, par une popup non bloquante, de basculer en point
+  d'accès seul ; l'action est directe et la popup peut être fermée
+  pour l'épisode en cours.
 
 ### Interface
 - Glisser manuel SBS prioritaire sur les capteurs, Lentille −
