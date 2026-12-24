@@ -3326,7 +3326,7 @@ box.appendChild(div);}}
 line([{{b:d.source}},d.detail?" — "+d.detail:""]);
 if(d.codec)line([d.codec+(d.mbps!==null?" · "+d.mbps+" Mbit/s entrant":"")
 +" · depuis "+fmtDur(d.duration_sec)]);
-var up=d.uplink||{};
+var up=d.uplink||{{}};
 var igtxt=(d.mode_code==="ap_client"?(up.attached?" · cliente de "+up.ssid+" ("+up.ip+", canal "+d.ap_channel+")":" · cliente en recherche")
 :d.ig_state==="attached"?" · IG attachée ("+d.ig_ssid+", "+d.ig_ip+", canal "+d.ap_channel+")"
 :d.ig_state==="lost"?" · IG perdue, détache imminent ("+d.ig_ssid+")"

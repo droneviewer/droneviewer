@@ -29,6 +29,10 @@ def test_admin_choice_is_current_mode():
     assert "Démarrage inchangé" in admin.PAGE
     assert admin.wifi_mode_label("ap_client") == \
         "point d'accès + client"
+    # Rendu complet simule : aucun {} JS non echappe ne doit
+    # casser PAGE.format (admin connectee, 2026-12-24).
+    rendered = admin.PAGE.format(**{name: "x" for name in fields})
+    assert 'name="wifi_mode"' in rendered
     print("Admin : trois modes, coché = mode en cours : OK")
 
 
