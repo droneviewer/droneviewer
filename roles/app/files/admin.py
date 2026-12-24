@@ -3156,13 +3156,22 @@ def rollback_rows_html():
     return rows
 
 
-def update_status(force_pending=False):
-    st = load(UPDATE_STATE, {})
+def current_version():
+    """Version affichee, lecture locale seulement.
+
+    Le rendu de l'admin ne doit attendre ni internet ni GitHub :
+    le compteur de commits est actualise ensuite en sous-requete.
+    """
     try:
         with open(VERSION_FILE) as f:
-            st["current"] = f.read().strip() or "inconnue"
+            return f.read().strip() or "inconnue"
     except OSError:
-        st["current"] = "inconnue"
+        return "inconnue"
+
+
+def update_status(force_pending=False):
+    st = load(UPDATE_STATE, {})
+    st["current"] = current_version()
     cfg = load(UPDATE_CONFIG, {})
     st["source"] = cfg.get("source") or cfg.get("repo", "")
     st.setdefault("repo", st["source"])
@@ -3754,7 +3763,9 @@ if(bs)bs.title=pending
 if(dvUpdateWasBusy&&!busy&&!force)pollUpd(true);
 dvUpdateWasBusy=busy;
 }}).catch(function(){{}});}}
-pollUpd();setInterval(function(){{pollUpd(false);}},3000);
+// Premiere lecture forcee en sous-requete : la page s'affiche sans
+// attendre GitHub, puis le retard reel remplace l'etat de verification.
+pollUpd(true);setInterval(function(){{pollUpd(false);}},3000);
 </script></details>
 <details class="card"{open_engine} style="order:2"><summary id="moteur">Moteur vidéo</summary>
 <form method="post" action="/engine" onsubmit="return confirm('Basculer le moteur vidéo ? Le serveur vidéo redémarre, les spectateurs perdront l\'image quelques secondes.')">
@@ -5212,7 +5223,7 @@ class Handler(BaseHTTPRequestHandler):
             ig_state=html.escape(ig_state),
             demo_state=html.escape(demo_state),
             demo_options=demo_options,
-            version=html.escape(update_status()["current"]),
+            version=html.escape(current_version()),
             installed_commit_note=(
                 " · code <code>%s</code>" % html.escape(
                     installed_commit()[:7])

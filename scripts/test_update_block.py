@@ -32,7 +32,8 @@ def test_update_block():
             "var updateBusy=window.dvUpdateBusy",
             'el.id==="upd-apply"&&window.dvPendingCommits===0',
             '"/update.json"+(force?"?refresh=1":"")',
-            "if(dvUpdateWasBusy&&!busy&&!force)pollUpd(true);"):
+            "if(dvUpdateWasBusy&&!busy&&!force)pollUpd(true);",
+            "pollUpd(true);setInterval(function(){pollUpd(false);},3000);"):
         assert needle in rendered, needle
 
 
@@ -106,8 +107,17 @@ def test_recheck_after_install_shows_zero():
         updater.save_state = old_save
 
 
+
+def test_admin_render_does_not_check_updates():
+    source = open(os.path.join(
+        ROOT, "roles", "app", "files", "admin.py")).read()
+    assert 'version=html.escape(current_version())' in source
+    assert 'version=html.escape(update_status()["current"])' not in source
+
 if __name__ == "__main__":
     test_update_block()
     test_pending_cache_can_be_forced()
     test_recheck_after_install_shows_zero()
+    test_admin_render_does_not_check_updates()
     print("test_update_block: OK")
+
