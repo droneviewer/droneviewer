@@ -3086,18 +3086,19 @@ def _update_source_display():
     return source
 
 
-def pending_commits(current):
+def pending_commits(current, force=False):
     """Commits GitHub en avance sur le code reellement installe.
 
     Base : le commit enregistre a l'installation quand il est connu,
     sinon le tag de la version affichee. Sans ce marqueur, un code
     deploye en direct affichait tous les commits depuis la derniere
     release alors qu'ils etaient deja sur la carte. None si inconnu.
-    Cache 10 min par base. Lecture seule."""
+    Cache 10 min par base, sauf relecture forcee apres une
+    verification ou une mise a jour. Lecture seule."""
     commit = installed_commit()
     base = commit or current
     now = time.time()
-    if _pending_cache["base"] == base \
+    if not force and _pending_cache["base"] == base \
             and now - _pending_cache["ts"] < 600:
         return _pending_cache["value"]
     value = None
@@ -3155,7 +3156,7 @@ def rollback_rows_html():
     return rows
 
 
-def update_status():
+def update_status(force_pending=False):
     st = load(UPDATE_STATE, {})
     try:
         with open(VERSION_FILE) as f:
@@ -3169,7 +3170,8 @@ def update_status():
     st.setdefault("message", "")
     st["internet"] = internet_status()
     st["installed_commit"] = installed_commit()
-    st["pending_commits"] = pending_commits(st["current"])
+    st["pending_commits"] = pending_commits(
+        st["current"], force=force_pending)
     return st
 
 
@@ -3695,7 +3697,7 @@ onclick="event.preventDefault();event.stopPropagation();showTab('news')">News</b
 rel="noopener">{update_repo_url}</a></p>
 <p id="updstate">état inconnu</p>
 <form method="post" action="/update" style="display:inline">
-<button name="action" value="check" data-needs="internet">Vérifier les mises à jour</button>
+<button name="action" value="check" id="upd-check" data-needs="internet">Vérifier les mises à jour</button>
 </form>
 <form method="post" action="/update" style="display:inline"
 onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarreront, ne pas lancer pendant un vol.')">
@@ -3716,15 +3718,19 @@ onsubmit="return confirm('Repartir sur ce commit ? Les services redémarreront, 
 <button name="action" value="rollback" data-needs="internet">Repartir sur ce commit</button>
 </form></details>
 <script>
-function pollUpd(){{fetch(location.pathname.replace(/\\/$/,"")+"/update.json")
+var dvUpdateWasBusy=false;
+function pollUpd(force){{fetch(location.pathname.replace(/\\/$/,"")
++"/update.json"+(force?"?refresh=1":""))
 .then(function(r){{return r.json();}}).then(function(d){{
+var busy=d.status==="downloading"||d.status==="installing";
 document.getElementById("updstate").textContent=
 (d.message||d.status||"")+(d.latest?" (dernière : "+d.latest+")":"");
 var p=document.getElementById("updpending");
-if(d.pending_commits===null||d.pending_commits===undefined)
+if(busy)p.textContent="mise à jour en cours…";
+else if(d.pending_commits===null||d.pending_commits===undefined)
 p.textContent="état inconnu";
 else if(d.pending_commits===0)
-p.textContent="code à jour";
+p.textContent="0 commit en attente · code à jour";
 else p.textContent=d.pending_commits
 +(d.pending_commits>1?" commits en attente":" commit en attente");
 var pending=d.pending_commits>0;
@@ -3733,14 +3739,22 @@ if(dot)dot.hidden=!pending;
 var news=document.getElementById("upd-news");
 if(news)news.hidden=!pending;
 window.dvPendingCommits=d.pending_commits;
+window.dvUpdateBusy=busy;
 var apply=document.getElementById("upd-apply");
-if(apply){{apply.disabled=d.pending_commits===0;
-apply.style.opacity=d.pending_commits===0?"0.45":"";}}
+if(apply){{apply.disabled=busy||d.pending_commits===0;
+apply.style.opacity=busy||d.pending_commits===0?"0.45":"";}}
+var check=document.getElementById("upd-check");
+if(check){{check.disabled=busy;
+check.style.opacity=busy?"0.45":"";}}
 var bs=document.getElementById("btn-systeme");
 if(bs)bs.title=pending
 ?d.pending_commits+" commit(s) en attente, voir Mise à jour":"";
+// A la fin d'une installation, relire le compteur sans le cache :
+// l'operateur doit voir le zero, pas l'ancien nombre en attente.
+if(dvUpdateWasBusy&&!busy&&!force)pollUpd(true);
+dvUpdateWasBusy=busy;
 }}).catch(function(){{}});}}
-pollUpd();setInterval(pollUpd,3000);
+pollUpd();setInterval(function(){{pollUpd(false);}},3000);
 </script></details>
 <details class="card"{open_engine} style="order:2"><summary id="moteur">Moteur vidéo</summary>
 <form method="post" action="/engine" onsubmit="return confirm('Basculer le moteur vidéo ? Le serveur vidéo redémarre, les spectateurs perdront l\'image quelques secondes.')">
@@ -4004,9 +4018,10 @@ function(){{fetchMeteo("");}},{{timeout:6000}});
 function applyDeps(internet){{
 document.querySelectorAll("[data-needs=internet]").forEach(function(el){{
 var upToDate=el.id==="upd-apply"&&window.dvPendingCommits===0;
-el.disabled=!internet||upToDate;
+var updateBusy=window.dvUpdateBusy&&(el.id==="upd-apply"||el.id==="upd-check");
+el.disabled=!internet||upToDate||updateBusy;
 el.title=upToDate?"Code déjà à jour.":internet?"":"Nécessite internet : activez l'Internet Gateway (hotspot du téléphone) ou passez en mode client. Voir la section Wi-Fi connus.";
-el.style.opacity=internet&&!upToDate?"":"0.45";
+el.style.opacity=internet&&!upToDate&&!updateBusy?"":"0.45";
 }});
 var net=document.getElementById("updnet");
 if(net)net.textContent=internet
@@ -5029,8 +5044,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(data), "application/json")
             return
         if path == "/update.json":
-            self._send(200, json.dumps(update_status()),
-                       "application/json")
+            qs = urllib.parse.parse_qs(
+                urllib.parse.urlparse(self.path).query)
+            self._send(200, json.dumps(update_status(
+                force_pending=qs.get("refresh") == ["1"])),
+                "application/json")
             return
         if path == "/now.json":
             self._send(200, json.dumps(now_playing()),
@@ -5619,6 +5637,7 @@ class Handler(BaseHTTPRequestHandler):
                                     and "://" not in src)):
                     src = ""
                 save(UPDATE_CONFIG, {"source": src}, 0o644)
+                _pending_cache.update(ts=0, value=None, base="")
                 os.makedirs("/run/droneviewer", exist_ok=True)
                 save(UPDATE_STATE, {
                     "status": "unknown",
@@ -5640,6 +5659,7 @@ class Handler(BaseHTTPRequestHandler):
             elif get("action") == "check":
                 subprocess.run(["python3", UPDATER, "check"],
                                capture_output=True, timeout=40)
+                _pending_cache.update(ts=0, value=None, base="")
                 self._flash_msg = ("Vérification faite : voir "
                                    "l'état ci-dessous.")
             elif get("action") == "rollback" and not re.match(

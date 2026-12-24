@@ -728,6 +728,43 @@ def _restart_and_check():
             return True
     return False
 
+def _recheck_after_install(success_message, backup=None):
+    """Relance une verification apres installation reussie.
+
+    Le compteur affiche ensuite le resultat reel de cette nouvelle
+    recherche, normalement zero, au lieu de garder l'ancien nombre
+    de commits qui etaient en attente avant la mise a jour.
+    """
+    checked = check()
+    if checked.get("status") == "error":
+        return save_state({
+            "status": "updated",
+            "current": installed_version(),
+            "latest": checked.get("latest", ""),
+            "repo": checked.get("repo", ""),
+            "backup": backup,
+            "pending_commits": checked.get("pending_commits"),
+            "head_commit": checked.get("head_commit", ""),
+            "message": success_message
+                       + " Vérification relancée impossible : "
+                       + checked.get("message", "état inconnu")})
+    pending = checked.get("pending_commits")
+    if pending == 0:
+        detail = (" Vérification relancée : déjà à jour, "
+                  "0 commit en attente.")
+    elif pending:
+        detail = (" Vérification relancée : %d commit(s) "
+                  "en attente." % pending)
+    else:
+        detail = " Vérification relancée : " + checked.get(
+            "message", "état inconnu")
+    return save_state(dict(
+        checked,
+        status=("update-available" if pending else "up-to-date"),
+        backup=backup,
+        message=success_message + detail))
+
+
 def apply():
     try:
         with _UpdateLock():
@@ -785,18 +822,14 @@ def _apply_locked():
         if not _restart_and_check():
             raise RuntimeError("services en échec après redémarrage")
         _clear_incomplete()
-        return save_state({
-            "status": "updated", "current": latest, "latest": latest,
-            "repo": st["repo"], "backup": backup,
-            "pending_commits": 0,
-            "head_commit": st.get("head_commit", ""),
-            "message": "Mis à jour de %s vers %s%s%s."
-                       % (cur, latest,
-                          " (code main %s)"
-                          % st["head_commit"][:7]
-                          if st.get("pending_commits") else "",
-                          " (checksum vérifié)" if verified
-                          else " (sans checksum publié)")})
+        return _recheck_after_install(
+            "Mis à jour de %s vers %s%s%s."
+            % (cur, latest,
+               " (code main %s)" % st["head_commit"][:7]
+               if st.get("pending_commits") else "",
+               " (checksum vérifié)" if verified
+               else " (sans checksum publié)"),
+            backup=backup)
     except Exception as ex:
         if backup:
             try:
@@ -923,12 +956,11 @@ def _rollback_locked(sha):
                        "précédent restauré." % ex})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return save_state({
-        "status": "rolled-back", "current": label, "repo": r,
-        "backup": backup,
-        "message": "Retour en arrière effectué : code du commit %s "
-                   "(non releasé). Une mise à jour ramènera le "
-                   "code main le plus récent." % sha[:7]})
+    return _recheck_after_install(
+        "Retour en arrière effectué : code du commit %s "
+        "(non releasé). Une mise à jour ramènera le code main "
+        "le plus récent." % sha[:7],
+        backup=backup)
 
 
 def status():
