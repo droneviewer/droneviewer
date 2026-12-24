@@ -175,7 +175,10 @@ for needle in ("attente.mp4", "waitVideo", "reticle", "sbsMenu",
                "stepLens", "fullscreenForSbs", "isSecureContext",
                "maskPosture", "updateHeadPosture", "headReady",
                "quatFromOrientation", "gazeAngles",
-               "Placez le téléphone en paysage, vertical, dans le masque"):
+               "Placez le téléphone en paysage, vertical, dans le masque",
+               "sbsHttpsNote", "Navigation simplifiée en HTTPS",
+               'location.protocol !== "http:"', "showSbsHttpsNote",
+               "httpsMaskUrl"):
     assert needle in html, needle
 # Boutons fixes, cible mobile : plus aucun deplacement du menu.
 # Etat unique : un seul ecouteur SBS, optique persistante, les
@@ -186,6 +189,14 @@ assert "localStorage.setItem(OPTICS_KEY" in html
 assert "document.body.classList.toggle(\"sbs\", on)" in html
 assert "applyMenuOffset" not in html
 assert "sbsMenu.style.transform" not in html
+# Rappel HTTPS discret au demarrage SBS, http seulement, lien
+# correspondant calcule par la carte et effacement automatique.
+assert html.count("showSbsHttpsNote();") == 1
+assert "sbsHttpsNote.hidden = true" in html
+assert "8000" in html
+portal_state = open("roles/app/files/portal.py").read()
+assert '"https_url": https_url' in portal_state
+assert "PROBE_HOSTS" in portal_state
 # Pointeur initialise seulement en paysage vertical tenu dans le
 # masque : jamais en portrait, jamais telephone a plat, et les
 # transitions plein ecran ne prennent pas une nouvelle reference.

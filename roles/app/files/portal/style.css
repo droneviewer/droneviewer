@@ -55,6 +55,19 @@ body.sbs #sbsMenu:not([hidden]) { display: block; }
   border-radius: 1rem; padding: .7rem .9rem; font-size: .98rem; }
 #sbsMenu .eye.left { left: 0; }
 #sbsMenu .eye.right { right: 0; }
+/* Rappel HTTPS au demarrage SBS en http seulement : petit, en bas
+   de chaque oeil, sans boite ni blocage du menu. Le script le
+   retire apres quelques secondes pour liberer la vue. */
+#sbsHttpsNote { position: absolute; left: 0; right: 0;
+  bottom: max(.45rem, env(safe-area-inset-bottom));
+  display: flex; pointer-events: none; font-size: .78rem;
+  line-height: 1.25; color: rgba(255,255,255,.84);
+  text-shadow: 0 1px 4px #000, 0 0 8px rgba(0,0,0,.8); }
+#sbsHttpsNote[hidden] { display: none; }
+#sbsHttpsNote .https-eye { width: 50%; padding: 0 .6rem;
+  text-align: center; }
+#sbsHttpsNote a { color: #9fc9ff; pointer-events: auto;
+  overflow-wrap: anywhere; padding: .15rem .1rem; }
 /* Paysage bas (telephone dans le masque) : menu compact,
    boutons et note tiennent sur la faible hauteur. */
 @media (orientation: landscape) and (max-height: 520px) {
@@ -62,6 +75,7 @@ body.sbs #sbsMenu:not([hidden]) { display: block; }
   #sbsMenu button { min-width: 9.5rem; padding: .38rem .8rem;
                     font-size: .92rem; }
   #sbsMenu .sensor-note { padding: .45rem .6rem; font-size: .85rem; }
+  #sbsHttpsNote { bottom: .3rem; font-size: .7rem; }
 }
 #sbsMenu button { min-width: 11rem; padding: .62rem 1.1rem; border-radius: 999px;
   background: rgba(10,14,18,.72); color: #fff;

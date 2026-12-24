@@ -64,6 +64,13 @@ window.__dvLogs = [];
   <nav id="sbsMenu" aria-label="Commandes masque" hidden>
     <div class="eye left"></div>
     <div class="eye right" aria-hidden="true"></div>
+    <div id="sbsHttpsNote" hidden>
+      <span class="https-eye left">Navigation simplifiée en HTTPS :
+        <a class="https-link" href="#"></a></span>
+      <span class="https-eye right" aria-hidden="true">Navigation
+        simplifiée en HTTPS :
+        <a class="https-link" href="#" tabindex="-1"></a></span>
+    </div>
   </nav>
   <div id="status"><span class="dot"></span><span id="statusText">Connexion à la vidéo…</span></div>
   <nav id="hud" aria-label="Commandes">
@@ -449,6 +456,51 @@ function stopSbsLoop() {
    cible, jamais les boutons, meme regle de visee. */
 const sbsMenu = document.getElementById("sbsMenu");
 const reticles = document.getElementById("reticles");
+const sbsHttpsNote = document.getElementById("sbsHttpsNote");
+let sbsHttpsTimer = null;
+function httpsMaskUrl() {
+  /* Lien correspondant a l'acces en cours, calcule par la carte
+     selon le nom reellement appele. Repli local si l'etat public
+     n'est pas encore arrive, sauf nom de sonde captive. */
+  if (castState && castState.https_url) return castState.https_url;
+  const probeHosts = ["connectivitycheck.gstatic.com",
+    "clients3.google.com", "captive.apple.com", "www.apple.com",
+    "www.msftconnecttest.com", "www.msftncsi.com",
+    "detectportal.firefox.com"];
+  if (probeHosts.includes(location.hostname)) return "";
+  const url = new URL("/", location.href);
+  url.protocol = "https:";
+  const port = castState && castState.https_port;
+  url.port = port && port !== 443 ? String(port) : "";
+  return url.href;
+}
+function updateSbsHttpsNote() {
+  const url = httpsMaskUrl();
+  if (!url) { sbsHttpsNote.hidden = true; return false; }
+  sbsHttpsNote.querySelectorAll(".https-link").forEach((a) => {
+    a.href = url;
+    a.textContent = url;
+  });
+  return true;
+}
+function showSbsHttpsNote() {
+  clearTimeout(sbsHttpsTimer);
+  if (location.protocol !== "http:" || !updateSbsHttpsNote()) {
+    sbsHttpsNote.hidden = true;
+    return;
+  }
+  sbsHttpsNote.hidden = false;
+  /* Au demarrage seulement : le rappel s'efface tout seul et ne
+     revient pas avec les mouvements de tete. Sortir puis rentrer
+     dans le masque le remontre. */
+  sbsHttpsTimer = setTimeout(() => {
+    sbsHttpsNote.hidden = true;
+  }, 8000);
+}
+function hideSbsHttpsNote() {
+  clearTimeout(sbsHttpsTimer);
+  sbsHttpsNote.hidden = true;
+}
 const sbsActions = [
   ["Plein écran", toggleFullscreen, null],
   ["Correction lentille", () => setDistort(!optics.distort), "distort"],
@@ -763,7 +815,7 @@ function showSensorNote() {
     note.textContent = window.isSecureContext
       ? "Capteurs en attente d'autorisation : glissez pour " +
         "déplacer la cible, ou touchez un bouton."
-      : "Capteurs indisponibles en http local : glissez pour " +
+      : "Capteurs indisponibles en HTTP : glissez pour " +
         "déplacer la cible, ou touchez un bouton.";
     eye.prepend(note);
   }
@@ -796,6 +848,7 @@ async function setSbs(on) {
     applyGaze();
     startSbsLoop();
     requestMotionPermission();
+    showSbsHttpsNote();
     poke();
     if (!window.isSecureContext && !sensorSeen) showSensorNote();
     else sensorTimer = setTimeout(showSensorNote, 2500);
@@ -807,6 +860,7 @@ async function setSbs(on) {
       lockLandscape();
     }
   } else {
+    hideSbsHttpsNote();
     manualGaze = false;
     resetHead();
     stopSbsLoop();
@@ -897,14 +951,10 @@ async function refreshCastVisibility() {
     const voluntary = location.protocol === "http:" &&
       castState && castState.cert_mode === "selfsigned";
     httpsLink.hidden = !voluntary;
-    if (voluntary) {
-      const tpl = (castState.public_config || {})
-        .DV_HTTPS_URL_TEMPLATE || "";
-      httpsLink.href = tpl.replace("{host}", location.hostname)
-        .replace("{port}", castState.https_port || 443) + "/";
-    }
+    if (voluntary) httpsLink.href = httpsMaskUrl();
   }
   castBox.hidden = !client;      // jamais en point d'acces
+  if (view.sbs && !sbsHttpsNote.hidden) updateSbsHttpsNote();
   refreshDebugVisibility();
   if (!client) {
     castPanel.hidden = true;

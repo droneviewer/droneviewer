@@ -31,7 +31,9 @@ d'usage réels — voir le processus de release dans le wiki.
 - Glisser manuel SBS prioritaire sur les capteurs, Lentille −
   ne rallume plus une correction éteinte, menu masque compact en
   paysage bas, panneau Cast accessible (Échap, rafraîchir),
-  copie des logs de debug honnête.
+  copie des logs de debug honnête. Au démarrage SBS en HTTP, une
+  petite mention dans chaque œil rappelle que HTTPS simplifie la
+  navigation et donne le lien correspondant, puis s'efface.
 
 ### Modifié
 - Admin alignée sur le style de la page kiosque : fond sombre,
