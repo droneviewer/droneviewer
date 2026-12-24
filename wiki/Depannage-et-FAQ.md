@@ -1,7 +1,10 @@
 # Dépannage et FAQ
 
 **Je ne sais pas dans quel mode est la carte.** LED fixe = cliente
-connectée ; LED clignotante = point d'accès actif. L'annonce Bluetooth en
+connectée ; LED clignotante = point d'accès actif ; trois éclats
+courts puis un long en boucle = point d'accès + client. Un appui
+court sur PWR passe au mode suivant du cycle client → point
+d'accès → point d'accès + client → client. L'annonce Bluetooth en
 début de session donne aussi le mode et l'adresse.
 
 **La vidéo saccade.** Presque toujours l'encodage source : B-frames,

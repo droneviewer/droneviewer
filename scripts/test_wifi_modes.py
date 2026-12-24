@@ -36,11 +36,26 @@ def test_admin_choice_is_current_mode():
     print("Admin : trois modes, coché = mode en cours : OK")
 
 
-def test_button_never_imposes_combined():
-    assert button.target_for_mode("ap") == "client"
-    for mode in ("client", "ap_client", "transition", None):
+def test_button_cycles_modes():
+    # Appui court : mode suivant, puis retour au premier
+    # (Iztoo, 2026-12-24).
+    assert button.target_for_mode("client") == "ap"
+    assert button.target_for_mode("ap") == "ap_client"
+    assert button.target_for_mode("ap_client") == "client"
+    for mode in ("transition", None):
         assert button.target_for_mode(mode) == "ap", mode
-    print("Bouton PWR : retour sûr au point d'accès : OK")
+    print("Bouton PWR : cycle client -> AP -> AP+client : OK")
+
+
+def test_led_patterns():
+    assert manager.led_for_mode("client") == "on"
+    assert manager.led_for_mode("ap") == "blink"
+    assert manager.led_for_mode("ap_client") == "ap_client"
+    pattern = manager.LED_PATTERNS["ap_client"]
+    lit = [seconds for value, seconds in pattern if value]
+    assert len(lit) == 4 and lit[:3] == [0.15] * 3 \
+        and lit[3] > lit[0], pattern
+    print("LED : fixe / clignotante / 3 courts + 1 long : OK")
 
 
 def test_scan_returns_channel():
@@ -108,7 +123,8 @@ def test_combined_to_client_keeps_uplink():
 
 if __name__ == "__main__":
     test_admin_choice_is_current_mode()
-    test_button_never_imposes_combined()
+    test_button_cycles_modes()
+    test_led_patterns()
     test_scan_returns_channel()
     test_combined_to_ap_keeps_spectators()
     test_combined_to_client_keeps_uplink()

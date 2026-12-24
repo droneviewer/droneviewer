@@ -33,8 +33,10 @@ d'usage réels — voir le processus de release dans le wiki.
   carte reste cliente d'une box connue, même canal radio, sans
   redistribution d'Internet. Le choix coché est le mode en cours,
   le démarrage est inchangé et le mode combiné n'y est jamais
-  imposé ; bouton PWR : point d'accès → client, client ou combiné
-  → point d'accès.
+  imposé. Bouton PWR, appui court : mode suivant du cycle
+  client → point d'accès → point d'accès + client → client.
+  LED : fixe en client, clignotante en point d'accès, trois
+  éclats courts puis un long en boucle en mode combiné.
 
 ### Interface
 - Glisser manuel SBS prioritaire sur les capteurs, Lentille −

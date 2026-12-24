@@ -4,9 +4,10 @@ Simple rules (Iztoo, 2026-12-17, replacing the idle/force machine):
   - boot: scan known SSIDs; if one is seen with sufficient signal,
     join it as client; otherwise start the open AP "droneviewer"
     (192.168.4.1/24, DHCP + captive DNS);
-  - short press on the PWR button: AP -> client, client or
-    AP+client -> AP (the safe reachable mode), even with AP
-    clients connected or a stream active;
+  - short press on the PWR button: next Wi-Fi mode in the cycle
+    client -> AP -> AP+client -> client, even with AP clients
+    connected or a stream active; an unknown/transition state
+    targets AP, the safe reachable mode;
   - admin Wi-Fi choice: client, AP, or AP+client simultaneous
     (spectators stay on the open AP while the board is also a
     client of a known box, same radio channel). The admin radio
@@ -17,8 +18,9 @@ Simple rules (Iztoo, 2026-12-17, replacing the idle/force machine):
   - safety net only: client Wi-Fi lost for > 30 s -> back to AP;
     failed client switch (no known SSID, association/DHCP failure)
     -> back to AP, clearly logged.
-LED (Iztoo, 2026-12-18): on solid = client connected,
-blinking = AP active (or transition towards AP).
+LED (Iztoo, 2026-12-18 and 2026-12-24): on solid = client
+connected, blinking = AP active (or transition), three short
+flashes then one long flash in a loop = AP+client.
 
 Services by mode, applied at each switch (apply_mode_services):
   both modes : portal, video engine, admin, analytics, recorder
@@ -34,7 +36,7 @@ Toggle requests arrive as /run/droneviewer/toggle.json
 {"cause": "button"|"admin",
  "target": "ap"|"client"|"ap_client", "at": epoch,
 "id": unique}, written by button.py/admin. The target is decided at
-press time (client/transition/unknown -> AP, AP -> client), the
+press time (next mode in the cycle, transition/unknown -> AP), the
 request is kept until the manager acknowledges it after acting, and
 a pending AP target aborts a client attempt (scan/association/DHCP).
 Field lesson 2026-12-22: a targetless toggle pressed during a failing
@@ -408,24 +410,38 @@ def find_led():
     return os.path.join(base, names[0]) if names else None
 
 
+# One pattern per Wi-Fi mode (Iztoo, 2026-12-24): client = solid
+# on, AP = regular blink, AP+client = three short flashes then
+# one long flash, in a loop. Each step is (brightness, seconds).
+LED_PATTERNS = {
+    "blink": [(1, 0.5), (0, 0.5)],
+    "ap_client": [(1, 0.15), (0, 0.15)] * 3 + [(1, 0.9), (0, 0.9)],
+}
+
+
+def led_for_mode(wifi_mode):
+    """LED state naming the current Wi-Fi mode at a glance."""
+    return {"client": "on", "ap": "blink",
+            "ap_client": "ap_client"}.get(wifi_mode, "blink")
+
+
 def led_set(state):
-    """state: 'on' (AP ready), 'off' (client connected), 'blink'."""
+    """state: 'on' (client), 'off', 'blink' (AP), 'ap_client'
+    (three short flashes, one long, in a loop)."""
     global led_path
     if led_path is None:
         led_path = find_led()
     if not led_path:
         return
     try:
-        if state == "blink":
-            # No "timer" trigger in this kernel (EINVAL on the real
-            # board): blink in software from a daemon thread.
-            with open(os.path.join(led_path, "trigger"), "w") as f:
-                f.write("none")
-            _led_blink_start()
+        _led_pattern_stop()
+        # No "timer" trigger in this kernel (EINVAL on the real
+        # board): patterns run in software from a daemon thread.
+        with open(os.path.join(led_path, "trigger"), "w") as f:
+            f.write("none")
+        if state in LED_PATTERNS:
+            _led_pattern_start(LED_PATTERNS[state])
         else:
-            _led_blink_stop()
-            with open(os.path.join(led_path, "trigger"), "w") as f:
-                f.write("none")
             mx = 1
             try:
                 mx = int(open(os.path.join(led_path,
@@ -438,33 +454,38 @@ def led_set(state):
         log("LED error", e)
 
 
-_led_blink_thread = None
-_led_blink_stop_flag = threading.Event()
+_led_pattern_thread = None
+_led_pattern_stop_flag = None
 
 
-def _led_blink_worker():
-    val = 1
-    while not _led_blink_stop_flag.wait(0.5):
-        val = 1 - val
-        try:
-            with open(os.path.join(led_path, "brightness"), "w") as f:
-                f.write(str(val))
-        except OSError:
-            return
+def _led_pattern_worker(pattern, stop_flag):
+    while not stop_flag.is_set():
+        for value, seconds in pattern:
+            if stop_flag.is_set():
+                return
+            try:
+                with open(os.path.join(led_path, "brightness"),
+                          "w") as f:
+                    f.write(str(value))
+            except OSError:
+                return
+            if stop_flag.wait(seconds):
+                return
 
 
-def _led_blink_start():
-    global _led_blink_thread
-    if _led_blink_thread is not None and _led_blink_thread.is_alive():
-        return
-    _led_blink_stop_flag.clear()
-    _led_blink_thread = threading.Thread(target=_led_blink_worker,
-                                         daemon=True, name="led-blink")
-    _led_blink_thread.start()
+def _led_pattern_start(pattern):
+    global _led_pattern_thread, _led_pattern_stop_flag
+    _led_pattern_stop_flag = threading.Event()
+    _led_pattern_thread = threading.Thread(
+        target=_led_pattern_worker,
+        args=(pattern, _led_pattern_stop_flag),
+        daemon=True, name="led-pattern")
+    _led_pattern_thread.start()
 
 
-def _led_blink_stop():
-    _led_blink_stop_flag.set()
+def _led_pattern_stop():
+    if _led_pattern_stop_flag is not None:
+        _led_pattern_stop_flag.set()
 
 # ---------------------------------------------------------------- BLE
 def _bt_visible():
@@ -804,7 +825,7 @@ def enter_ap(channel=None, target_mode="ap", preserve_uplink=False):
         current_ssid = c["ap_ssid"]
     mode_since = time.time()
     client_lost_since = None
-    led_set("blink")
+    led_set(led_for_mode(mode))
     ble_announce(c["ap_ip"],
                  ("AP+client " if mode == "ap_client" else "AP ")
                  + c["ap_ssid"])
@@ -1660,6 +1681,7 @@ def switch_to_ap_client(cause):
     else:
         mode = "ap_client"
         mode_since = time.time()
+        led_set(led_for_mode(mode))
         write_state()
     if uplink_kind == "ig":
         detach_uplink("operator chose AP+client")

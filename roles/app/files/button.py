@@ -4,13 +4,14 @@
 The board's PWR key is a gpio-keys input device (KEY_POWER or BTN_0
 depending on the DTS revision); RST is a hardware reset and is not
 touched. Semantics (validated by 2026-12-17):
-  - short press (< 1 s): unconditional Wi-Fi switch, no test on
-    AP clients or stream activity, via /run/droneviewer/toggle.json.
-    The target is decided at press time from state.json (AP ->
-    client; client, AP+client, transition or unknown -> AP, the
-    safe reachable mode) so a press during a failing client
-    attempt cannot be lost or inverted (2026-12-22). AP+client is
-    chosen in the admin only and is never imposed at boot.
+  - short press (< 1 s): unconditional Wi-Fi switch to the next
+    mode in the cycle client -> AP -> AP+client -> client
+    (Iztoo, 2026-12-24), no test on AP clients or stream
+    activity, via /run/droneviewer/toggle.json. The target is
+    decided at press time from state.json so a press during a
+    failing attempt cannot be lost or inverted (2026-12-22); a
+    transition or unknown state targets AP, the safe reachable
+    mode. AP+client is never imposed at boot.
   - press between 1 s and 3 s: ignored, nothing happens.
     Password recovery needs no button press: its page opens
     the Bluetooth window itself.
@@ -127,10 +128,18 @@ def sd_notify(msg):
         pass
 
 
+# Short-press cycle (Iztoo, 2026-12-24): each press moves to the
+# next mode, and after the last one back to the first.
+MODE_CYCLE = ("client", "ap", "ap_client")
+
+
 def target_for_mode(mode):
-    """AP -> client; every other state -> AP, the safe reachable
-    mode. AP+client is an admin choice, never a button default."""
-    return "client" if mode == "ap" else "ap"
+    """Next mode in the cycle; transition/unknown -> AP, the safe
+    reachable mode."""
+    if mode in MODE_CYCLE:
+        return MODE_CYCLE[(MODE_CYCLE.index(mode) + 1)
+                          % len(MODE_CYCLE)]
+    return "ap"
 
 
 def toggle_wifi():

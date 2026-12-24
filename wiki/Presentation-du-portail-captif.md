@@ -31,9 +31,10 @@ Le détail pas à pas : [Mode d'emploi spectateur](Mode-d-emploi-spectateur).
 
 ## Ce que fait l'opérateur
 
-- Un appui court sur le bouton physique bascule entre point d'accès
-  terrain et client d'un réseau connu ; la LED dit le mode, fixe
-  cliente, clignotante point d'accès.
+- Un appui court sur le bouton physique passe au mode Wi-Fi
+  suivant (client → point d'accès → point d'accès + client →
+  client) ; la LED dit le mode : fixe cliente, clignotante point
+  d'accès, trois éclats courts puis un long en mode combiné.
 - L'administration web reste disponible pendant le vol : enregistrement,
   relais RTMP sortant optionnel, Internet Gateway via le hotspot du
   téléphone, météo et conditions de vol, mise à jour.

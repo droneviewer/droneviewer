@@ -3377,7 +3377,7 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <label><input type="radio" name="wifi_mode" value="ap_client"{wifi_ap_client_checked}> Point d'accès + client</label><br>
 <button>Appliquer le mode Wi-Fi</button>
 </form>
-<p>Le choix coché est le mode en cours. Point d'accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR : point d'accès → client, client ou point d'accès + client → point d'accès.</p></details>
+<p>Le choix coché est le mode en cours. Point d'accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR, appui court : mode suivant du cycle client → point d'accès → point d'accès + client → client. LED : fixe en client, clignotante en point d'accès, trois éclats courts puis un long en boucle en point d'accès + client.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD</summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>

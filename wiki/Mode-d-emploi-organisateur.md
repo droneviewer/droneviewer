@@ -5,11 +5,14 @@
 - **Au démarrage**, la carte cherche un réseau Wi-Fi connu (box) : trouvé,
   elle s'y connecte en cliente ; sinon elle émet son point d'accès ouvert
   `droneviewer` (192.168.4.1).
-- **Bouton PWR** de la carte : appui court = bascule AP ↔ client, sans
-  condition ; appui de 1 à 3 s = rien ; appui long (≥ 3 s) =
-  arrêt propre. Le bouton RST est un
-  reset matériel, ne pas y toucher.
-- **LED** : fixe en mode client, clignotante en mode point d'accès.
+- **Bouton PWR** de la carte : appui court = mode Wi-Fi suivant du
+  cycle client → point d'accès → point d'accès + client → client,
+  sans condition ; appui de 1 à 3 s = rien ; appui long (≥ 3 s) =
+  arrêt propre. Le bouton RST est un reset matériel, ne pas y
+  toucher.
+- **LED** : fixe en mode client, clignotante en mode point d'accès,
+  trois éclats courts puis un long en boucle en mode point
+  d'accès + client.
 - **Bluetooth** : en début de session, l'annonce indique le mode et
   l'adresse, par exemple `droneviewer AP droneviewer 192.168.4.1`.
 
