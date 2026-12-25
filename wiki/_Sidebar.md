@@ -26,6 +26,7 @@
 
 - [Social et serveur](Social-et-serveur)
 - [Gestion de projet](Gestion-de-projet)
+- [Fonctionnalités à venir](Fonctionnalites-a-venir)
 - [Processus de release](Processus-de-release)
 - [Runbook](Runbook)
 - [Gestion déléguée](Gestion-deleguee)

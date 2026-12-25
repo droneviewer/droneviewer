@@ -1,0 +1,315 @@
+# Fonctionnalités à venir
+
+Cette page rassemble les évolutions envisagées le 25 décembre 2026 :
+autonomie sur batterie, barre de statut, clé de diffusion du relais
+RTMP et liens wiki dans l'administration. Elle distingue ce qui est
+déjà livré, ce qui est seulement conçu et ce qui reste à mesurer ou
+à tester en conditions réelles.
+
+| Sujet | État | Prochaine preuve attendue |
+|---|---|---|
+| Liens wiki dans chaque bloc de l'administration | Livré avec cette page | Confirmation visuelle dans l'administration connectée |
+| Batterie et autonomie | Conception et protocole de calibration | Mesures avec les batteries réelles |
+| Barre de statut portail et administration | Conception bornée | Prototype désactivé par défaut, puis mesure d'impact |
+| Relais RTMP avec clé de diffusion séparée | URL complète déjà acceptée ; champs séparés à concevoir | Test explicite sur une destination non publique |
+| Protection du flux entrant par une clé | Décision séparée, non implémentée | Choix de l'opérateur avant tout changement d'adresse |
+
+Le principe commun est simple : aucune de ces fonctions ne doit
+compromettre le direct local, l'administration, l'enregistrement ou
+la récupération. Elles seront donc désactivables, bornées en
+fréquence et en ressources, et arrêtées ou dégradées avant le cœur
+métier si la carte est sous pression.
+
+## Batterie et autonomie
+
+### Ce que la carte sait, et ce qu'elle ne sait pas
+
+La Banana Pi ne possède pas de jauge de batterie exploitable pour une
+batterie externe USB ordinaire. Une powerbank de 5 000, 10 000 ou
+20 000 mAh, un téléphone ou une tablette peuvent alimenter la carte
+sans lui communiquer de façon fiable leur niveau restant. Le niveau
+affiché devra donc être présenté comme une estimation, jamais comme
+une mesure, sauf si un appareil précis fournit une télémétrie
+vérifiée.
+
+Le profil d'alimentation sera choisi par l'opérateur :
+
+- type de source : powerbank 5 000, 10 000 ou 20 000 mAh, téléphone,
+  tablette, autre batterie ou secteur ;
+- charge initiale déclarée, en pourcentage ;
+- capacité nominale si elle diffère du profil ;
+- réserve à conserver, par exemple 15 ou 20 % ;
+- date et résultat de la dernière calibration de ce profil.
+
+L'estimation de base sera :
+
+```text
+énergie utile (Wh) =
+  capacité (mAh) × tension nominale des cellules (V) / 1 000
+  × rendement de conversion
+  × fraction réellement utilisable
+
+autonomie estimée (h) = énergie utile / puissance moyenne mesurée (W)
+```
+
+La capacité annoncée d'une powerbank concerne en général ses
+cellules internes, pas l'énergie effectivement livrée en 5 V après
+conversion. Le rendement, l'âge de la batterie, le câble, la
+température et le seuil de coupure font donc partie de la
+calibration. À titre d'ordre de grandeur seulement, avant mesure :
+une source de 5 000 mAh représente environ 18,5 Wh nominaux en
+cellules ; si 70 % arrivent utilement à la carte et si celle-ci
+consomme entre 2 et 4 W, l'autonomie serait de l'ordre de 3 à 6 h.
+Les profils 10 000 et 20 000 mAh doubleraient et quadrupleraient
+grossièrement cette plage, sans garantir le résultat d'un exemplaire
+précis. Un téléphone ou une tablette ajoutent leurs propres
+consommations et limites de partage d'énergie : leur capacité
+nominale ne suffit pas.
+
+### Calibration à faire
+
+Chaque source sera testée dans deux états de charge initiale,
+pleine et faible, et dans deux niveaux de service. « Charge faible »
+et « pleine charge » désignent ici l'état de départ de la batterie ;
+« services minimum » et « tous les services » désignent la charge de
+travail de la carte.
+
+| Profil de service | Contenu |
+|---|---|
+| Minimum métier | Point d'accès ou client, portail, administration, moteur vidéo, un spectateur ; Bluetooth, DLNA, analytics, debug, social et relais arrêtés |
+| Session complète | Flux réel ou démo représentative, plusieurs spectateurs, enregistrement, relais si internet, Bluetooth disponible, analytics ; debug seulement dans un essai séparé |
+
+Pour chaque essai, relever :
+
+1. source, capacité nominale, charge initiale, câble et température
+   ambiante ;
+2. heure de départ, mode Wi-Fi, nombre de spectateurs, résolution et
+   débit du flux, enregistrement et relais actifs ou non ;
+3. énergie réellement livrée si un compteur USB est disponible,
+   sinon durée jusqu'au seuil choisi ou jusqu'à coupure ;
+4. redémarrages, chutes de tension suspectées, température de la
+   carte et perte éventuelle de spectateurs ;
+5. durée utile avant réserve, puis durée totale si l'essai va
+   jusqu'à coupure.
+
+La calibration ne doit pas être faite pendant un vol important. Un
+premier essai peut s'arrêter à la réserve choisie ; un essai jusqu'à
+coupure se fait au sol, avec une copie de la carte et sans données
+uniques, car l'arrêt brutal reste le cas normal à protéger mais ne
+doit pas devenir un test destructeur.
+
+Le résultat stocké localement sera une puissance moyenne et une
+fourchette, par source et par profil de service, par exemple
+« 2 h 40 à 3 h 20 avant réserve », plutôt qu'un compte à rebours
+faussement précis. Les essais suivants resserreront la fourchette.
+Si le profil est inconnu, l'interface affichera « batterie inconnue »
+plutôt qu'un pourcentage inventé.
+
+### Comportement en session
+
+- À l'ouverture de session, l'opérateur choisit la source et sa
+  charge initiale ; le secteur reste le profil par défaut.
+- L'estimation tient compte du temps écoulé et du profil de service
+  réellement actif.
+- Des seuils d'alerte sobres signalent l'approche de la réserve.
+- En réserve basse, les fonctions non essentielles sont proposées à
+  l'arrêt dans cet ordre : debug, analytics, DLNA, relais sortant,
+  puis services de confort. Le direct local et l'administration
+  restent prioritaires.
+- Aucun arrêt automatique pendant un flux sans décision explicite de
+  l'opérateur. Si un arrêt propre est choisi, fermer d'abord le
+  segment d'enregistrement et prévenir les spectateurs si possible.
+
+## Barre de statut
+
+### Présentation envisagée
+
+Une barre fine, de l'ordre de 24 à 28 px, dans l'en-tête du portail
+et de l'administration, avec des icônes standard et le minimum
+d'espace occupé :
+
+| Position | Indicateurs |
+|---|---|
+| À gauche | Processeur, mémoire vive, charge système |
+| Au centre | « ON AIR » lié à Now playing : flux réel, démo ou aucun flux ; relais sortant signalé séparément |
+| À droite | Bluetooth, Wi-Fi, batterie estimée |
+
+Chaque indicateur aura une jauge ou un pourcentage approximatif, un
+libellé accessible et une infobulle courte. Aucun SSID, aucune
+adresse MAC, aucune adresse IP et aucun nom d'appareil Bluetooth ne
+seront affichés dans cette barre. En plein écran et en vue SBS, elle
+sera masquée pour ne pas polluer l'image ; elle pourra réapparaître
+avec les commandes.
+
+Le centre ne doit pas confondre les états : un flux réel reçu est
+« ON AIR », une démo est « DÉMO », l'absence de flux est neutre, et
+le relais vers internet est un point ou un libellé distinct. Now
+playing reste la source de vérité de cet état.
+
+### Réglages dans l'administration
+
+- Activer ou désactiver la barre, séparément pour le portail et
+  l'administration si le réglage reste simple.
+- Affichage persistant, ou masquage automatique après un délai
+  paramétrable en secondes.
+- Fréquence d'actualisation : 30 secondes, 1 minute, ou temps réel
+  déconseillé.
+- Le « temps réel » sera borné à une lecture toutes les 2 à
+  5 secondes, seulement quand la page est visible, jamais en SBS ni
+  pendant un masquage automatique.
+
+Le réglage par défaut envisagé est désactivé côté portail, et
+activable côté administration avec actualisation à 1 minute. Le but
+est d'aider l'opérateur sans transformer chaque téléphone spectateur
+en sonde permanente.
+
+### Collecte sans pénaliser le métier
+
+Un seul instantané sera calculé côté carte et mis en cache ; tous les
+navigateurs liront le même résultat. Il n'y aura pas de commande
+externe par spectateur ni par actualisation. Les sources envisagées
+sont les compteurs système déjà présents : processeur et mémoire
+dans `/proc`, charge moyenne normalisée par le nombre de cœurs,
+état Wi-Fi et Bluetooth résumé, batterie estimée depuis le profil
+ci-dessus.
+
+Garde-fous :
+
+- collecte en basse priorité, avec délais courts et échec silencieux ;
+- aucune écriture sur la carte SD pour la barre de statut ;
+- pause quand la page est cachée, en plein écran ou en SBS ;
+- recul automatique si le processeur est saturé ou si le flux est
+  actif et que la collecte prend trop de temps ;
+- indicateur « données anciennes » si l'instantané dépasse son âge
+  prévu, plutôt qu'un chiffre présenté comme frais ;
+- budget d'impact à prouver avant activation par défaut : collecte
+  négligeable à 30 s et 1 min, aucun effet mesurable sur la latence
+  du direct.
+
+## Relais RTMP et clé de diffusion
+
+### Deux sens à ne pas confondre
+
+Aujourd'hui, l'application de vol envoie le flux à la carte à
+l'adresse `DrVr`, sans clé de diffusion séparée. Séparément, la
+carte peut relayer ce flux vers une plateforme internet. C'est ce
+relais sortant qui utilise l'adresse du serveur et la clé de
+diffusion de la plateforme.
+
+L'administration accepte déjà une URL complète de destination, clé
+comprise, dans un champ masqué. L'amélioration envisagée est de
+présenter, comme les plateformes et DJI Fly, deux champs distincts :
+
+1. adresse du serveur RTMP ou RTMPS, non secrète ;
+2. clé de diffusion, secrète, saisie en mot de passe et jamais
+   réaffichée.
+
+La carte assemblera les deux en mémoire au moment de publier, en
+ajoutant exactement un `/` entre l'adresse et la clé si l'adresse
+n'en finit pas déjà par un. L'URL complète actuelle restera acceptée
+pour ne pas casser les destinations déjà enregistrées.
+
+### Ce que disent DJI, YouTube, Facebook et RTMP
+
+DJI indique pour DJI Fly d'obtenir l'adresse du serveur RTMP et le
+code de diffusion auprès de la plateforme, puis de les réunir dans
+le champ RTMP Address avec un `/` entre les deux, sans doubler le
+slash si l'adresse en finit déjà par un. DJI rappelle aussi que
+l'application doit avoir accès à internet pour démarrer la diffusion
+et que le compte doit avoir la permission de diffuser sur la
+plateforme. Source : [guide de diffusion DJI Fly](https://support.dji.com/help/content?customId=01700006727&spaceId=17).
+
+YouTube distingue l'URL du flux et la clé de flux dans Live Control
+Room. Son aide recommande RTMPS, H.264, images clés toutes les
+2 secondes sans dépasser 4 secondes, audio AAC ou MP3 et débit
+constant. La clé peut être réinitialisée ; une clé personnalisée
+peut aussi porter des réglages de résolution. Source :
+[réglages d'encodeur YouTube](https://support.google.com/youtube/answer/2853702?hl=en-GB).
+
+Facebook Live Producer fournit une URL de serveur RTMPS et une clé
+de diffusion. La clé ordinaire est liée à la diffusion créée ; une
+clé persistante, si l'opérateur l'active dans les réglages avancés,
+peut être réutilisée pour la même destination. Le RTMP non chiffré
+n'est pas la voie à retenir pour Facebook : copier l'URL RTMPS
+exactement comme Live Producer l'affiche, car le nom d'hôte peut
+varier. Cette partie devra être revérifiée le jour d'un test réel,
+les menus des plateformes évoluant.
+
+Dans RTMP lui-même, il n'y a pas de champ « token » séparé au sens
+d'une authentification moderne. L'encodeur se connecte à une
+application du serveur, puis publie un flux nommé ; les plateformes
+utilisent ce nom de publication comme clé de diffusion. Autrement
+dit, la clé est un secret porteur : qui la possède peut publier sur
+la destination correspondante. RTMPS chiffre le transport, mais ne
+remplace pas le secret de la clé. RTMP n'est pas une norme IETF avec
+RFC ; c'est la spécification Adobe RTMP 1.0 et les usages des
+plateformes qui font foi en pratique.
+
+### Conception retenue pour le relais
+
+- Préréglages sobres : personnalisé, YouTube, Facebook. Le préréglage
+  ne remplit que l'adresse publique du serveur ; il ne contient
+  jamais de clé.
+- Adresse du serveur visible et modifiable, clé en champ mot de
+  passe à usage unique de saisie : vide signifie « conserver la clé
+  enregistrée », un bouton séparé efface la destination.
+- Validation locale : schéma `rtmp://` ou `rtmps://`, hôte présent,
+  pas d'espace, pas de retour à la ligne, longueur bornée. Les
+  paramètres de requête éventuels, comme un serveur de secours,
+  seront traités comme un cas explicite plutôt que concaténés au
+  hasard après la clé.
+- Stockage de la destination assemblée ou de la clé dans le fichier
+  secret existant, droits restreints. Jamais de clé dans les
+  journaux, l'état du relais, le debug, les analytics, les captures
+  ou le wiki. Seuls l'hôte et l'état sont affichés.
+- Publication sans transcodage par le moteur actuel, piste audio
+  silencieuse optionnelle pour les plateformes qui l'exigent, démo
+  jamais relayée.
+- Le relais exige internet : box en mode client ou combiné, ou
+  Internet Gateway en point d'accès seul. Il consomme le débit du
+  flux en données mobiles si le téléphone pilote sert de sortie.
+- Un bouton de test, s'il est ajouté, commencera par des contrôles
+  sans publication : résolution du nom, connexion TCP et TLS pour
+  RTMPS, sans envoyer la clé. Un vrai test de publication ne se fera
+  que sur demande explicite, vers une diffusion non publique quand
+  la plateforme le permet.
+- Rotation : après fuite supposée, réinitialiser la clé chez la
+  plateforme puis la ressaisir ; effacer l'ancienne destination ne
+  suffit pas à invalider une clé déjà copiée ailleurs.
+
+L'opérateur a indiqué qu'il ne testerait probablement pas cette
+fonction. Elle restera donc marquée expérimentale tant qu'un test
+réel, au minimum vers une destination non publique, n'aura pas été
+fait. Le code ne doit pas annoncer YouTube ou Facebook « compatibles »
+au-delà de ce qui aura été prouvé.
+
+### Et une clé pour le flux entrant ?
+
+Exiger une clé après `DrVr` dans l'adresse saisie dans DJI Fly
+protégerait l'entrée contre un émetteur voisin sur le même réseau,
+mais changerait l'adresse actuelle, le nom du flux interne et les
+habitudes de terrain. Ce n'est pas la même fonction que la clé du
+relais sortant. Elle ne sera envisagée que sur décision séparée,
+avec un mode de transition et un test DJI Fly réel.
+
+## Liens wiki dans l'administration
+
+Chaque bloc de fonctionnalité de l'administration porte désormais un
+petit lien discret « Wiki » qui ouvre la page embarquée concernée,
+lisible hors ligne sur la carte. Le lien ne quitte pas
+l'administration : il bascule vers l'onglet Wiki et charge la page
+demandée. Les blocs sans page dédiée pointent vers le mode d'emploi
+organisateur, l'architecture, le dépannage ou cette page de
+fonctionnalités à venir, selon le sujet.
+
+## Ordre de réalisation proposé
+
+1. Liens wiki dans l'administration : fait, à confirmer visuellement.
+2. Profils batterie et protocole de calibration : d'abord mesurer,
+   ensuite afficher une estimation.
+3. Barre de statut : prototype désactivé par défaut, collecte en
+   cache, mesure d'impact à 30 s, 1 min et temps réel borné.
+4. Champs séparés adresse et clé du relais : interface et validation
+   sans changer le moteur de publication, puis test non public si
+   l'opérateur le souhaite.
+5. Décision séparée sur une éventuelle clé du flux entrant.

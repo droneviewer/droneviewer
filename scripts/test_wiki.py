@@ -70,7 +70,7 @@ def test_navigation():
         in rendered
     assert 'getElementById("wiki-top").hidden=name!=="wiki"' in rendered
     # Premiere page = premier mode d'emploi, sans defilement initial.
-    assert "loadWiki(d.pages[0],false)" in rendered
+    assert "loadWiki(wikiWanted||d.pages[0],!wikiWanted)" in rendered
     assert "Mode d'emploi organisateur" in rendered
     assert '<button data-page="' in rendered
     assert "r'<a href=" not in rendered

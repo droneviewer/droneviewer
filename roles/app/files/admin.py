@@ -2568,7 +2568,7 @@ def cert_info_html(called_links=None):
     # l'admin authentifiee plante (vu le 2026-12-23).
     return ((
         '<details class="card" style="order:5">'
-        '<summary id="certificat">Certificat</summary>'
+        '<summary id="certificat">Certificat <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Certificat-HTTPS&quot;);return false">Wiki</a></summary>'
         "<p>%s</p>" + voluntary +
         '<form method="post" action="/cert-mode">'
         '<input type="hidden" name="_anchor" '
@@ -2700,7 +2700,7 @@ def debug_info_html():
         '<option value="debug">Détails</option>')
     return (
         '<section class="debug-card">'
-        '<h2 id="debug">Debug</h2>'
+        '<h2 id="debug">Debug <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Depannage-et-FAQ&quot;);return false">Wiki</a></h2>'
         "<p>Jamais démarré par défaut : seulement à la demande "
         "de l'administrateur. Enregistre, sur une même horloge, "
         "les navigateurs "
@@ -3043,6 +3043,7 @@ WIKI_ORDER = [
     "Reproduction-vibe-coding", "Retour-d-experience",
     "Social-et-serveur", "Certificat-HTTPS", "Securite",
     "Cle-SSH-operateur", "Gestion-deleguee", "Gestion-de-projet",
+    "Fonctionnalites-a-venir",
     "Processus-de-release", "Runbook",
 ]
 
@@ -3464,6 +3465,8 @@ color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;
 font-weight:700;text-decoration:none;opacity:.8;transition:opacity .25s}}
 #btnPortail:hover,#btnPortail:focus-visible{{opacity:1;color:#fff;
 outline:2px solid #7db8ff;outline-offset:2px}}
+.wiki-link{{float:right;margin-left:.6rem;padding:.12rem .45rem;border:1px solid #2c4258;border-radius:999px;color:#9fb6c9;font-size:.78rem;font-weight:600;text-decoration:none;opacity:.82}}
+.wiki-link:hover,.wiki-link:focus-visible{{opacity:1;color:#fff;outline:2px solid #7db8ff;outline-offset:2px}}
 #wiki-list{{display:flex;flex-wrap:wrap;gap:.35rem;margin:.4rem 0 .8rem}}
 #wiki-list button{{background:#1c2a38;color:#c9d6e2;border:1px solid #2c4258;
 padding:.5rem .85rem;font-size:.92rem;margin:0}}
@@ -3589,7 +3592,7 @@ onclick="showTab('systeme')">Système<span class="dot" id="upd-dot"
 hidden aria-hidden="true"></span></button>
 </nav>
 <div id="tab-meteo" class="tabpanel" hidden>
-<h2>Météo et conditions de vol</h2>
+<h2>Météo et conditions de vol <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></h2>
 <div id="meteo-body"><p>Position, météo, restrictions, indice K…</p></div>
 <p><label>Latitude <input id="meteo-lat" size="10"></label>
 <label>Longitude <input id="meteo-lon" size="10"></label>
@@ -3604,14 +3607,14 @@ position mémorisée sur ce téléphone.</small></p>
 <button id="wiki-top" type="button" hidden onclick="wikiHaut()">↑ Menu wiki</button>
 </div>
 <div id="tab-news" class="tabpanel" hidden>
-<h2>News drone</h2>
+<h2>News drone <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></h2>
 <p>🌐 <a href="{social_server}" target="_blank"
 rel="noopener">droneviewer server</a> — sessions et invitations.</p>
 <h3>Projet droneviewer — derniers commits GitHub</h3>
 <div id="news-commits"><p>Chargement…</p></div>
 </div>
 <div id="tab-social" class="tabpanel" hidden>
-<h2 id="social">Social — inviter des spectateurs</h2>
+<h2 id="social">Social — inviter des spectateurs <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Social-et-serveur&quot;);return false">Wiki</a></h2>
 <p>État : <b>{social_state}</b></p>
 <p>Convives simultanés selon les performances de la carte :
 invitez en conséquence.</p>
@@ -3773,7 +3776,7 @@ function pollInet(){{fetch(location.pathname.replace(/\\/$/,"")+"/internet.json"
 pollInet();setInterval(pollInet,5000);
 </script>
 <details class="card" open style="background:#0b0f14;color:#eef4f9;border:0;border-radius:1rem;padding:1rem 1.1rem 1.1rem;margin-top:1rem;box-sizing:border-box">
-<summary>▶ Now playing</summary>
+<summary>▶ Now playing <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <div id="now" style="clear:both;font-size:1.05rem;line-height:1.55;padding-top:.1rem">chargement…</div>
 </details>
 <script>
@@ -3829,7 +3832,7 @@ pollNow();setInterval(pollNow,3000);
 <p>Adresse sur ce réseau : {url_line}</p>
 <script>window.addEventListener("pageshow",function(e){{
 if(e.persisted)location.reload();}});</script>
-<details class="card" style="order:{ord_ssid}"><summary id="ssid">Wi-Fi connus (mode client)</summary>
+<details class="card" style="order:{ord_ssid}"><summary id="ssid">Wi-Fi connus (mode client) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Sur-le-terrain-en-mode-point-d-acces&quot;);return false">Wiki</a></summary>
 <form method="post" action="/networks/ig">
 <table><tr><th>SSID</th><th>Internet gateway</th><th></th></tr>{rows}
 <tr><td><i>Aucun</i></td><td><input type="radio" name="ig" value=""{ig_none}></td><td></td></tr>
@@ -3849,7 +3852,7 @@ pas besoin.</p>
 <p>Démarrage : cliente si une box connue est vue, sinon point
 d'accès. <b>Hotspot IG en 2,4 GHz</b> (pas de 5 GHz sur la carte).
 Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
-<details class="card" style="order:{ord_mode}"><summary id="mode">Mode Wi-Fi</summary>
+<details class="card" style="order:{ord_mode}"><summary id="mode">Mode Wi-Fi <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/toggle" onsubmit="return confirm('Appliquer ce mode Wi-Fi ? Un changement de canal peut couper brièvement les spectateurs.')">
 <label><input type="radio" name="wifi_mode" value="client"{wifi_client_checked}> Client</label><br>
 <label><input type="radio" name="wifi_mode" value="ap"{wifi_ap_checked}> Point d'accès</label><br>
@@ -3857,7 +3860,7 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <button>Appliquer le mode Wi-Fi</button>
 </form>
 <p>Le choix coché est le mode en cours. Point d'accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR, appui court : mode suivant du cycle client → point d'accès → point d'accès + client → client. LED : fixe en client, clignotante en point d'accès, trois éclats courts puis un long en boucle en point d'accès + client. Sans box connue attachée, l'administration recommande après un court délai de basculer en point d'accès seul, car les recherches répétées peuvent perturber les spectateurs.</p></details>
-<details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD</summary>
+<details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
@@ -3866,7 +3869,7 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <button>Enregistrer les réglages</button></form>
 <p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement.</p>
 </details>
-<details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…)</summary>
+<details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
 <form method="post" action="/relay">
 <input class="wide" name="url" type="password" autocomplete="off"
@@ -3875,16 +3878,17 @@ placeholder="{relay_placeholder}">
 Piste audio silencieuse (YouTube)</label><br>
 <button>Enregistrer la destination</button>
 <button name="action" value="clear" onclick="return confirm('Effacer la destination du relais ?')">Effacer</button></form>
-<p>Vide = relais désactivé. URL enregistrée = relais sans
-transcodage dès flux + internet. Clé stockée en secret, jamais
-réaffichée. <b>Consomme la 5G</b> (~3 Mbit/s en 720P). YouTube :
+<p>Vide = relais désactivé. Saisir l'URL complète de destination,
+adresse du serveur et clé de diffusion réunies par un slash.
+URL enregistrée = relais sans transcodage dès flux + internet.
+Clé stockée en secret, jamais réaffichée. <b>Consomme la 5G</b> (~3 Mbit/s en 720P). YouTube :
 cocher la piste audio silencieuse. URL vide + Enregistrer =
 destination conservée.</p></details>
-<details class="card" style="order:{ord_dlna}"><summary id="dlna">DLNA — galerie sur TV (hors vol)</summary>
+<details class="card" style="order:{ord_dlna}"><summary id="dlna">DLNA — galerie sur TV (hors vol) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-spectateur&quot;);return false">Wiki</a></summary>
 <p>Arrêté pendant un flux ; démarrage forcé ici si besoin.</p>
 <table><tr><th>Service</th><th>État</th><th></th></tr>{svc_dlna_rows}</table>
 </details>
-<details class="card" style="order:{ord_demo}"><summary id="demo">Mode démo</summary>
+<details class="card" style="order:{ord_demo}"><summary id="demo">Mode démo <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <p>État : <b>{demo_state}</b></p>
 <form method="post" action="/demo">
 <select name="file">{demo_options}</select>
@@ -3895,7 +3899,7 @@ destination conservée.</p></details>
 </details>
 </div>
 <div id="sub-direct-galerie" class="subpanel" hidden>
-<h2 id="galerie">Galerie vidéos enregistrées</h2>
+<h2 id="galerie">Galerie vidéos enregistrées <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-spectateur&quot;);return false">Wiki</a></h2>
 <p>Lecture, téléchargement et suppression des segments fermés.</p>
 {gallery_html}
 </div>
@@ -3913,7 +3917,7 @@ aria-selected="false" onclick="showSub('systeme','debug')">🐞 Debug</button>
 <p>État carte : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo :
 <b>{engine}</b> — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
-<details class="card" style="order:1"><summary id="maj">Mise à jour
+<details class="card" style="order:1"><summary id="maj">Mise à jour <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Processus-de-release&quot;);return false">Wiki</a>
 · <span id="updpending">vérification…</span>
 <button type="button" id="upd-news" hidden style="padding:.15rem .5rem;font-size:.85rem"
 onclick="event.preventDefault();event.stopPropagation();showTab('news')">News</button></summary>
@@ -3935,7 +3939,7 @@ onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarrero
 placeholder="{update_repo_url}"></label>
 <button name="action" value="save-source">Enregistrer l'URL source</button>
 </form>
-<details class="card subcard"><summary id="retour-arriere">Retour en arrière</summary>
+<details class="card subcard"><summary id="retour-arriere">Retour en arrière <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Depannage-et-FAQ&quot;);return false">Wiki</a></summary>
 <p>Commit précédent, non releasé. Sauvegarde avant, retour si
 échec. Refusé pendant un flux.</p>
 <form method="post" action="/update"
@@ -3984,7 +3988,7 @@ dvUpdateWasBusy=busy;
 // attendre GitHub, puis le retard reel remplace l'etat de verification.
 pollUpd(true);setInterval(function(){{pollUpd(false);}},3000);
 </script></details>
-<details class="card"{open_engine} style="order:2"><summary id="moteur">Moteur vidéo</summary>
+<details class="card"{open_engine} style="order:2"><summary id="moteur">Moteur vidéo <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Architecture-technique&quot;);return false">Wiki</a></summary>
 <form method="post" action="/engine" onsubmit="return confirm('Basculer le moteur vidéo ? Le serveur vidéo redémarre, les spectateurs perdront l\'image quelques secondes.')">
 <select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
 <option value="mediamtx"{sel_mediamtx}>MediaMTX (test comparatif)</option></select>
@@ -3993,12 +3997,12 @@ pollUpd(true);setInterval(function(){{pollUpd(false);}},3000);
 personnalisée à saisir dans l'application de vol :
 <code>{rtmp_ap_url}</code> (en mode AP) ou
 <code>{rtmp_local_url}</code> (en mode client).</p><p>MediaMTX sert au test comparatif du direct. Enregistrement, relais, démo et Cast restent avec go2rtc.</p></details>
-<details class="card" style="order:3"><summary id="services">Services techniques</summary>
+<details class="card" style="order:3"><summary id="services">Services techniques <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Depannage-et-FAQ&quot;);return false">Wiki</a></summary>
 <p>Bluetooth arrêté pendant un flux ; démarrage forcé ici si
 besoin. Le DLNA (galerie sur TV) est dans l'onglet Direct.</p>
 <table><tr><th>Service</th><th>État</th><th></th></tr>{svc_sys_rows}</table>
 </details>
-<details class="card" style="order:4"><summary id="motdepasse">Accès à l'administration</summary>
+<details class="card" style="order:4"><summary id="motdepasse">Accès à l'administration <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Securite&quot;);return false">Wiki</a></summary>
 <form method="post" action="/admin-port">
 <label><input type="checkbox" name="expose" value="1"{admin_port_checked}>
 Exposer aussi l'admin sur le port {admin_port}</label>
@@ -4022,7 +4026,7 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <button>Déconnecter de l'admin</button></form></details>
 </details>
 {cert_info}
-<details class="card danger" style="order:7"><summary id="systeme">Système — redémarrage / arrêt</summary>
+<details class="card danger" style="order:7"><summary id="systeme">Système — redémarrage / arrêt <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Runbook&quot;);return false">Wiki</a></summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
 <button name="action" value="reboot" onclick="return confirm('Redémarrer la carte ? Tout sera interrompu, flux compris.')">Redémarrer</button>
@@ -4030,7 +4034,7 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 </form></details>
 </div>
 <div id="sub-systeme-analytics" class="subpanel" hidden>
-<h2 id="analytics">Analytics</h2>
+<h2 id="analytics">Analytics <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Architecture-technique&quot;);return false">Wiki</a></h2>
 <p>Collecte locale, utile au diagnostic du direct et des spectateurs.</p>
 <iframe id="analytics-frame" title="Analytics droneviewer"
 data-src="/analytics" loading="lazy"></iframe>
@@ -4086,6 +4090,7 @@ sessionStorage.getItem("dv-subtabs")||"null");
 if(savedSub){{window.dvSub.direct=savedSub.direct||"main";
 window.dvSub.systeme=savedSub.systeme||"main";}}}}catch(e){{}}
 var wikiListLoaded=false;
+var wikiWanted=null;
 var wikiLabels={{"Mode-d-emploi-organisateur":"Mode d'emploi organisateur",
 "Mode-d-emploi-spectateur":"Mode d'emploi spectateur",
 "Sur-le-terrain-en-mode-point-d-acces":"Sur le terrain en mode AP",
@@ -4104,12 +4109,18 @@ var wikiLabels={{"Mode-d-emploi-organisateur":"Mode d'emploi organisateur",
 "Cle-SSH-operateur":"Clé SSH de l'opérateur",
 "Gestion-deleguee":"Gestion déléguée",
 "Gestion-de-projet":"Gestion de projet",
+"Fonctionnalites-a-venir":"Fonctionnalités à venir",
 "Processus-de-release":"Processus de release"}};
 function wikiHaut(){{
 document.getElementById("wiki-list").scrollIntoView(
 {{behavior:"smooth",block:"start"}});
 }}
-function loadWikiList(){{
+function openWikiPage(page){{
+wikiWanted=page;showTab("wiki");
+if(wikiListLoaded&&document.querySelector("#wiki-list button"))loadWiki(page);
+}}
+function loadWikiList(wanted){{
+if(wanted)wikiWanted=wanted;
 if(wikiListLoaded)return;wikiListLoaded=true;
 fetch(location.pathname.replace(/\\/$/,"")+"/wiki.json")
 .then(function(r){{return r.json();}}).then(function(d){{
@@ -4117,7 +4128,7 @@ document.getElementById("wiki-list").innerHTML=d.pages.map(
 function(p){{return '<button data-page="'+p+'" onclick="loadWiki(&quot;'
 +p+'&quot;)">'+(wikiLabels[p]||p.replace(/-/g," "))+"</button>";}}
 ).join(" ");
-if(d.pages.length)loadWiki(d.pages[0],false);
+if(d.pages.length)loadWiki(wikiWanted||d.pages[0],!wikiWanted);
 }}).catch(function(){{wikiListLoaded=false;}});
 }}
 function loadWiki(page,scroll){{

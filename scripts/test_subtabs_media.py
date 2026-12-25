@@ -47,7 +47,7 @@ def test_subtabs():
         admin.PAGE.index('id="sub-systeme-analytics"')]
     assert "{debug_info}" not in main_panel
     debug_html = admin.debug_info_html()
-    assert '<h2 id="debug">Debug</h2>' in debug_html
+    assert '<h2 id="debug">Debug <a class="wiki-link"' in debug_html
     assert "<details" not in debug_html
     assert debug_html.count('name="_sub" value="debug"') == 2
     assert 'href="/media">🎞️ Galerie' not in rendered

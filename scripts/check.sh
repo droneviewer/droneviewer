@@ -30,6 +30,7 @@ echo "== Mode démo MP4 classique et fragmenté =="
 python3 scripts/test_demo_mp4.py
 echo "== Wiki embarque (ordre, navigation, markdown) =="
 python3 scripts/test_wiki.py
+python3 scripts/test_wiki_links.py
 echo "== Sous-onglets, galerie, media, analytics =="
 python3 scripts/test_subtabs_media.py
 python3 scripts/test_update_block.py
