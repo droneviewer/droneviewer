@@ -1,7 +1,7 @@
 ---
 - name: Paquets systeme (Debian/Armbian et derives)
   ansible.builtin.apt:
-    name: [python3, hostapd, dnsmasq, wpasupplicant, dhcpcd5, iw, iproute2, avahi-daemon, bluez, openssl, ca-certificates, tzdata, openssh-server]
+    name: [python3, python3-dbus, python3-gi, hostapd, dnsmasq, wpasupplicant, dhcpcd5, iw, iproute2, avahi-daemon, bluez, openssl, ca-certificates, tzdata, openssh-server]
     state: present
     update_cache: true
     install_recommends: false  # carte legere, comme scripts/install.sh
@@ -45,13 +45,13 @@
     content: |
       [Service]
       ExecStart=
-      ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp
+      ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp,input
   notify: restart bluetooth
-- name: Bluetooth classe ordinateur, pas telephonie
+- name: Bluetooth classe peripherique clavier de presence, presence sans entree
   ansible.builtin.lineinfile:
     path: /etc/bluetooth/main.conf
     regexp: "^Class ="
-    line: "Class = 0x020100"
+    line: "Class = 0x000540"
     insertafter: "^\\[General\\]"
   notify: restart bluetooth
 - name: Bluetooth association et re-association toujours acceptees

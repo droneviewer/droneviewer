@@ -580,6 +580,40 @@ ansible_text = open("roles/base/tasks/main.yml").read()
 assert "JustWorksRepairing = always" in install_text
 assert "JustWorksRepairing = always" in ansible_text
 print("Reconnexion Bluetooth connue bornee OK.")
+# Profil de presence HID : aucun usage clavier/souris/manette,
+# un octet constant, reponses bornees, aucun envoi spontane.
+assert bt_agent.PRESENCE_DESCRIPTOR == \
+    "05010906a101850115002500750895018103c0"
+sdp = bt_agent.presence_sdp_record()
+assert 'value="0x1124"' in sdp and bt_agent.PRESENCE_DESCRIPTOR in sdp
+assert "Presence only, no input" in sdp
+assert bt_agent.presence_reply("control", bytes([0x40])) == \
+    bytes([0xA1, 0x01, 0x00])
+assert bt_agent.presence_reply("control", bytes([0x70])) == b"\x00"
+assert bt_agent.presence_reply("control", bytes([0x60])) == \
+    bytes([0xA0, 0x01])
+assert bt_agent.presence_reply("control", bytes([0x80])) == \
+    bytes([0xA0, 0x00])
+assert bt_agent.presence_reply("interrupt", bytes([0xA1, 1, 0])) is None
+assert bt_agent.presence_reply("control", b"") is None
+# Reconnexion par le lien de presence d'abord : pas de
+# bluetoothctl connect, aucun fichier, delai normal.
+bt_connected["ok"] = False
+bt_calls.clear()
+presence_calls = []
+assert bt_agent.reconnect_once(
+    runner=fake_bt_runner, history=known_history, busy=False,
+    presence=lambda mac: presence_calls.append(mac) or True) == 300
+assert presence_calls == [PHONE], presence_calls
+assert ["bluetoothctl", "connect", PHONE] not in bt_calls, bt_calls
+assert "python3-dbus" in install_text and "python3-gi" in install_text
+assert "python3-dbus" in ansible_text and "python3-gi" in ansible_text
+assert "Class = 0x000540" in install_text
+assert "Class = 0x000540" in ansible_text
+assert "--noplugin=sap,pbap,avrcp,a2dp,hfp,hsp,input" in install_text
+assert "--noplugin=sap,pbap,avrcp,a2dp,hfp,hsp,input" in ansible_text
+print("Profil de presence Bluetooth sans entree OK.")
+
 
 # Partage Internet en mode AP : le téléphone qui partage sa
 # connexion passe loin devant. Nom du partage égal au nom

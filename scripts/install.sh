@@ -78,7 +78,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   python3 hostapd dnsmasq wpasupplicant dhcpcd5 iw iproute2 \
-  avahi-daemon bluez openssl ca-certificates curl tzdata openssh-server
+  avahi-daemon bluez python3-dbus python3-gi openssl ca-certificates curl tzdata openssh-server
 
 # ---------------------------------------------------------------- utilisateur
 if ! id "$DV_USER" >/dev/null 2>&1; then
@@ -152,15 +152,20 @@ chmod 0644 /etc/droneviewer/update.json
 
 # Migration récupération : la carte pousse le temporaire, elle ne
 # reçoit plus de fichier. Ancien enrôlement et réception retirés.
-# Bluetooth sobre : pas de profils telephone/contacts/SIM/audio,
+# Bluetooth sobre : pas de profils telephone/contacts/SIM/audio ;
+# seul profil connectable, presence HID sans entree utilisable,
 # envoi du fichier de recuperation en RFCOMM direct par l'admin.
 mkdir -p /etc/systemd/system/bluetooth.service.d
 cat > /etc/systemd/system/bluetooth.service.d/droneviewer.conf <<'EOF'
 [Service]
 ExecStart=
-ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp
+ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp,input
 EOF
-grep -q '^Class =' /etc/bluetooth/main.conf || sed -i '/^\[General\]/a Class = 0x020100' /etc/bluetooth/main.conf
+if grep -q '^Class =' /etc/bluetooth/main.conf; then
+  sed -i 's/^Class =.*/Class = 0x000540/' /etc/bluetooth/main.conf
+else
+  sed -i '/^\[General\]/a Class = 0x000540' /etc/bluetooth/main.conf
+fi
 # Association toujours acceptee, y compris re-association quand
 # le telephone a oublie la carte mais pas l'inverse (residuel).
 if grep -q '^JustWorksRepairing =' /etc/bluetooth/main.conf; then

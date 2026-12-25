@@ -88,8 +88,12 @@ apparente est assumée et nécessaire. Elle est bornée :
   L'association Bluetooth est acceptée automatiquement en
   permanence, sans code : la carte n'a ni écran ni clavier, et
   l'opérateur veut que ça marche du premier coup. Associer un
-  téléphone ne donne accès à rien : aucun service Bluetooth de
-  la carte ne lit ni n'écrit quoi que ce soit, les fichiers de
+  téléphone ne donne accès à aucune donnée. Le seul profil
+  connectable est un profil de présence HID dont le
+  descripteur ne déclare aucune touche, aucun bouton et aucun
+  axe : il maintient le lien authentifié d'un appareil déjà
+  appairé, sans contacts, audio ni partage Internet, et
+  n'envoie jamais de rapport spontané. Les fichiers de
   récupération sont poussés par la carte après confirmation
   par le test, jamais reçus. Le vrai envoi reste vérifié par
   Test Bluetooth avant, appareil confirmé et acceptation du

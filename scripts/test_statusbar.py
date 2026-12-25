@@ -134,3 +134,19 @@ for css in (statusbar.CSS, style):
 for needle in ("bt.compact", "bt.percent", "btLevel", "bt.detail"):
     assert needle in statusbar.script("status.json"), needle
     assert needle in index, needle
+
+# Icones CPU circuit integre (meme que l'onglet Systeme) et
+# RAM barrette diagonale simplifiee, barre et panneau, portail
+# et administration.
+for text in (statusbar.HTML, index):
+    assert text.count('class="dv-cpu-icon"') == 2
+    assert text.count('class="dv-ram-icon"') == 2
+    assert "▦" not in text and "▤" not in text
+assert 'class="chip-icon"' in open(
+    "roles/app/files/admin.py").read()
+print("Icones CPU et RAM barre de statut OK.")
+
+for text in (statusbar.HTML, index):
+    assert text.count('class="dv-load-icon"') == 2
+    assert "≋" not in text
+print("Icone charge moniteur courbe OK.")

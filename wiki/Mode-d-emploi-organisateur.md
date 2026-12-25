@@ -306,20 +306,29 @@ l'historique qui fait reconnaître votre téléphone est
 conservé. Écran Bluetooth ouvert, acceptez la nouvelle
 demande puis le fichier.
 
-Côté Android, droneviewer peut aussi apparaître simplement
-« enregistré » dans les appareils Bluetooth, sans connexion
-possible en touchant son nom : c'est l'appareil associé
-mémorisé par le téléphone, pas une connexion active. La
-carte se présente en classe ordinateur, profils téléphone,
-contacts, SIM et audio désactivés ; il ne reste aucun profil
-à connecter depuis le téléphone, et c'est normal. L'envoi de
-fichier est initié par la carte pendant la récupération,
-pas en touchant droneviewer dans la liste Android.
+Côté Android, après l'association, le bouton « Connecter »
+de droneviewer a un effet : la carte expose un profil de
+présence Bluetooth, de type HID, dont le descripteur ne
+déclare aucune touche, aucun bouton et aucun axe utilisable.
+Il ne peut donc ni taper, ni cliquer, ni déplacer quoi que ce
+soit sur le téléphone ; il sert seulement à maintenir le lien
+authentifié, pour réduire les manipulations et afficher un
+vrai signal Bluetooth dans la barre de statut. Les profils
+téléphone, contacts, SIM, audio et partage Internet restent
+désactivés côté carte : n'autorisez pas l'accès aux contacts
+pour droneviewer, il n'en a pas besoin. L'envoi de fichier
+reste initié par la carte pendant la récupération.
+Si chaque appui sur « Connecter » redemande un appairage
+sans connecter, l'ancienne association est désynchronisée :
+oubliez droneviewer dans les réglages Bluetooth du téléphone,
+puis associez-le à nouveau depuis la recherche Bluetooth et
+acceptez les demandes. Ne réactivez pas l'accès aux contacts.
 
 Hors flux et hors récupération, la carte peut aussi rouvrir
 d'elle-même la connexion Bluetooth d'un téléphone déjà associé,
 encore appairé, connu de son historique local et annonçant le
-service d'envoi de fichier. Un téléphone appairé invisible au
+service d'envoi de fichier, par le profil de présence
+ci-dessus. Un téléphone appairé invisible au
 balayage, cas fréquent sous Android, peut être sollicité
 une fois à son adresse connue ; vu trop loin, il est écarté. Cela réduit les manipulations et permet d'afficher un
 vrai signal dans la barre de statut, sans rien envoyer : aucun
