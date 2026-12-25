@@ -33,7 +33,8 @@ def test_subtabs():
             'class="subtabs subtabs-systeme"',
             '.subtabs-systeme{flex-wrap:nowrap}',
             'aria-label="Système" title="Système"',
-            '<span aria-hidden="true">🧩</span>'):
+            'class="chip-icon"',
+            '<rect x="7" y="7" width="10" height="10"'):
         assert needle in rendered, needle
     # Le bloc debug vit dans son sous-onglet, pas dans Système
     # principal : son emplacement suit le panneau Analytics.
@@ -54,6 +55,7 @@ def test_subtabs():
         rendered.index('id="sub-systeme-main"')]
     assert '>Système</button>' not in system_nav
     assert system_nav.count('role="tab"') == 3
+    assert '🧩' not in system_nav
 
 
 def test_gallery():

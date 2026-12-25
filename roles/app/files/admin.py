@@ -3499,7 +3499,8 @@ border:1px solid #2c4258;margin:0;min-height:2.75rem}}
 border-color:#1f8fff;box-shadow:0 4px 14px rgba(31,143,255,.28)}}
 .subtabs-systeme{{flex-wrap:nowrap}}
 .subtabs-systeme button{{flex:1 1 0;min-width:0;padding-left:.35rem;padding-right:.35rem;white-space:nowrap}}
-.subtabs-systeme button:first-child{{flex:0 0 3.25rem;font-size:1.25rem}}
+.subtabs-systeme button:first-child{{flex:0 0 3.25rem}}
+.chip-icon{{width:1.45rem;height:1.45rem;vertical-align:-.35rem}}
 .subpanel{{display:flex;flex-direction:column;min-width:0}}
 .subpanel[hidden]{{display:none!important}}
 .gallery-grid{{display:grid;grid-template-columns:
@@ -3901,7 +3902,7 @@ destination conservée.</p></details>
 <div id="tab-systeme" class="tabpanel" hidden>
 <nav class="subtabs subtabs-systeme" role="tablist" aria-label="Sous-onglets Système">
 <button type="button" role="tab" id="subbtn-systeme-main"
-aria-selected="true" aria-label="Système" title="Système" onclick="showSub('systeme','main')"><span aria-hidden="true">🧩</span></button>
+aria-selected="true" aria-label="Système" title="Système" onclick="showSub('systeme','main')"><svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="7" y="7" width="10" height="10" rx="1.5"/><rect x="10" y="10" width="4" height="4" rx=".6"/><path d="M9.5 7V3.5M12 7V3.5M14.5 7V3.5M9.5 20.5V17M12 20.5V17M14.5 20.5V17M7 9.5H3.5M7 12H3.5M7 14.5H3.5M20.5 9.5H17M20.5 12H17M20.5 14.5H17"/></svg></button>
 <button type="button" role="tab" id="subbtn-systeme-analytics"
 aria-selected="false" onclick="showSub('systeme','analytics')">📊 Analytics</button>
 <button type="button" role="tab" id="subbtn-systeme-debug"
