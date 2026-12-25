@@ -35,6 +35,8 @@ python3 scripts/test_subtabs_media.py
 python3 scripts/test_update_block.py
 echo "== Deconnexion admin =="
 python3 scripts/test_logout.py
+echo "== Debug persistant et bouton public =="
+python3 scripts/test_debug_logs.py
 echo "== Serveur social (tests) =="
 python3 server/test_server.py
 

@@ -26,6 +26,17 @@ _CANDIDATES = [
 ]
 
 
+def _parse_value(value):
+    """Valeur de configuration sans commentaire ni guillemets.
+
+    L'administration écrit par exemple :
+    DV_DEBUG_LOGS="1" # bouton public...
+    Le commentaire fait partie du format et doit donc être retiré
+    avant de comparer la valeur, sinon "1" n'est jamais reconnu.
+    """
+    return value.split(" #", 1)[0].strip().strip('"')
+
+
 def _read(path, values):
     try:
         with open(path) as f:
@@ -34,11 +45,22 @@ def _read(path, values):
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 key, value = line.split("=", 1)
-                # Commentaire leger en fin de ligne : " # ..."
-                value = value.split(" #", 1)[0].strip().strip('"')
-                values[key.strip()] = value
+                values[key.strip()] = _parse_value(value)
     except OSError:
         pass
+
+
+def operator_value(key, default=None):
+    """Relit une clé dans la surcharge opérateur, sans redémarrage.
+
+    Retourne default si le fichier ou la clé est absent. La dernière
+    occurrence gagne, comme lors du chargement initial.
+    """
+    path = CONF.get("DV_OPERATOR_CONF_FILE",
+                    "/etc/droneviewer/droneviewer.conf")
+    values = {}
+    _read(path, values)
+    return values.get(key, default)
 
 
 def load():

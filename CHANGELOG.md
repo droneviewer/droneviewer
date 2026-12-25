@@ -8,6 +8,14 @@ d'usage réels — voir le processus de release dans le wiki.
 
 ## [Non publié]
 
+### Corrigé
+- Case **Debug** de l'onglet Système : l'état coché persiste
+  après rechargement et le bouton public « Copier les logs »
+  paraît bien sur le portail. La ligne de configuration
+  commentée était relue sans retirer le commentaire, donc la
+  valeur activée n'était reconnue ni par l'administration ni
+  par le portail.
+
 ### Sécurité et robustesse
 - API et RTSP de go2rtc en boucle locale seulement (RTMP et
   WebRTC restent ouverts pour le drone et les spectateurs),

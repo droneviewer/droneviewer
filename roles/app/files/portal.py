@@ -500,15 +500,9 @@ def cast_stop(device, session):
 def debug_logs_enabled():
     """Bouton debug public, desactive par defaut, relu a chaque
     requete d'etat dans la surcharge operateur."""
-    try:
-        with open(CONF["DV_OPERATOR_CONF_FILE"]) as f:
-            for raw in f:
-                raw = raw.strip()
-                if raw.startswith("DV_DEBUG_LOGS="):
-                    return raw.split("=", 1)[1].strip().strip('"') == "1"
-    except OSError:
-        pass
-    return CONF.get("DV_DEBUG_LOGS", "0") == "1"
+    value = dvconfig.operator_value(
+        "DV_DEBUG_LOGS", CONF.get("DV_DEBUG_LOGS", "0"))
+    return value == "1"
 
 
 
