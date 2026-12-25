@@ -63,8 +63,12 @@ apparente est assumée et nécessaire. Elle est bornée :
   ce premier ; sinon il recommence, nouveau temporaire, ancien
   invalidé. 3 tests au plus par fenêtre.
   Seulement après ce
-  test reçu sur son téléphone, l'opérateur confirme l'envoi :
-  la carte génère un temporaire robuste, alphabet sans
+  test reçu sur son téléphone, et après un court délai anti
+  double appui, l'opérateur demande l'envoi puis le confirme
+  explicitement par une case à cocher et un second bouton :
+  le premier appui ne génère et n'envoie rien. La confirmation
+  est courte, liée à la fenêtre et à l'appareil confirmé, et
+  à usage unique. La carte génère alors un temporaire robuste, alphabet sans
   caractères ambigus, usage unique, et pousse le fichier vers
   cet appareil confirmé, 2 envois au plus par fenêtre. Le
   temporaire n'est activé qu'après transfert Bluetooth confirmé

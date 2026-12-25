@@ -62,6 +62,7 @@ RECOVERY_WINDOW = CONF["DV_RUN_DIR"] + "/recovery-window.json"
 RECOVERY_OPEN = CONF["DV_RUN_DIR"] + "/recovery-open.json"
 RECOVERY_REQUESTER = CONF["DV_RUN_DIR"] + "/recovery-requester.json"
 RECOVERY_BT_TEST = CONF["DV_RUN_DIR"] + "/recovery-bt-test.json"
+RECOVERY_CONFIRM = CONF["DV_RUN_DIR"] + "/recovery-confirm.json"
 MAC_HISTORY = CONF.get("DV_MAC_HISTORY_FILE",
                        CONF["DV_DATA_DIR"] + "/mac-history.json")
 _mac_lock = threading.RLock()
@@ -1869,8 +1870,41 @@ def _push_with_pairing(candidates, text, filename, kind,
                    "ouvert, à côté de la carte, réessayez."), ""
 
 
+def _recovery_clear_confirmation():
+    try:
+        os.unlink(RECOVERY_CONFIRM)
+    except OSError:
+        pass
+
+
+def _recovery_confirmation():
+    """Confirmation explicite encore valable, ou {}.
+
+    Le jeton est lié à la
+    fenêtre et à l'appareil confirmé par le test, expire vite
+    et ne sert qu'une fois. Il ne remplace pas le test : il
+    empêche qu'un appui accidentel, un double appui ou une
+    ancienne page envoie le temporaire sans décision claire.
+    """
+    confirm = load(RECOVERY_CONFIRM, {})
+    test = load(RECOVERY_BT_TEST, {})
+    window_until = load(RECOVERY_WINDOW, {}).get("until", 0)
+    if (confirm.get("until", 0) <= time.time()
+            or confirm.get("window_until") != window_until
+            or window_until <= time.time()
+            or test.get("state") != "ok"
+            or _mac_norm(confirm.get("confirmed_mac", ""))
+            != _mac_norm(test.get("confirmed_mac", ""))
+            or not confirm.get("nonce_hash")):
+        if confirm:
+            _recovery_clear_confirmation()
+        return {}
+    return confirm
+
+
 def cancel_recovery():
     """Annule le test ou l'envoi en cours, entre deux tentatives."""
+    _recovery_clear_confirmation()
     running = []
     for kind, path in (("test", RECOVERY_BT_TEST),
                        ("send", RECOVERY_SEND)):
@@ -1938,6 +1972,8 @@ def recovery_bt_test(requester_mac=""):
     if count >= 3:
         return False, ("3 tests déjà faits. Réessayez dans "
                        "quelques minutes.")
+    _recovery_clear_confirmation()
+    _recovery_journal("demande test Bluetooth recue")
     _recovery_cancel["test"].clear()
     _bt_test_state("running", "Recherche du téléphone…")
     save(RECOVERY_BT_TEST,
@@ -2275,20 +2311,140 @@ def _recovery_send_state(state, message):
     save(RECOVERY_SEND, current, 0o600)
 
 
-def recovery_send_temp():
-    """Vrai envoi : la carte génère le temporaire et pousse le
-    fichier vers l'appareil confirmé par Test Bluetooth dans la
-    fenêtre ouverte par le test. Aucun appui sur la carte.
-    Activation seulement après transfert confirmé complet ;
-    échec ou refus = temporaire jeté, non activé."""
+def _recovery_send_delay_left(test, now=None):
+    now = time.time() if now is None else now
+    delay = dvconfig.get_int("DV_RECOVERY_SEND_DELAY_SEC", 5)
+    return max(0, int(test.get("at", 0) + delay - now + 0.999))
+
+
+def recovery_request_send_temp():
+    """Premier temps de l'envoi : demande seulement.
+
+    Incident du 2026-12-25 : après un test confirmé, un envoi
+    temporaire a suivi en quelques secondes alors que
+    l'opérateur n'avait demandé que le test. Aucun appel
+    interne ne lance l'envoi ; il a donc fallu un POST. Pour
+    qu'un appui accidentel, un double appui ou une ancienne
+    page ne suffise plus, ce premier POST ne génère aucun
+    temporaire et n'envoie aucun fichier. Il crée seulement
+    une confirmation explicite, courte et à usage unique.
+    """
     test = load(RECOVERY_BT_TEST, {})
     window_until = load(RECOVERY_WINDOW, {}).get("until", 0)
     mac = _mac_norm(test.get("confirmed_mac", ""))
     if (test.get("state") != "ok" or not mac
-            or test.get("window_until") != window_until):
+            or test.get("window_until") != window_until
+            or window_until <= time.time()):
+        _recovery_journal(
+            "demande envoi temporaire refusee : appareil non confirme")
         return False, ("Appareil non confirmé ou test trop "
                        "ancien : faites Test Bluetooth et vérifiez "
                        "l'arrivée sur votre téléphone.")
+    left = _recovery_send_delay_left(test)
+    if left:
+        _recovery_journal(
+            "demande envoi temporaire refusee : delai anti double appui")
+        return False, ("Test confirmé. Patientez %d seconde(s), "
+                       "puis demandez l'envoi si vous voulez "
+                       "recevoir le mot de passe temporaire."
+                       % left)
+    if temp_attempt_allowed(load(RECOVERY_OPEN, {})):
+        _recovery_journal(
+            "demande envoi temporaire refusee : temporaire deja actif")
+        return False, ("Un mot de passe temporaire est déjà actif. "
+                       "Changez le mot de passe ou annulez.")
+    send = load(RECOVERY_SEND, {})
+    if send.get("state") == "running":
+        return False, "Envoi déjà en cours, patientez."
+    nonce = secrets.token_urlsafe(32)
+    until = min(
+        window_until,
+        int(time.time()) + dvconfig.get_int(
+            "DV_RECOVERY_CONFIRM_SEC", 120))
+    os.makedirs(CONF["DV_RUN_DIR"], exist_ok=True)
+    save(RECOVERY_CONFIRM,
+         {"nonce": nonce,
+          "nonce_hash": hashlib.sha256(
+              nonce.encode("utf-8")).hexdigest(),
+          "until": until,
+          "window_until": window_until,
+          "confirmed_mac": mac}, 0o600)
+    # Le jeton en clair ne vit que dans l'état volatile 600,
+    # le temps de rendre le formulaire de confirmation. Le
+    # statut JSON ne l'expose jamais.
+    message = ("Confirmation requise : aucun mot de passe "
+               "temporaire n'a été envoyé. Cochez la case puis "
+               "confirmez seulement si vous voulez le recevoir.")
+    current = load(RECOVERY_SEND, {})
+    current.update({"state": "idle", "message": message,
+                    "at": int(time.time())})
+    save(RECOVERY_SEND, current, 0o600)
+    _recovery_journal(
+        "demande envoi temporaire recue, confirmation requise, aucun envoi")
+    return True, message
+
+
+def recovery_confirm_send_temp(nonce, explicit):
+    """Second temps : confirmation explicite puis vrai envoi."""
+    if explicit != "1":
+        _recovery_journal(
+            "confirmation envoi temporaire refusee : case non cochee")
+        return False, ("Cochez la case de confirmation seulement "
+                       "si vous voulez recevoir le mot de passe "
+                       "temporaire.")
+    confirm = _recovery_confirmation()
+    digest = hashlib.sha256(
+        (nonce or "").encode("utf-8")).hexdigest()
+    if not confirm or not secrets.compare_digest(
+            digest, confirm.get("nonce_hash", "")):
+        _recovery_clear_confirmation()
+        _recovery_journal(
+            "confirmation envoi temporaire refusee : expiree ou invalide")
+        return False, ("Confirmation expirée ou invalide. "
+                       "Rien envoyé. Demandez à nouveau l'envoi "
+                       "si vous le voulez.")
+    # Usage unique : consommée avant l'envoi, même si celui-ci
+    # échoue ensuite. Un nouvel envoi demandera une nouvelle
+    # confirmation.
+    _recovery_clear_confirmation()
+    _recovery_journal("confirmation envoi temporaire recue")
+    return _recovery_send_temp_confirmed()
+
+
+def recovery_send_temp():
+    """Compatibilité : l'ancien POST ne peut plus envoyer seul."""
+    return recovery_request_send_temp()
+
+
+def _recovery_send_temp_confirmed():
+    """Vrai envoi, après confirmation explicite : la carte
+    génère le temporaire et pousse le fichier vers l'appareil
+    confirmé par Test Bluetooth dans la fenêtre ouverte par le
+    test. Aucun appui sur la carte. Activation seulement après
+    transfert confirmé complet ; échec ou refus = temporaire
+    jeté, non activé."""
+    test = load(RECOVERY_BT_TEST, {})
+    window_until = load(RECOVERY_WINDOW, {}).get("until", 0)
+    mac = _mac_norm(test.get("confirmed_mac", ""))
+    if (test.get("state") != "ok" or not mac
+            or test.get("window_until") != window_until
+            or window_until <= time.time()):
+        return False, ("Appareil non confirmé ou test trop "
+                       "ancien : faites Test Bluetooth et vérifiez "
+                       "l'arrivée sur votre téléphone.")
+    left = _recovery_send_delay_left(test)
+    if left:
+        _recovery_journal(
+            "envoi temporaire refuse : delai anti double appui")
+        return False, ("Test confirmé. Patientez %d seconde(s), "
+                       "puis confirmez l'envoi si vous voulez "
+                       "recevoir le mot de passe temporaire."
+                       % left)
+    if temp_attempt_allowed(load(RECOVERY_OPEN, {})):
+        _recovery_journal(
+            "envoi temporaire refuse : temporaire deja actif")
+        return False, ("Un mot de passe temporaire est déjà actif. "
+                       "Changez le mot de passe ou annulez.")
     # Historique admin assez riche : le score doit aussi passer.
     # Sinon le test reçu sur l'appareil porte la décision.
     history = _mac_history_load()
@@ -2420,14 +2576,20 @@ def recovery_status():
         and _mac_norm(test.get("confirmed_mac", ""))
         and test.get("window_until") == window_until
         and window_until > time.time())
+    confirmation = _recovery_confirmation()
     send_enabled = bool(
-        confirmed and not temp_attempt_allowed(opened)
+        confirmed and not confirmation
+        and not _recovery_send_delay_left(test)
+        and not temp_attempt_allowed(opened)
         and test.get("state") != "running"
         and send.get("state") != "running")
     return {
         "running": bool(test.get("state") == "running"
                         or send.get("state") == "running"),
         "send_enabled": send_enabled,
+        "confirmation": {
+            "pending": bool(confirmation),
+            "until": confirmation.get("until", 0)},
         "now": int(time.time()),
         "window_until": window_until,
         "window_open": _recovery_window_open(),
@@ -2452,6 +2614,7 @@ def recovery_consume():
     """Après changement forcé ou volontaire : tout est invalidé,
     y compris l'ancien enrôlement d'avant la refonte."""
     for path in (RECOVERY_OPEN, RECOVERY_REQUESTER, RECOVERY_SEND,
+                 RECOVERY_CONFIRM,
                  CONF["DV_ETC_DIR"] + "/recovery.json"):
         try:
             os.unlink(path)
@@ -4618,6 +4781,11 @@ def recovery_block_html(status=None):
     status = status or recovery_status()
     disabled = "" if status.get("send_enabled") else " disabled"
     test_disabled = " disabled" if status.get("running") else ""
+    confirmation = _recovery_confirmation() \
+        if (status.get("confirmation") or {}).get("pending") else {}
+    confirm_hidden = "" if confirmation else " hidden"
+    confirm_nonce = html.escape(
+        confirmation.get("nonce", ""), quote=True)
     return (
         "<style>#dvrecovery button{display:block;width:100%;"
         "min-height:2.75rem;padding:1rem;border:0;border-radius:.9rem;"
@@ -4634,6 +4802,14 @@ def recovery_block_html(status=None):
         "#dvrecovery button.secondary{background:#1c2a38;color:#c7d2dd;"
         "border:1px solid #33404e;font-size:1rem;font-weight:700}"
         "#dvrecovery .msg{font-weight:700;min-height:1.5em}"
+        "#dvrecovery .confirm{background:#3a2b00;border:1px solid "
+        "#ffb020;border-radius:.9rem;padding:1rem;margin:.8rem 0}"
+        "#dvrecovery .confirm[hidden]{display:none}"
+        "#dvrecovery .confirm label{display:flex;gap:.7rem;"
+        "align-items:flex-start;font-weight:700;line-height:1.4}"
+        "#dvrecovery .confirm input{width:1.4rem;height:1.4rem;"
+        "flex:none;margin-top:.1rem}"
+        "#dvrecovery button.confirmbtn{background:#b45309}"
         "#bttimer{display:flex;align-items:center;gap:.8rem;margin:.8rem 0}"
         "#bttimer[hidden]{display:none}"
         "#btdisc{width:54px;height:54px;border-radius:50%;flex:none;"
@@ -4670,6 +4846,21 @@ def recovery_block_html(status=None):
         "temporaire à cet appareil</button></form>"
         "<p class=\"msg\" id=\"btsend\">" +
         html.escape(status["send"]["message"]) + "</p>"
+        "<form class=\"confirm\" id=\"btconfirmform\" method=\"post\" "
+        "action=\"/recovery/send-temp-confirm\" data-nonce=\"" +
+        ("1" if confirmation else "") + "\"" + confirm_hidden + ">"
+        "<p><strong>Confirmation requise.</strong> Aucun mot de "
+        "passe temporaire n'a encore été envoyé.</p>"
+        "<label><input type=\"checkbox\" name=\"confirm\" "
+        "value=\"1\" required><span>Je veux recevoir un nouveau "
+        "mot de passe temporaire sur cet appareil.</span></label>"
+        "<input type=\"hidden\" name=\"nonce\" value=\"" +
+        confirm_nonce + "\">"
+        "<input type=\"hidden\" name=\"_anchor\" value=\"motdepasse\">"
+        "<input type=\"hidden\" name=\"_tab\" value=\"systeme\">"
+        "<button class=\"confirmbtn\" id=\"btconfirmbtn\">"
+        "Confirmer l'envoi du mot de passe temporaire</button>"
+        "</form>"
         "<a class=\"change\" id=\"btchange\" "
         "href=\"/recovery/change\"" +
         ("" if status.get("active") else " hidden") +
@@ -4713,6 +4904,14 @@ def recovery_block_html(status=None):
         "d.bt_test.message||'';"
         "if(d.send)document.getElementById('btsend').textContent="
         "d.send.message||'';"
+        "var cf=document.getElementById('btconfirmform');"
+        "var pending=!!(d.confirmation&&d.confirmation.pending);"
+        "if(cf){cf.hidden=!pending;"
+        "if(pending&&!cf.dataset.nonce){"
+        "try{var last=+sessionStorage.getItem('dvconfirmreload')||0;"
+        "if(Date.now()-last>10000){"
+        "sessionStorage.setItem('dvconfirmreload',Date.now());"
+        "location.reload();return;}}catch(e){}}}"
         "var sb=document.getElementById('btsendbtn');"
         "if(sb)sb.disabled=!d.send_enabled||!!d.running;"
         "var tb=document.getElementById('bttestbtn');"
@@ -5630,10 +5829,18 @@ class Handler(BaseHTTPRequestHandler):
             self._recovery_redirect(ok, message)
             return
         if path == "/recovery/send-temp":
-            # Envoi public : appareil confirmé par le test exigé,
-            # activation après transfert confirmé.
+            # Demande publique seulement : aucun envoi sans la
+            # confirmation explicite du second formulaire.
             self._record_requester()
-            ok, message = recovery_send_temp()
+            ok, message = recovery_request_send_temp()
+            if not ok:
+                _recovery_send_state("err", message)
+            self._recovery_redirect(ok, message)
+            return
+        if path == "/recovery/send-temp-confirm":
+            self._record_requester()
+            ok, message = recovery_confirm_send_temp(
+                get("nonce"), get("confirm"))
             if not ok:
                 _recovery_send_state("err", message)
             self._recovery_redirect(ok, message)
@@ -6115,7 +6322,14 @@ class Handler(BaseHTTPRequestHandler):
             self._redirect(ok, message)
             return
         elif path == "/recovery/send-temp":
-            ok, message = recovery_send_temp()
+            ok, message = recovery_request_send_temp()
+            if not ok:
+                _recovery_send_state("err", message)
+            self._redirect(ok, message)
+            return
+        elif path == "/recovery/send-temp-confirm":
+            ok, message = recovery_confirm_send_temp(
+                get("nonce"), get("confirm"))
             if not ok:
                 _recovery_send_state("err", message)
             self._redirect(ok, message)

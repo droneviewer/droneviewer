@@ -731,6 +731,7 @@ with tempfile.TemporaryDirectory() as tmp:
     admin.RECOVERY_WINDOW = os.path.join(tmp, "window.json")
     admin.RECOVERY_BT_TEST = os.path.join(tmp, "bt-test.json")
     admin.RECOVERY_SEND = os.path.join(tmp, "send.json")
+    admin.RECOVERY_CONFIRM = os.path.join(tmp, "confirm.json")
     admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
     admin.HASH_FILE = os.path.join(tmp, "admin.hash")
     with open(admin.HASH_FILE, "w") as f:
@@ -739,12 +740,24 @@ with tempfile.TemporaryDirectory() as tmp:
     admin.save(admin.RECOVERY_WINDOW, {"until": window_until}, 0o644)
     admin.save(admin.RECOVERY_BT_TEST,
                {"state": "ok", "confirmed_mac": BT_MAC,
-                "window_until": window_until, "score": 100}, 0o600)
+                "window_until": window_until, "score": 100,
+                "at": int(time.time()) - 10}, 0o600)
     admin._mac_history_load = lambda: {}
     admin.recovery_temp_file_text = lambda temp, minutes: "test"
-    admin._push_with_pairing = lambda *a, **k: (
-        False, "Envoi non confirmé.", "")
+    push_calls = []
+    def push_fail(*a, **k):
+        push_calls.append(1)
+        return False, "Envoi non confirmé.", ""
+    admin._push_with_pairing = push_fail
+    # Incident 2026-12-25 : le premier POST ne doit rien envoyer.
     ok, _msg = admin.recovery_send_temp()
+    assert ok and not push_calls
+    assert admin.recovery_status()["confirmation"]["pending"]
+    assert "nonce" not in str(admin.recovery_status())
+    nonce = admin.load(admin.RECOVERY_CONFIRM, {})["nonce"]
+    ok, _msg = admin.recovery_confirm_send_temp(nonce, "")
+    assert not ok and not push_calls
+    ok, _msg = admin.recovery_confirm_send_temp(nonce, "1")
     assert ok
     for _ in range(50):
         state = admin.load(admin.RECOVERY_SEND, {})
@@ -757,11 +770,26 @@ with tempfile.TemporaryDirectory() as tmp:
     # Nouveau test confirmé, transfert confirmé : activation.
     admin.save(admin.RECOVERY_BT_TEST,
                {"state": "ok", "confirmed_mac": BT_MAC,
-                "window_until": window_until, "score": 100}, 0o600)
+                "window_until": window_until, "score": 100,
+                "at": int(time.time()) - 10}, 0o600)
     admin.save(admin.RECOVERY_SEND, {}, 0o600)
-    admin._push_with_pairing = lambda *a, **k: (True, "", BT_MAC)
-    ok, _msg = admin.recovery_send_temp()
+    def push_ok(*a, **k):
+        push_calls.append(1)
+        return True, "", BT_MAC
+    admin._push_with_pairing = push_ok
+    ok, _msg = admin.recovery_request_send_temp()
+    assert ok and len(push_calls) == 1
+    nonce = admin.load(admin.RECOVERY_CONFIRM, {})["nonce"]
+    ok, _msg = admin.recovery_confirm_send_temp("mauvais", "1")
+    assert not ok and len(push_calls) == 1
+    ok, _msg = admin.recovery_request_send_temp()
+    assert ok and len(push_calls) == 1
+    nonce = admin.load(admin.RECOVERY_CONFIRM, {})["nonce"]
+    ok, _msg = admin.recovery_confirm_send_temp(nonce, "1")
     assert ok
+    # Le même jeton ne peut pas servir une seconde fois.
+    ok, _msg = admin.recovery_confirm_send_temp(nonce, "1")
+    assert not ok
     for _ in range(50):
         state = admin.load(admin.RECOVERY_SEND, {})
         if state.get("state") in ("ok", "err"):
@@ -782,6 +810,7 @@ with tempfile.TemporaryDirectory() as tmp:
     admin.RECOVERY_WINDOW = os.path.join(tmp, "window.json")
     admin.RECOVERY_BT_TEST = os.path.join(tmp, "bt-test.json")
     admin.RECOVERY_SEND = os.path.join(tmp, "send.json")
+    admin.RECOVERY_CONFIRM = os.path.join(tmp, "confirm.json")
     admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
     assert not admin.recovery_status()["confirmed"]
     window_until = int(time.time()) + 300
@@ -828,10 +857,14 @@ block = admin.recovery_block_html(
     {"send_enabled": True, "bt_test": {"message": ""},
      "send": {"message": ""}})
 assert 'id="btsendbtn" disabled' not in block
+assert 'action="/recovery/send-temp-confirm"' in block
+assert 'name="confirm" value="1" required' in block
+assert "Aucun mot de passe temporaire n'a encore été envoyé" in block
 with tempfile.TemporaryDirectory() as tmp:
     admin.RECOVERY_WINDOW = os.path.join(tmp, "window.json")
     admin.RECOVERY_BT_TEST = os.path.join(tmp, "bt-test.json")
     admin.RECOVERY_SEND = os.path.join(tmp, "send.json")
+    admin.RECOVERY_CONFIRM = os.path.join(tmp, "confirm.json")
     admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
     until = int(time.time()) + 300
     admin.save(admin.RECOVERY_WINDOW, {"until": until}, 0o644)
@@ -840,7 +873,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not admin.recovery_status()["send_enabled"]
     admin.save(admin.RECOVERY_BT_TEST,
                {"state": "ok", "confirmed_mac": BT_MAC,
-                "window_until": until}, 0o600)
+                "window_until": until,
+                "at": int(time.time())}, 0o600)
+    # Anti double appui : pas d'envoi dans les secondes qui
+    # suivent le test confirmé.
+    assert not admin.recovery_status()["send_enabled"]
+    ok, _msg = admin.recovery_request_send_temp()
+    assert not ok
+    admin.save(admin.RECOVERY_BT_TEST,
+               {"state": "ok", "confirmed_mac": BT_MAC,
+                "window_until": until,
+                "at": int(time.time()) - 10}, 0o600)
     assert admin.recovery_status()["send_enabled"]
     admin.save(admin.RECOVERY_SEND, {"state": "running"}, 0o600)
     assert not admin.recovery_status()["send_enabled"]
@@ -855,6 +898,7 @@ print("Recuperation composant partage et retour OK.")
 with tempfile.TemporaryDirectory() as tmp:
     admin.RECOVERY_OPEN = os.path.join(tmp, "open.json")
     admin.RECOVERY_SEND = os.path.join(tmp, "send.json")
+    admin.RECOVERY_CONFIRM = os.path.join(tmp, "confirm.json")
     admin.RECOVERY_REQUESTER = os.path.join(tmp, "req.json")
     admin.CONF = dict(admin.CONF, DV_ETC_DIR=tmp)
     temp = "AbCd-EfGh-JkMn-PqRs-TuVw"

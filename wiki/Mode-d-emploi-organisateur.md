@@ -270,8 +270,13 @@ cliquables et les IP comme le fichier temporaire — vers le téléphone
 retenu et réessaie pendant 5 minutes : acceptez le fichier,
 sans réappuyer. Le bouton d'envoi du mot de passe temporaire
 reste grisé tant que ce test n'a pas réussi, transfert
-confirmé ; il devient actif ensuite, et se regrise en cas
-d'annulation ou d'expiration.
+confirmé, puis encore quelques secondes pour éviter un double
+appui ; il devient actif ensuite, et se regrise en cas
+d'annulation ou d'expiration. Le premier appui sur ce bouton
+n'envoie encore rien : il affiche une confirmation explicite.
+Cochez « Je veux recevoir un nouveau mot de passe temporaire
+sur cet appareil », puis « Confirmer l'envoi du mot de passe
+temporaire », seulement si c'est bien ce que vous voulez.
 L'accès aux contacts ou à la SIM côté téléphone n'est pas
 requis pour recevoir ce fichier : ce sont d'autres profils
 Bluetooth, sans rapport avec l'envoi de fichier. Le
@@ -352,8 +357,9 @@ candidats, le premier qui répond et accepte obtient le
 fichier en cas d'égalité.
 
 Seulement si le test est arrivé sur votre téléphone, bouton
-« Envoyer le mot de passe temporaire à cet appareil » : la carte
-génère un temporaire robuste, groupes lisibles sans caractères
+« Envoyer le mot de passe temporaire à cet appareil », puis
+confirmation explicite avec case à cocher : la carte
+génère alors un temporaire robuste, groupes lisibles sans caractères
 ambigus, et pousse `droneviewer-recuperation.html` vers ce téléphone
 confirmé, association demandée par la carte si besoin et envoi
 réessayé pendant 5 minutes. Acceptez le fichier. C'est un unique fichier HTML léger, tout
