@@ -600,6 +600,53 @@ def whep_target(engine):
             "/api/webrtc?src=" + stream)
 
 
+
+class HttpsServer(ThreadingHTTPServer):
+    """HTTPS dont la negociation TLS se fait dans le fil de
+    chaque connexion, jamais dans la boucle d'acceptation.
+
+    Enrober le socket d'ecoute (ctx.wrap_socket(server.socket))
+    fait negocier TLS pendant accept() : une seule connexion
+    abandonnee ou lente, par exemple un telephone qui ferme
+    avant la fin du handshake, bloque alors tout le HTTPS
+    indefiniment, sans journal, pendant que le HTTP continue.
+    Ici chaque connexion negocie dans son fil, avec un delai
+    maximal, et un echec ne touche que cette connexion."""
+
+    daemon_threads = True
+    handshake_timeout = 5
+
+    def __init__(self, address, handler, tls_context):
+        self.tls_context = tls_context
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        thread = threading.Thread(
+            target=self._tls_request,
+            args=(request, client_address), daemon=True)
+        thread.start()
+
+    def _tls_request(self, request, client_address):
+        try:
+            request.settimeout(self.handshake_timeout)
+            tls = self.tls_context.wrap_socket(
+                request, server_side=True)
+        except (ssl.SSLError, OSError):
+            # Handshake abandonne, refuse ou trop lent : on
+            # ferme cette connexion, les autres continuent.
+            try:
+                request.close()
+            except OSError:
+                pass
+            return
+        try:
+            self.finish_request(tls, client_address)
+        except Exception:
+            self.handle_error(tls, client_address)
+        finally:
+            self.shutdown_request(tls)
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 20  # un client lent ne garde pas un fil pour toujours
 
@@ -1514,11 +1561,8 @@ if __name__ == "__main__":
     print("droneviewer-portal:", state, flush=True)
     if ctx is not None:
         try:
-            https = ThreadingHTTPServer(
-                ("0.0.0.0", certmode.https_port()), Handler)
-            https.daemon_threads = True
-            https.socket = ctx.wrap_socket(https.socket,
-                                           server_side=True)
+            https = HttpsServer(
+                ("0.0.0.0", certmode.https_port()), Handler, ctx)
             threading.Thread(target=https.serve_forever,
                              daemon=True, name="portal-https").start()
         except OSError as exc:

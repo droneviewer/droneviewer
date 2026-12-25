@@ -132,7 +132,7 @@ occupé :
 | Position | Indicateurs |
 |---|---|
 | À gauche | Processeur, mémoire vive, charge système |
-| Au centre | « ON AIR » lié à Now playing : flux réel, démo ou aucun flux ; relais sortant signalé séparément |
+| Au centre | « ON AIR » lié à Now playing, affiché seulement pendant un flux réel ou une démo, rien sinon |
 | À droite | Bluetooth, Wi-Fi, batterie estimée |
 
 Chaque indicateur aura une jauge ou un pourcentage approximatif, un
@@ -165,6 +165,25 @@ persistant. L'administration permet de la désactiver, de passer à
 1 minute ou au temps réel borné à 2 secondes et déconseillé, et de
 choisir un masquage automatique après un délai de 3 à 60 secondes.
 Le réglage est conservé dans la surcharge opérateur.
+
+En tirant la barre vers le bas, au doigt ou à la souris, ou en
+touchant son bouton ▾, un panneau se déplie sous la barre avec des
+icônes plus grandes et chaque indicateur libellé en texte clair :
+processeur, mémoire vive, charge système, diffusion, Bluetooth,
+Wi-Fi et batterie, avec leur valeur. Il se referme en tirant vers
+le haut, par le bouton « Refermer », par le bouton ▴ ou avec la
+touche Échap. Le bouton est accessible au clavier et annonce son
+état déplié ou replié.
+
+Chaque indicateur est coloré selon son état : vert quand la mesure
+est bonne, orange quand elle devient moyenne, rouge quand elle est
+mauvaise. Les seuils sont propres à chaque indicateur : processeur
+orange dès 60 % et rouge dès 85 %, mémoire orange dès 70 % et rouge
+dès 90 %, charge orange dès 0,7 par cœur et rouge au-delà de 1 par
+cœur, Wi-Fi orange sous 60 % et rouge sous 35 %, batterie orange
+sous 40 % et rouge sous 20 %, Bluetooth rouge s'il est bloqué ou
+absent. Une mesure inconnue, comme la batterie non mesurée, reste
+neutre plutôt que colorée.
 
 ### Collecte sans pénaliser le métier
 

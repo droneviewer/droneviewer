@@ -49,6 +49,10 @@ for css in (statusbar.CSS, style):
     assert "border-radius:999px" not in css.split(".dv-statusbar{", 1)[1].split("}", 1)[0]
     assert "body.dv-statusbar-on{padding-top:" in css
 assert "classList.add('dv-statusbar-on')" in statusbar.script("status.json")
+# Depuis /admin (sans slash final), "status.json" relatif
+# viserait /status.json sur le portail : le script doit
+# resoudre sous /admin, sinon la barre reste masquee.
+assert "'/admin/'" in statusbar.script("status.json")
 assert "classList.add('dv-statusbar-on')" in index
 assert 'path == "/api/status.json"' in portal
 assert 'path == "/status.json"' in admin
@@ -57,4 +61,27 @@ assert "Temps réel (déconseillé)" in admin
 assert "statusbar.py" in open("roles/app/files/updater.py").read()
 assert "statusbar.py" in open("scripts/install.sh").read()
 assert "statusbar.py" in open("roles/app/tasks/main.yml").read()
+# Panneau déplié en tirant vers le bas : libellés en texte
+# clair, geste tactile/souris, bouton accessible, refermeture.
+for needle in ('id="dvStatusPanel"', 'id="dvStatusToggle"',
+               'aria-expanded', "Processeur", "Mémoire vive",
+               "Charge système", "Diffusion", "Bluetooth",
+               "Wi-Fi", "Batterie", "Refermer"):
+    assert needle in statusbar.HTML, needle
+    assert needle in index, needle
+script = statusbar.script("status.json")
+for needle in ("pointerdown", "pointerup", "Escape",
+               "setOpen", "dvDetailCpu"):
+    assert needle in script, needle
+    assert needle in index, needle
+assert "dv-status-panel" in statusbar.CSS
+assert "dv-status-panel" in style
+# ON AIR seulement pendant un flux ou une démo, sinon rien.
+assert "air.hidden=!d.on_air" in script
+assert "air.hidden=!d.on_air" in index
+# Couleurs selon seuils par indicateur.
+for needle in ("dv-ok", "dv-warn", "dv-bad", "lowGood", "highGood"):
+    assert needle in script, needle
+    assert needle in index, needle
+assert "cpu_count" in open("roles/app/files/statusbar.py").read()
 print("barre de statut : OK")

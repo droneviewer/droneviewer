@@ -235,6 +235,34 @@ background:#5b6b7a;display:inline-block}
 .dv-status-onair.on .dv-status-dot{background:#ef4444;
 box-shadow:0 0 0 .18rem rgba(239,68,68,.22)}
 .dv-status-dim{opacity:.48}
+.dv-ok{color:#4ade80}.dv-warn{color:#fbbf24}.dv-bad{color:#f87171}
+.dv-status-item[hidden],.dv-status-tile[hidden]{display:none!important}
+
+.dv-statusbar{touch-action:pan-x;cursor:pointer}
+.dv-status-toggle{margin-left:.1rem;padding:.05rem .3rem;border:0;
+background:none;color:inherit;font:inherit;font-size:.8rem;cursor:pointer}
+.dv-status-toggle:focus-visible{outline:2px solid #7db8ff;outline-offset:1px}
+.dv-status-panel{position:fixed;top:calc(1.65rem + env(safe-area-inset-top));
+left:0;right:0;z-index:59;box-sizing:border-box;width:100%;
+background:rgba(8,12,17,.96);color:#dbe7f2;border-radius:0;
+border-bottom:1px solid rgba(255,255,255,.24);
+padding:.7rem max(.7rem,env(safe-area-inset-right)) .8rem
+ max(.7rem,env(safe-area-inset-left));
+font:600 .95rem/1.3 system-ui,-apple-system,sans-serif;
+touch-action:pan-x;transition:transform .3s,opacity .3s}
+.dv-status-panel[hidden]{display:none!important}
+.dv-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));
+gap:.55rem;max-width:56rem;margin:0 auto}
+.dv-status-tile{display:flex;align-items:center;gap:.6rem;
+background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+border-radius:.7rem;padding:.55rem .7rem;min-height:3.4rem}
+.dv-status-tile .dv-status-icon{font-size:1.7rem}
+.dv-status-tile b{display:block;font-size:.92rem}
+.dv-status-tile span span{color:#a9bfd2;font-size:.85rem;font-weight:600}
+.dv-status-close{display:block;margin:.65rem auto 0;padding:.45rem 1.1rem;
+border:1px solid rgba(255,255,255,.35);border-radius:999px;
+background:none;color:inherit;font:inherit;cursor:pointer}
+.dv-status-close:focus-visible{outline:2px solid #7db8ff;outline-offset:2px}
 @media(max-width:430px){.dv-statusbar{gap:.3rem;
 padding-right:max(.42rem,env(safe-area-inset-right));
 padding-left:max(.42rem,env(safe-area-inset-left));
@@ -242,8 +270,9 @@ font-size:.66rem}.dv-status-side{gap:.3rem}}
 
 /* Barre de statut : plaquee bord a bord en haut, controles dessous.
    Masquee en SBS et au repos comme les autres commandes. */
-body.sbs #dvStatusbar{display:none!important}
+body.sbs #dvStatusbar,body.sbs #dvStatusPanel{display:none!important}
 body.idle #dvStatusbar{opacity:0;pointer-events:none}
+body.idle #dvStatusPanel{display:none!important}
 body.dv-statusbar-on #status{
   padding-top:calc(2.35rem + env(safe-area-inset-top))}
 body.dv-statusbar-on #topRight,

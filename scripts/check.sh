@@ -20,6 +20,7 @@ echo "== Liens selon URL appelée =="
 python3 scripts/test_request_origin.py
 echo "== Certificat, trois choix =="
 python3 scripts/test_certmode.py
+python3 scripts/test_https_handshake.py
 echo "== Rationalisation (Range, CSRF, updater, scan, recorder, cast) =="
 python3 scripts/test_rationalisation.py
 echo "== Modes Wi-Fi client / AP / AP+client =="

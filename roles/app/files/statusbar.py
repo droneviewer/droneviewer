@@ -49,6 +49,34 @@ background:#5b6b7a;display:inline-block}
 .dv-status-onair.on .dv-status-dot{background:#ef4444;
 box-shadow:0 0 0 .18rem rgba(239,68,68,.22)}
 .dv-status-dim{opacity:.48}
+.dv-ok{color:#4ade80}.dv-warn{color:#fbbf24}.dv-bad{color:#f87171}
+.dv-status-item[hidden],.dv-status-tile[hidden]{display:none!important}
+
+.dv-statusbar{touch-action:pan-x;cursor:pointer}
+.dv-status-toggle{margin-left:.1rem;padding:.05rem .3rem;border:0;
+background:none;color:inherit;font:inherit;font-size:.8rem;cursor:pointer}
+.dv-status-toggle:focus-visible{outline:2px solid #7db8ff;outline-offset:1px}
+.dv-status-panel{position:fixed;top:calc(1.65rem + env(safe-area-inset-top));
+left:0;right:0;z-index:59;box-sizing:border-box;width:100%;
+background:rgba(8,12,17,.96);color:#dbe7f2;border-radius:0;
+border-bottom:1px solid rgba(255,255,255,.24);
+padding:.7rem max(.7rem,env(safe-area-inset-right)) .8rem
+ max(.7rem,env(safe-area-inset-left));
+font:600 .95rem/1.3 system-ui,-apple-system,sans-serif;
+touch-action:pan-x;transition:transform .3s,opacity .3s}
+.dv-status-panel[hidden]{display:none!important}
+.dv-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));
+gap:.55rem;max-width:56rem;margin:0 auto}
+.dv-status-tile{display:flex;align-items:center;gap:.6rem;
+background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+border-radius:.7rem;padding:.55rem .7rem;min-height:3.4rem}
+.dv-status-tile .dv-status-icon{font-size:1.7rem}
+.dv-status-tile b{display:block;font-size:.92rem}
+.dv-status-tile span span{color:#a9bfd2;font-size:.85rem;font-weight:600}
+.dv-status-close{display:block;margin:.65rem auto 0;padding:.45rem 1.1rem;
+border:1px solid rgba(255,255,255,.35);border-radius:999px;
+background:none;color:inherit;font:inherit;cursor:pointer}
+.dv-status-close:focus-visible{outline:2px solid #7db8ff;outline-offset:2px}
 @media(max-width:430px){.dv-statusbar{gap:.3rem;
 padding-right:max(.42rem,env(safe-area-inset-right));
 padding-left:max(.42rem,env(safe-area-inset-left));
@@ -77,7 +105,25 @@ HTML = """
    title="Batterie non mesurée">
    <span class="dv-status-icon" aria-hidden="true">▭</span><span>—</span></span>
  </span>
+ <button class="dv-status-toggle" id="dvStatusToggle" type="button"
+  aria-expanded="false" aria-controls="dvStatusPanel"
+  aria-label="Afficher l'état de la carte en détail"
+  title="Tirer vers le bas ou toucher pour le détail">▾</button>
 </div>
+<div class="dv-status-panel" id="dvStatusPanel" hidden
+ role="region" aria-label="État de la carte en détail">
+ <div class="dv-status-grid">
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">▦</span><span><b>Processeur</b><span id="dvDetailCpu">—</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">▤</span><span><b>Mémoire vive</b><span id="dvDetailRam">—</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">≋</span><span><b>Charge système</b><span id="dvDetailLoad">—</span></span></div>
+  <div class="dv-status-tile" id="dvDetailOnAirTile" hidden><span class="dv-status-icon" aria-hidden="true">●</span><span><b>Diffusion</b><span id="dvDetailOnAir">Aucun flux en cours</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">ᛒ</span><span><b>Bluetooth</b><span id="dvDetailBt">—</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">⌁</span><span><b>Wi-Fi</b><span id="dvDetailWifi">—</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">▭</span><span><b>Batterie</b><span id="dvDetailBattery">Non mesurée</span></span></div>
+ </div>
+ <button class="dv-status-close" id="dvStatusClose" type="button">Refermer ↑</button>
+</div>
+
 """
 
 
@@ -304,6 +350,7 @@ def _collect(current_settings):
         "cpu_percent": cpu,
         "ram_percent": _ram_percent(),
         "load1": load,
+        "cpu_count": os.cpu_count() or 1,
         "on_air": stream or demo_active,
         "on_air_detail": ("flux en cours" if stream else
                           "démo en cours" if demo_active else
@@ -350,7 +397,47 @@ if(current&&current.display==='auto'){hideTimer=setTimeout(function(){
 bar.classList.add('dv-status-hidden');},(current.hide_after_sec||8)*1000);}}
 ['pointermove','pointerdown','touchstart','keydown'].forEach(function(n){
 document.addEventListener(n,armHide,{passive:true});});
-function apply(d){current=d;if(!d.enabled){bar.hidden=true;
+var panel=document.getElementById('dvStatusPanel');
+var toggle=document.getElementById('dvStatusToggle');
+function setOpen(open){if(!panel)return;panel.hidden=!open;
+if(toggle){toggle.setAttribute('aria-expanded',String(open));
+toggle.textContent=open?'▴':'▾';
+toggle.setAttribute('aria-label',open?
+"Masquer l'état de la carte en détail":
+"Afficher l'état de la carte en détail");}
+if(open)bar.classList.remove('dv-status-hidden');else armHide();}
+function isOpen(){return panel&&!panel.hidden;}
+if(toggle)toggle.addEventListener('click',function(e){
+e.stopPropagation();setOpen(!isOpen());});
+var closeBtn=document.getElementById('dvStatusClose');
+if(closeBtn)closeBtn.addEventListener('click',function(){
+setOpen(false);if(toggle)toggle.focus();});
+var dragY=null,dragged=false;
+function dragStart(e){dragY=e.clientY;dragged=false;}
+function dragEnd(e){if(dragY===null)return;var dy=e.clientY-dragY;
+dragY=null;if(Math.abs(dy)>24){dragged=true;
+setOpen(dy>0);setTimeout(function(){dragged=false;},50);}}
+[bar,panel].forEach(function(el){if(!el)return;
+el.addEventListener('pointerdown',dragStart);
+el.addEventListener('pointerup',dragEnd);
+el.addEventListener('pointercancel',function(){dragY=null;});});
+bar.addEventListener('click',function(e){
+if(dragged||e.target===toggle)return;setOpen(!isOpen());});
+document.addEventListener('keydown',function(e){
+if(e.key==='Escape'&&isOpen()){setOpen(false);
+if(toggle)toggle.focus();}});
+
+function level(id,cls){var e=document.getElementById(id);if(!e)return;
+e.classList.remove('dv-ok','dv-warn','dv-bad');
+if(cls)e.classList.add(cls);}
+function lowGood(v,warn,bad){if(v===null||v===undefined)return '';
+return v>=bad?'dv-bad':(v>=warn?'dv-warn':'dv-ok');}
+function highGood(v,warn,bad){if(v===null||v===undefined)return '';
+return v<=bad?'dv-bad':(v<=warn?'dv-warn':'dv-ok');}
+function detail(id,text){var e=document.getElementById(id);
+if(e)e.textContent=text;}
+
+function apply(d){current=d;if(!d.enabled){setOpen(false);bar.hidden=true;
 document.body.classList.remove('dv-statusbar-on');return;}
 bar.hidden=false;document.body.classList.add('dv-statusbar-on');
 set('dvStatusCpu',pct(d.cpu_percent),'Processeur');
@@ -358,14 +445,44 @@ set('dvStatusRam',pct(d.ram_percent),'Mémoire vive');
 set('dvStatusLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2),'Charge système sur 1 minute');
 var air=document.getElementById('dvStatusOnAir');
-air.classList.toggle('on',!!d.on_air);air.title=d.on_air_detail||'';
+air.hidden=!d.on_air;air.classList.toggle('on',!!d.on_air);air.title=d.on_air_detail||'';var airTile=document.getElementById('dvDetailOnAirTile');if(airTile)airTile.hidden=!d.on_air;
 var bt=d.bluetooth||{};set('dvStatusBt',bt.active?'on':'off',
 'Bluetooth '+(bt.detail||''),!bt.active);
 var wifi=d.wifi||{};set('dvStatusWifi',pct(wifi.percent),
 'Wi-Fi '+(wifi.detail||''),!wifi.mode);
 var bat=d.battery||{};set('dvStatusBattery',pct(bat.percent),
-'Batterie '+(bat.detail||'non mesurée'),!bat.measured);armHide();}
-function poll(){fetch(%r,{cache:'no-store'}).then(function(r){return r.json();})
+'Batterie '+(bat.detail||'non mesurée'),!bat.measured);
+detail('dvDetailCpu',pct(d.cpu_percent)+' utilisé');
+detail('dvDetailRam',pct(d.ram_percent)+' utilisée');
+detail('dvDetailLoad',d.load1===null||d.load1===undefined?'—':
+Number(d.load1).toFixed(2)+' sur 1 minute');
+detail('dvDetailOnAir',d.on_air?
+(d.on_air_detail||'Flux en cours'):'Aucun flux en cours');
+detail('dvDetailBt',(bt.active?'Actif':'Inactif')+
+(bt.detail?' — '+bt.detail:''));
+detail('dvDetailWifi',pct(wifi.percent)+
+(wifi.detail?' — '+wifi.detail:''));
+detail('dvDetailBattery',bat.measured?pct(bat.percent):
+'Non mesurée pour le moment');
+level('dvStatusCpu',lowGood(d.cpu_percent,60,85));
+level('dvDetailCpu',lowGood(d.cpu_percent,60,85));
+level('dvStatusRam',lowGood(d.ram_percent,70,90));
+level('dvDetailRam',lowGood(d.ram_percent,70,90));
+var loadRatio=(d.load1===null||d.load1===undefined)?null:
+d.load1/Math.max(1,d.cpu_count||1);
+level('dvStatusLoad',lowGood(loadRatio,0.7,1.01));
+level('dvDetailLoad',lowGood(loadRatio,0.7,1.01));
+level('dvStatusBt',bt.active?'dv-ok':'dv-bad');
+level('dvDetailBt',bt.active?'dv-ok':'dv-bad');
+level('dvStatusWifi',wifi.mode?highGood(wifi.percent,59,34):'dv-bad');
+level('dvDetailWifi',wifi.mode?highGood(wifi.percent,59,34):'dv-bad');
+level('dvStatusBattery',bat.measured?highGood(bat.percent,39,19):'');
+level('dvDetailBattery',bat.measured?highGood(bat.percent,39,19):'');
+if(!isOpen())armHide();}
+var endpoint=%r;
+if(endpoint.charAt(0)!=='/'){endpoint=(location.pathname.indexOf('/admin')===0
+?'/admin/':'/')+endpoint;}
+function poll(){fetch(endpoint,{cache:'no-store'}).then(function(r){return r.json();})
 .then(function(d){apply(d);clearTimeout(timer);
 timer=setTimeout(poll,Math.max(2,d.refresh_sec||30)*1000);})
 .catch(function(){clearTimeout(timer);timer=setTimeout(poll,30000);});}
