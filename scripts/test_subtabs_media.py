@@ -29,7 +29,11 @@ def test_subtabs():
             'window.dvSub={direct:"main",systeme:"main"}',
             'sub=q.get("sub")',
             'pending.sub',
-            'class="subtabs"'):
+            'class="subtabs"',
+            'class="subtabs subtabs-systeme"',
+            '.subtabs-systeme{flex-wrap:nowrap}',
+            'aria-label="Système" title="Système"',
+            '<span aria-hidden="true">🧩</span>'):
         assert needle in rendered, needle
     # Le bloc debug vit dans son sous-onglet, pas dans Système
     # principal : son emplacement suit le panneau Analytics.
@@ -45,6 +49,11 @@ def test_subtabs():
     assert debug_html.count('name="_sub" value="debug"') == 2
     assert 'href="/media">🎞️ Galerie' not in rendered
     assert 'href="/analytics">📊 Analytics' not in rendered
+    system_nav = rendered[
+        rendered.index('aria-label="Sous-onglets Système"'):
+        rendered.index('id="sub-systeme-main"')]
+    assert '>Système</button>' not in system_nav
+    assert system_nav.count('role="tab"') == 3
 
 
 def test_gallery():

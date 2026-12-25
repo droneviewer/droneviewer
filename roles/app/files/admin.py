@@ -3497,6 +3497,9 @@ box-shadow:0 4px 18px rgba(0,0,0,.55);min-height:2.75rem}}
 border:1px solid #2c4258;margin:0;min-height:2.75rem}}
 .subtabs button[aria-selected="true"]{{background:#1f8fff;color:#fff;
 border-color:#1f8fff;box-shadow:0 4px 14px rgba(31,143,255,.28)}}
+.subtabs-systeme{{flex-wrap:nowrap}}
+.subtabs-systeme button{{flex:1 1 0;min-width:0;padding-left:.35rem;padding-right:.35rem;white-space:nowrap}}
+.subtabs-systeme button:first-child{{flex:0 0 3.25rem;font-size:1.25rem}}
 .subpanel{{display:flex;flex-direction:column;min-width:0}}
 .subpanel[hidden]{{display:none!important}}
 .gallery-grid{{display:grid;grid-template-columns:
@@ -3896,9 +3899,9 @@ destination conservée.</p></details>
 </div>
 </div>
 <div id="tab-systeme" class="tabpanel" hidden>
-<nav class="subtabs" role="tablist" aria-label="Sous-onglets Système">
+<nav class="subtabs subtabs-systeme" role="tablist" aria-label="Sous-onglets Système">
 <button type="button" role="tab" id="subbtn-systeme-main"
-aria-selected="true" onclick="showSub('systeme','main')">Système</button>
+aria-selected="true" aria-label="Système" title="Système" onclick="showSub('systeme','main')"><span aria-hidden="true">🧩</span></button>
 <button type="button" role="tab" id="subbtn-systeme-analytics"
 aria-selected="false" onclick="showSub('systeme','analytics')">📊 Analytics</button>
 <button type="button" role="tab" id="subbtn-systeme-debug"

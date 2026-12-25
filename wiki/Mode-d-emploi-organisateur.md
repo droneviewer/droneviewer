@@ -155,7 +155,7 @@ y donne l'adresse du flux **DrVr** — droneviewer, côté masque VR —
 `rtmp://droneviewer.local:1935/DrVr` en client. C'est la seule
 adresse à utiliser, l'ancien chemin n'est plus accepté. Une pastille sur le bouton
 Système signale des commits en attente, sans polluer l'onglet Direct ;
-le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouverture de l'administration, ce compteur est actualisé en sous-requête après l'affichage de la page, afin de ne pas ralentir son ouverture. Son sous-onglet **Analytics** intègre le tableau de bord de diagnostic : CPU, température, réseau, débit WebRTC et sessions. La page publique `/media` présente les mêmes vidéos en cartes, en lecture et téléchargement seulement.
+le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouverture de l'administration, ce compteur est actualisé en sous-requête après l'affichage de la page, afin de ne pas ralentir son ouverture. Les trois sous-onglets de Système tiennent sur une seule ligne : l'icône composants ouvre le panneau principal, suivie d'**Analytics** et de **Debug**. Le sous-onglet **Analytics** intègre le tableau de bord de diagnostic : CPU, température, réseau, débit WebRTC et sessions. La page publique `/media` présente les mêmes vidéos en cartes, en lecture et téléchargement seulement.
 
 L'onglet **Wiki** est la documentation embarquée, lisible hors ligne : les modes d'emploi d'abord, un toucher sur un bouton amène directement au contenu de la page, et le bouton « ↑ Menu wiki » en bas d'écran ramène aux boutons.
 
