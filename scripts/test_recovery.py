@@ -497,6 +497,57 @@ assert bt_agent.clean("paired AA:BB:CC:DD:EE:FF ok") \
     == "paired ..:EE:FF ok"
 print("Agent association Bluetooth OK.")
 
+# Reconnexion auto : seulement appareil encore appaire, connu
+# de l'historique, vu avec signal et service fichier, un seul
+# essai, backoff borne, aucun fichier envoye.
+known_history = {PHONE: {"bt_pair_count": 2,
+                         "bt_currently_paired": True,
+                         "bt_name": "Pixel de test"},
+                 STRANGER: {"bt_pair_count": 1,
+                            "bt_currently_paired": False}}
+assert bt_agent.eligible_paired(
+    {PHONE, STRANGER}, set(), known_history) == [PHONE]
+assert bt_agent.eligible_paired(
+    {PHONE}, {PHONE}, known_history) == []
+assert [bt_agent.reconnect_delay(n) for n in (1, 2, 3, 9)] == \
+    [300, 900, 1800, 3600]
+class BtResult:
+    def __init__(self, stdout="", returncode=0):
+        self.stdout = stdout
+        self.returncode = returncode
+bt_calls = []
+bt_connected = {"ok": False}
+def fake_bt_runner(cmd, timeout=10):
+    bt_calls.append(cmd)
+    if cmd == ["bluetoothctl", "devices", "Paired"]:
+        return BtResult("Device %s Pixel de test\n" % PHONE)
+    if cmd == ["bluetoothctl", "devices", "Connected"]:
+        return BtResult("Device %s Pixel de test\n" % PHONE
+                        if bt_connected["ok"] else "")
+    if cmd == ["bluetoothctl", "devices"]:
+        return BtResult("Device %s Pixel de test\n" % PHONE)
+    if cmd == ["bluetoothctl", "info", PHONE]:
+        return BtResult("Name: Pixel de test\n"
+                        "RSSI: 0xffffffc4 (-60)\n"
+                        "UUID: OBEX Object Push "
+                        "(00001105-0000-1000-8000-00805f9b34fb)\n")
+    if cmd == ["bluetoothctl", "connect", PHONE]:
+        bt_connected["ok"] = True
+        return BtResult("Connection successful\n")
+    return BtResult()
+bt_agent._reconnect_failures.clear()
+assert bt_agent.reconnect_once(
+    runner=fake_bt_runner, history=known_history,
+    busy=False) == 300
+assert ["bluetoothctl", "connect", PHONE] in bt_calls, bt_calls
+assert not any("send" in " ".join(cmd) for cmd in bt_calls)
+bt_calls.clear()
+assert bt_agent.reconnect_once(
+    runner=fake_bt_runner, history=known_history,
+    busy=True) == 60
+assert bt_calls == [], bt_calls
+print("Reconnexion Bluetooth connue bornee OK.")
+
 # Partage Internet en mode AP : le téléphone qui partage sa
 # connexion passe loin devant. Nom du partage égal au nom
 # Bluetooth connu, passerelle voisine, ou partage actif et

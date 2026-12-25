@@ -526,13 +526,36 @@ def _led_pattern_stop():
         _led_pattern_stop_flag.set()
 
 # ---------------------------------------------------------------- BLE
-def _bt_visible():
-    """True only if the adapter is powered, discoverable and
-    advertising: what a phone Bluetooth search actually needs."""
+BT_ADV_INSTANCE = 1
+BT_ADV_NAME = "droneviewer"
+
+
+def _bt_adv_data(name=BT_ADV_NAME):
+    """Advertising data with the complete local name (type 0x09).
+
+    The kernel-generated global advertisement only puts a short
+    name of at most ten characters in its scan response, so a
+    phone search showed "droneviewe" for this eleven-letter name
+    (real case, 2026-12-25). A dedicated instance carries the
+    complete name; flags are managed by the kernel (-m)."""
+    raw = name.encode("utf-8")
+    return (bytes([len(raw) + 1, 0x09]) + raw).hex()
+
+
+def _bt_visible(complete_name=True):
+    """True only if the adapter is powered and discoverable and
+    the expected advertisement is really present: the dedicated
+    complete-name instance normally, the kernel global
+    advertisement only as a fallback. What a phone Bluetooth
+    search actually needs."""
     r = run(["bluetoothctl", "show"], timeout=5)
     if not r or "Powered: yes" not in r.stdout \
             or "Discoverable: yes" not in r.stdout:
         return False
+    if complete_name:
+        r = run(["btmgmt", "advinfo"], timeout=5)
+        return bool(r and re.search(
+            r"Instances list with [1-9][0-9]* item", r.stdout))
     r = run(["btmgmt", "info"], timeout=5)
     return bool(r and "advertising" in r.stdout.split(
         "current settings:")[-1].split("\n")[0])
@@ -555,11 +578,27 @@ def _ble_announce_worker(label):
                     ["bluetoothctl", "discoverable", "on"],
                     ["bluetoothctl", "pairable", "on"],
                     ["btmgmt", "le", "on"],
-                    ["btmgmt", "connectable", "on"],
-                    ["btmgmt", "advertising", "on"]):
+                    ["btmgmt", "connectable", "on"]):
             run(cmd, timeout=5)
-        if _bt_visible():
-            log("ble announce verified (attempt %d):" % attempt, label)
+        # Dedicated instance first, then stop the kernel global
+        # advertisement: left on, its ten-character short name
+        # competes with the complete name in the phone search.
+        run(["btmgmt", "rm-adv", str(BT_ADV_INSTANCE)], timeout=5)
+        added = run(["btmgmt", "add-adv", "-c", "-g", "-m",
+                     "-d", _bt_adv_data(), str(BT_ADV_INSTANCE)],
+                    timeout=5)
+        if added and added.returncode == 0:
+            run(["btmgmt", "advertising", "off"], timeout=5)
+            if _bt_visible(complete_name=True):
+                log("ble announce verified (attempt %d):" % attempt,
+                    label, "complete name", BT_ADV_NAME)
+                return
+        # Fallback only if the controller refuses the instance:
+        # visible with the shortened name beats invisible.
+        run(["btmgmt", "advertising", "on"], timeout=5)
+        if _bt_visible(complete_name=False):
+            log("ble announce verified with shortened name "
+                "(attempt %d):" % attempt, label)
             return
         log("ble announce attempt %d not visible yet, retrying"
             % attempt)
@@ -569,13 +608,13 @@ def _ble_announce_worker(label):
 
 
 def ble_announce(ip, md):
-    """Session-start Bluetooth advertisement: adapter alias visible in a
-    neighbour BT/BLE scan without pairing, carrying name, mode, IP and
-    SSID, plus best-effort BLE advertising via btmgmt. Non-blocking:
+    """Session-start Bluetooth advertisement: the classic adapter
+    alias carries name, mode and IP/SSID for a neighbour scan or a
+    paired-device list, while a dedicated BLE instance announces
+    the complete name "droneviewer" (the kernel global scan
+    response would shorten it to ten characters). Non-blocking:
     runs in a daemon thread, deduplicated, never during a stream
-    (bluetooth.service is stopped then anyway). Advertising payloads
-    beyond the name are not used: btmgmt add-adv would need instance
-    management for data the alias already carries."""
+    (bluetooth.service is stopped then anyway)."""
     global last_ble, _ble_thread
     shown = deduce_fqdn(ip) if ip and md.startswith("client") else ip
     label = "droneviewer %s %s" % (md, shown or "no-ip")

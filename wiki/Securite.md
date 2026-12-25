@@ -94,6 +94,15 @@ apparente est assumée et nécessaire. Elle est bornée :
   par le test, jamais reçus. Le vrai envoi reste vérifié par
   Test Bluetooth avant, appareil confirmé et acceptation du
   fichier sur ce téléphone.
+  Hors flux et hors récupération, une reconnexion automatique
+  bornée peut rouvrir le lien d'un téléphone encore appairé,
+  connu de l'historique local, vu à proximité avec un signal
+  suffisant, au nom cohérent et annonçant le service fichier :
+  balayage court espacé de plusieurs minutes, un essai, attente
+  croissante jusqu'à une heure après échecs. Elle n'envoie aucun
+  fichier, n'ouvre aucune fenêtre et ne crée aucun temporaire ;
+  le test reçu et la confirmation restent obligatoires pour le
+  vrai envoi.
   iOS ne reçoit pas de fichier Bluetooth : secours SSH
   par clé ou téléphone Android.
   Réinitialisation SSH par clé déjà installée :

@@ -147,6 +147,37 @@ def test_combined_without_box_warning():
     print("AP+client sans box : popup recommandation AP : OK")
 
 
+def test_bluetooth_complete_name():
+    # Nom complet en type 0x09, jamais le nom court de dix
+    # caracteres de l'annonce globale du noyau (2026-12-25).
+    data = bytes.fromhex(manager._bt_adv_data())
+    assert data == bytes([12, 0x09]) + b"droneviewer", data
+    calls = []
+    class Result:
+        def __init__(self, stdout="", returncode=0):
+            self.stdout = stdout
+            self.returncode = returncode
+    def fake_run(cmd, timeout=20):
+        calls.append(cmd)
+        if cmd == ["bluetoothctl", "show"]:
+            return Result("Powered: yes\nDiscoverable: yes\n")
+        if cmd == ["btmgmt", "advinfo"]:
+            return Result("Instances list with 1 item\n")
+        return Result()
+    old_run, old_stream = manager.run, manager.stream_active
+    try:
+        manager.run = fake_run
+        manager.stream_active = lambda: False
+        manager._ble_announce_worker("droneviewer client Box")
+    finally:
+        manager.run, manager.stream_active = old_run, old_stream
+    assert ["btmgmt", "add-adv", "-c", "-g", "-m", "-d",
+            manager._bt_adv_data(), "1"] in calls, calls
+    assert ["btmgmt", "advertising", "off"] in calls, calls
+    assert ["btmgmt", "advertising", "on"] not in calls, calls
+    print("Bluetooth : nom complet annonce, pas de nom court : OK")
+
+
 if __name__ == "__main__":
     test_admin_choice_is_current_mode()
     test_button_cycles_modes()
@@ -155,4 +186,5 @@ if __name__ == "__main__":
     test_combined_to_ap_keeps_spectators()
     test_combined_to_client_keeps_uplink()
     test_combined_without_box_warning()
+    test_bluetooth_complete_name()
     print("Modes Wi-Fi : tests OK.")

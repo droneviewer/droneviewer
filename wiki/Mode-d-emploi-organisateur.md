@@ -260,8 +260,9 @@ Pas besoin d'avoir associé le téléphone avant : au début de la
 séquence, la carte purge ses anciennes associations Bluetooth
 non connectées, qui peuvent bloquer sans rien montrer, puis
 demande elle-même l'association, acceptez sur le téléphone
-(le nom Bluetooth affiché dépend du mode, client ou point
-d'accès). Un appareil connecté, par exemple un partage
+(la carte s'annonce « droneviewer » en entier dans la recherche
+Bluetooth ; le mode et l'adresse restent dans son alias
+classique). Un appareil connecté, par exemple un partage
 Bluetooth Internet en cours, n'est pas purgé. Puis elle pousse un fichier de test sans secret,
 `droneviewer-test-transfert.html` — test de transfert
 seulement, aucun mot de passe dedans, avec les liens
@@ -314,6 +315,19 @@ contacts, SIM et audio désactivés ; il ne reste aucun profil
 à connecter depuis le téléphone, et c'est normal. L'envoi de
 fichier est initié par la carte pendant la récupération,
 pas en touchant droneviewer dans la liste Android.
+
+Hors flux et hors récupération, la carte peut aussi rouvrir
+d'elle-même la connexion Bluetooth d'un téléphone déjà associé,
+encore appairé, connu de son historique local, vu à proximité
+avec un signal suffisant et annonçant le service d'envoi de
+fichier. Cela réduit les manipulations et permet d'afficher un
+vrai signal dans la barre de statut, sans rien envoyer : aucun
+fichier, aucune fenêtre de récupération, aucun mot de passe.
+Le balayage est court et espacé de plusieurs minutes, un seul
+essai de connexion est fait, puis l'attente grandit après les
+échecs, jusqu'à une heure. Un appareil inconnu, désappairé,
+trop loin, au nom incohérent ou sans service fichier n'est
+jamais sollicité ainsi.
 
 Le choix du téléphone repose sur un score interne, jamais
 affiché à l'écran terrain : passé associé, nom cohérent,
