@@ -11,8 +11,11 @@ déjà livré, ce qui est seulement conçu et ce qui reste à mesurer ou
 | Liens wiki dans chaque bloc de l'administration | Livré avec cette page | Confirmation visuelle dans l'administration connectée |
 | Batterie et autonomie | Conception et protocole de calibration | Mesures avec les batteries réelles |
 | Barre de statut portail et administration | Première version livrée, activée à 30 secondes | Confirmation visuelle et mesure pendant un flux réel |
-| Relais RTMP avec clé de diffusion séparée | URL complète déjà acceptée ; champs séparés à concevoir | Test explicite sur une destination non publique |
+| Relais RTMP avec clé de diffusion séparée | Champs séparés livrés, expérimentaux | Test explicite sur une destination non publique |
+| Sous-titres `.srt` de contexte | Livrés en option d'enregistrement | Lecture avec un segment réel |
+| Occupation de la carte SD dans la barre de statut | Livrée | Confirmation visuelle |
 | Protection du flux entrant par une clé | Décision séparée, non implémentée | Choix de l'opérateur avant tout changement d'adresse |
+| Android connecté en USB plutôt qu'en Wi-Fi | Conception, non implémentée | Essai câblé avec le téléphone de l'opérateur |
 
 Le principe commun est simple : aucune de ces fonctions ne doit
 compromettre le direct local, l'administration, l'enregistrement ou
@@ -234,18 +237,19 @@ carte peut relayer ce flux vers une plateforme internet. C'est ce
 relais sortant qui utilise l'adresse du serveur et la clé de
 diffusion de la plateforme.
 
-L'administration accepte déjà une URL complète de destination, clé
-comprise, dans un champ masqué. L'amélioration envisagée est de
-présenter, comme les plateformes et DJI Fly, deux champs distincts :
+L'administration présente, comme les plateformes et DJI Fly, deux
+champs distincts :
 
 1. adresse du serveur RTMP ou RTMPS, non secrète ;
 2. clé de diffusion, secrète, saisie en mot de passe et jamais
    réaffichée.
 
-La carte assemblera les deux en mémoire au moment de publier, en
-ajoutant exactement un `/` entre l'adresse et la clé si l'adresse
-n'en finit pas déjà par un. L'URL complète actuelle restera acceptée
-pour ne pas casser les destinations déjà enregistrées.
+La carte assemble les deux en mémoire au moment de publier, en
+ajoutant exactement un `/` entre l'adresse et la clé. Une URL
+complète collée dans le champ adresse reste acceptée, et une
+destination enregistrée sous l'ancien format continue de
+fonctionner. La résolution et le débit ne sont pas touchés : ils
+restent à l'initiative de DJI Fly.
 
 ### Ce que disent DJI, YouTube, Facebook et RTMP
 
@@ -283,23 +287,19 @@ remplace pas le secret de la clé. RTMP n'est pas une norme IETF avec
 RFC ; c'est la spécification Adobe RTMP 1.0 et les usages des
 plateformes qui font foi en pratique.
 
-### Conception retenue pour le relais
+### Réalisation du relais
 
-- Préréglages sobres : personnalisé, YouTube, Facebook. Le préréglage
-  ne remplit que l'adresse publique du serveur ; il ne contient
-  jamais de clé.
 - Adresse du serveur visible et modifiable, clé en champ mot de
   passe à usage unique de saisie : vide signifie « conserver la clé
-  enregistrée », un bouton séparé efface la destination.
+  enregistrée », un bouton séparé efface la destination, et une
+  adresse vide désactive le relais.
 - Validation locale : schéma `rtmp://` ou `rtmps://`, hôte présent,
-  pas d'espace, pas de retour à la ligne, longueur bornée. Les
-  paramètres de requête éventuels, comme un serveur de secours,
-  seront traités comme un cas explicite plutôt que concaténés au
-  hasard après la clé.
-- Stockage de la destination assemblée ou de la clé dans le fichier
-  secret existant, droits restreints. Jamais de clé dans les
-  journaux, l'état du relais, le debug, les analytics, les captures
-  ou le wiki. Seuls l'hôte et l'état sont affichés.
+  pas d'espace, pas de retour à la ligne, longueur bornée, pas de
+  requête dans l'adresse.
+- Stockage de l'adresse et de la clé dans le fichier secret
+  existant, droits restreints. Jamais de clé dans les journaux,
+  l'état du relais, le debug, les analytics, les captures ou le
+  wiki. Seuls l'hôte et l'état sont affichés.
 - Publication sans transcodage par le moteur actuel, piste audio
   silencieuse optionnelle pour les plateformes qui l'exigent, démo
   jamais relayée.
@@ -330,6 +330,96 @@ habitudes de terrain. Ce n'est pas la même fonction que la clé du
 relais sortant. Elle ne sera envisagée que sur décision séparée,
 avec un mode de transition et un test DJI Fly réel.
 
+## Sous-titres de contexte et occupation de la carte SD
+
+En cochant « Sous-titres (.srt) » dans le bloc Enregistrement SD,
+chaque segment fermé reçoit un fichier `.srt` du même nom, à
+télécharger dans la galerie avec la vidéo. Il fait défiler en
+boucle, façon télétexte, le contexte connu de la carte : date et
+heure, lieu et coordonnées quand une session d'invitation active
+les fournit, format du flux et débit moyen, mode Wi-Fi et
+spectateurs, hôte du relais, température au départ. Aucune
+adresse, aucun SSID et aucun identifiant n'y figurent.
+
+La transcription des conversations captées par le micro du
+téléphone n'est pas tentée sur la carte : décoder l'audio et le
+reconnaître demanderait un modèle et un processeur que le direct
+utilise mieux, sur une carte de 512 Mio sans transcodage. Le
+sous-titre reste donc un contexte en boucle, écrit une fois à la
+fermeture du segment pour quelques kilo-octets. Il suit sa vidéo
+en suppression et en rotation FIFO.
+
+La barre de statut affiche aussi l'occupation de la carte SD en
+pourcentage, icône dossier et base de données, verte sous 80 %,
+orange de 80 à 91 %, rouge à partir de 92 % ; le panneau déplié
+donne les gigaoctets libres et totaux. ON AIR ne paraît que
+pendant un flux réel ou une démo en cours.
+
+## Android connecté en USB plutôt qu'en Wi-Fi
+
+### Idée
+
+Relier le téléphone de l'opérateur à la carte par un câble USB,
+et faire passer le réseau par ce câble plutôt que par le Wi-Fi :
+partage de connexion USB côté Android, ou interface réseau USB
+selon ce que le téléphone expose. Le flux de DJI Fly arriverait
+alors par le fil, et l'unique radio 2,4 GHz de la carte resterait
+entièrement aux spectateurs. C'est le pendant câblé du mode point
+d'accès + client : moins de contention radio, adresse stable,
+aucun mot de passe Wi-Fi à saisir côté pilote. Le Wi-Fi resterait
+le repli si le câble est absent, trop court ou refusé par le
+téléphone.
+
+Points à mesurer avant tout engagement : alimentation et charge
+du téléphone pendant le vol, tenue du câble sur la télécommande,
+adresse obtenue des deux côtés, latence réelle comparée au
+Wi-Fi, comportement au branchement et au débranchement en pleine
+session, et ce que DJI Fly accepte comme adresse RTMP sur ce
+réseau USB.
+
+### ADB sans écran, seulement avec consentement
+
+Une variante plus poussée utiliserait ADB, l'outil de débogage
+Android, depuis la carte en mode sans écran : vérifier l'état du
+téléphone, aider à l'association, éventuellement relire des
+informations de session pour les sous-titres de contexte.
+ADB donne un accès profond au téléphone ; il ne sera jamais
+activé en silence.
+
+- Première connexion : Android affiche une confirmation avec
+  l'empreinte RSA de la clé de la carte. L'opérateur compare
+  l'empreinte affichée sur le téléphone avec celle que
+  l'administration de la carte présente, puis accepte ou refuse
+  sur le téléphone. Sans cet accord explicite, rien ne se passe.
+- Association enregistrée : si l'opérateur coche « toujours
+  autoriser », Android mémorise la clé de la carte ; les
+  branchements suivants sont alors reconnus sans nouvelle
+  confirmation. Cette mémorisation se révoque côté téléphone
+  (révocation des autorisations de débogage USB), et la carte
+  doit proposer d'oublier sa propre clé pour repartir propre.
+- Débogage sans fil : l'association par code à six chiffres
+  qu'Android propose pour le Wi-Fi suit la même règle, code saisi
+  par l'opérateur, jamais deviné ni contourné.
+- Périmètre borné : commandes nommées et journalisées, lecture
+  d'état seulement par défaut. Aucune installation d'application,
+  aucun accès aux fichiers, contacts ou messages, aucun
+  enregistrement d'écran ou de son par ADB. L'enregistrement du
+  vol reste celui du flux reçu, avec son option sous-titres.
+- Sécurité : le débogage USB activé rend le téléphone plus
+  exposé à tout ordinateur branché ; l'administration doit le
+  dire plainement, rappeler de le désactiver après la session si
+  l'opérateur le souhaite, et ne jamais exiger ADB pour le
+  fonctionnement de base. Le câble réseau seul, sans ADB, doit
+  rester le mode simple et suffisant.
+
+### État
+
+Conception seulement, rien n'est implémenté. La première preuve
+attendue est un essai câblé au calme : réseau USB établi,
+adresse RTMP joignable depuis DJI Fly, latence comparée, charge
+du téléphone observée, puis seulement la question ADB, avec la
+confirmation d'empreinte vécue en vrai par l'opérateur.
+
 ## Liens wiki dans l'administration
 
 Chaque bloc de fonctionnalité de l'administration porte désormais un
@@ -347,7 +437,6 @@ fonctionnalités à venir, selon le sujet.
    ensuite afficher une estimation.
 3. Barre de statut : prototype désactivé par défaut, collecte en
    cache, mesure d'impact à 30 s, 1 min et temps réel borné.
-4. Champs séparés adresse et clé du relais : interface et validation
-   sans changer le moteur de publication, puis test non public si
-   l'opérateur le souhaite.
+4. Champs séparés adresse et clé du relais : livrés, test non
+   public seulement si l'opérateur le souhaite.
 5. Décision séparée sur une éventuelle clé du flux entrant.
