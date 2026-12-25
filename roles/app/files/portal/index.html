@@ -117,6 +117,29 @@ window.__dvDebugClientId = "c" + Math.random().toString(36).slice(2, 12);
         <a class="https-link" href="#" tabindex="-1">HTTPS</a></span>
     </div>
   </nav>
+  
+<div class="dv-statusbar" id="dvStatusbar" role="status"
+ aria-label="État de la carte" hidden>
+ <span class="dv-status-side dv-status-left">
+  <span class="dv-status-item" id="dvStatusCpu" title="Processeur">
+   <span class="dv-status-icon" aria-hidden="true">▦</span><span>—</span></span>
+  <span class="dv-status-item" id="dvStatusRam" title="Mémoire vive">
+   <span class="dv-status-icon" aria-hidden="true">▤</span><span>—</span></span>
+  <span class="dv-status-item" id="dvStatusLoad" title="Charge système">
+   <span class="dv-status-icon" aria-hidden="true">≋</span><span>—</span></span>
+ </span>
+ <span class="dv-status-item dv-status-onair" id="dvStatusOnAir"
+  title="Aucun flux en cours"><span class="dv-status-dot"></span>ON AIR</span>
+ <span class="dv-status-side dv-status-right">
+  <span class="dv-status-item" id="dvStatusBt" title="Bluetooth">
+   <span class="dv-status-icon" aria-hidden="true">ᛒ</span><span>—</span></span>
+  <span class="dv-status-item" id="dvStatusWifi" title="Wi-Fi">
+   <span class="dv-status-icon" aria-hidden="true">⌁</span><span>—</span></span>
+  <span class="dv-status-item" id="dvStatusBattery"
+   title="Batterie non mesurée">
+   <span class="dv-status-icon" aria-hidden="true">▭</span><span>—</span></span>
+ </span>
+</div>
   <div id="status"><span class="dot"></span><span id="statusText">Connexion à la vidéo…</span></div>
   <div id="debugIndicator" role="status" hidden><span class="debug-dot"></span>Debug en cours</div>
   <p id="castHttpsNote" hidden>Cast simplifié en
@@ -1808,6 +1831,38 @@ document.getElementById("btnCastCopy").addEventListener("click",
   setInterval(stats, 15000);
   addEventListener("pagehide", function(){ send("end"); });
 })();
+</script>
+
+<script>(function(){
+var bar=document.getElementById('dvStatusbar');if(!bar)return;
+var timer=null,hideTimer=null,current=null;
+function set(id,text,title,dim){var e=document.getElementById(id);if(!e)return;
+e.lastElementChild.textContent=text;if(title)e.title=title;
+e.classList.toggle('dv-status-dim',!!dim);}
+function pct(v){return v===null||v===undefined?'—':Math.round(v)+'%';}
+function armHide(){clearTimeout(hideTimer);bar.classList.remove('dv-status-hidden');
+if(current&&current.display==='auto'){hideTimer=setTimeout(function(){
+bar.classList.add('dv-status-hidden');},(current.hide_after_sec||8)*1000);}}
+['pointermove','pointerdown','touchstart','keydown'].forEach(function(n){
+document.addEventListener(n,armHide,{passive:true});});
+function apply(d){current=d;if(!d.enabled){bar.hidden=true;return;}
+bar.hidden=false;set('dvStatusCpu',pct(d.cpu_percent),'Processeur');
+set('dvStatusRam',pct(d.ram_percent),'Mémoire vive');
+set('dvStatusLoad',d.load1===null||d.load1===undefined?'—':
+Number(d.load1).toFixed(2),'Charge système sur 1 minute');
+var air=document.getElementById('dvStatusOnAir');
+air.classList.toggle('on',!!d.on_air);air.title=d.on_air_detail||'';
+var bt=d.bluetooth||{};set('dvStatusBt',bt.active?'on':'off',
+'Bluetooth '+(bt.detail||''),!bt.active);
+var wifi=d.wifi||{};set('dvStatusWifi',pct(wifi.percent),
+'Wi-Fi '+(wifi.detail||''),!wifi.mode);
+var bat=d.battery||{};set('dvStatusBattery',pct(bat.percent),
+'Batterie '+(bat.detail||'non mesurée'),!bat.measured);armHide();}
+function poll(){fetch('/api/status.json',{cache:'no-store'}).then(function(r){return r.json();})
+.then(function(d){apply(d);clearTimeout(timer);
+timer=setTimeout(poll,Math.max(2,d.refresh_sec||30)*1000);})
+.catch(function(){clearTimeout(timer);timer=setTimeout(poll,30000);});}
+poll();})();
 </script>
 </body>
 </html>

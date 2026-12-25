@@ -38,6 +38,8 @@ echo "== Deconnexion admin =="
 python3 scripts/test_logout.py
 echo "== Enregistrement debug borne, toggle admin, indicateur portail =="
 python3 scripts/test_debug_journal.py
+echo "== Barre de statut bornee ==="
+python3 scripts/test_statusbar.py
 echo "== Transfert debug navigateur et copie lien TV =="
 if command -v node >/dev/null 2>&1; then
     node scripts/test_debug_transfer.mjs

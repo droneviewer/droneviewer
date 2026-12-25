@@ -208,3 +208,34 @@ main.admin button.danger { background: #8c2f26; }
 .warn { background: #3a2f10; border: 1px solid #e0a800; border-radius: .6rem; padding: .8rem 1rem; }
 .muted { color: #9aa7b4; font-size: .92rem; }
 .state-grid { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; }
+
+.dv-statusbar{position:relative;z-index:7;display:flex;align-items:center;
+gap:.45rem;min-height:1.65rem;padding:.18rem .55rem;border-radius:999px;
+border:1px solid rgba(255,255,255,.24);background:rgba(8,12,17,.72);
+color:#dbe7f2;font:600 .72rem/1.15 system-ui,-apple-system,sans-serif;
+white-space:nowrap;transition:opacity .35s,transform .35s}
+.dv-statusbar[hidden]{display:none!important}
+.dv-statusbar.dv-status-hidden{opacity:0;pointer-events:none;
+transform:translateY(-.35rem)}
+.dv-status-side{display:flex;align-items:center;gap:.42rem;min-width:0}
+.dv-status-left{margin-right:auto}.dv-status-right{margin-left:auto}
+.dv-status-item{display:inline-flex;align-items:center;gap:.16rem}
+.dv-status-icon{font-size:.82rem;line-height:1}
+.dv-status-onair{color:#8fa3b5;letter-spacing:.06em;font-weight:800}
+.dv-status-onair.on{color:#fff}
+.dv-status-onair .dv-status-dot{width:.5rem;height:.5rem;border-radius:50%;
+background:#5b6b7a;display:inline-block}
+.dv-status-onair.on .dv-status-dot{background:#ef4444;
+box-shadow:0 0 0 .18rem rgba(239,68,68,.22)}
+.dv-status-dim{opacity:.48}
+@media(max-width:430px){.dv-statusbar{gap:.3rem;padding:.16rem .42rem;
+font-size:.66rem}.dv-status-side{gap:.3rem}}
+
+/* Barre de statut : ligne haute complete, controles decales dessous.
+   Masquee en SBS et au repos comme les autres commandes. */
+#dvStatusbar{position:absolute;z-index:6;top:max(.45rem,env(safe-area-inset-top));
+left:max(.45rem,env(safe-area-inset-left));right:max(.45rem,env(safe-area-inset-right))}
+body.sbs #dvStatusbar{display:none!important}
+body.idle #dvStatusbar{opacity:0;pointer-events:none}
+#topRight{margin-top:2.35rem}
+#debugIndicator{margin-top:2.35rem}

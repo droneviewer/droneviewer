@@ -32,6 +32,7 @@ import certmode
 import debugjournal
 import dvconfig
 import request_origin
+import statusbar
 
 # URL et parametres partages : config/droneviewer.conf, lu par
 # dvconfig. Aucune URL en dur dans ce fichier.
@@ -3552,7 +3553,8 @@ font-weight:700;text-decoration:none;margin:0}}
 .debug-journal{{background:#0b0f14;border:1px solid #22344a;border-radius:.7rem;
 padding:.7rem .8rem;overflow:auto;max-height:28rem;font-size:.82rem;line-height:1.45;
 color:#d7e6f5;white-space:pre-wrap;overflow-wrap:anywhere}}
-</style></head><body>
+{status_css}</style></head><body>
+{status_html}
 <h1><span class="titre">droneviewer</span><span id="temp" style="font-size:1.1rem">n/a</span><span id="inet" title="Accès internet de droneviewer" style="color:#888;line-height:0"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Retour à la partie publique"
 title="Retour à la partie publique"><svg viewBox="0 0 24 24" width="18"
 height="18" fill="none" stroke="currentColor" stroke-width="2"
@@ -3917,6 +3919,23 @@ aria-selected="false" onclick="showSub('systeme','debug')">🐞 Debug</button>
 <p>État carte : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo :
 <b>{engine}</b> — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
+<details class="card" style="order:0"><summary id="barre-statut">Barre de statut <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
+<form method="post" action="/status-bar">
+<label><input type="checkbox" name="enabled" value="1"{status_enabled_checked}> Afficher dans le portail et l'administration</label>
+<label>Actualisation<select name="refresh">
+<option value="30"{status_refresh_30}>30 secondes</option>
+<option value="60"{status_refresh_60}>1 minute</option>
+<option value="2"{status_refresh_2}>Temps réel (déconseillé)</option>
+</select></label>
+<label>Affichage<select name="display">
+<option value="persistent"{status_display_persistent}>Persistant</option>
+<option value="auto"{status_display_auto}>Masqué automatiquement</option>
+</select></label>
+<label>Délai de masquage (secondes)
+<input type="number" name="hide_after" min="3" max="60" value="{status_hide_after}"></label>
+<button>Enregistrer</button></form>
+<p>Collecte locale en cache, sans commande externe. Batterie affichée seulement si une jauge est mesurée.</p>
+</details>
 <details class="card" style="order:1"><summary id="maj">Mise à jour <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Processus-de-release&quot;);return false">Wiki</a>
 · <span id="updpending">vérification…</span>
 <button type="button" id="upd-news" hidden style="padding:.15rem .5rem;font-size:.85rem"
@@ -4496,7 +4515,10 @@ def gallery_page_html():
             "box-shadow:0 4px 18px rgba(0,0,0,.4)}"
             "#dvtoast.err{background:#b91c1c}"
             "button.dv-busy{opacity:.55;pointer-events:none}"
-            "</style></head><body><header><h1>🎞️ Galerie vidéos</h1>"
+            + statusbar.CSS +
+            "</style></head><body>" + statusbar.HTML +
+            statusbar.script("status.json") +
+            "<header><h1>🎞️ Galerie vidéos</h1>"
             "<a class='back' href='/?tab=direct&sub=galerie'>"
             "← Admin · Direct · Galerie</a></header>"
             + gallery_cards_html() +
@@ -5335,6 +5357,10 @@ class Handler(BaseHTTPRequestHandler):
                 force_pending=qs.get("refresh") == ["1"])),
                 "application/json")
             return
+        if path == "/status.json":
+            self._send(200, json.dumps(statusbar.payload()),
+                       "application/json")
+            return
         if path == "/now.json":
             self._send(200, json.dumps(now_playing()),
                        "application/json")
@@ -5457,7 +5483,18 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         called_links = self._called_links()
-        self._send(200, PAGE.format(gallery_html=gallery_cards_html(),
+        status_settings = statusbar.settings()
+        self._send(200, PAGE.format(
+            status_css=statusbar.CSS,
+            status_html=statusbar.HTML + statusbar.script("status.json"),
+            status_enabled_checked=(" checked" if status_settings["enabled"] else ""),
+            status_refresh_30=(" selected" if status_settings["refresh_sec"] == 30 else ""),
+            status_refresh_60=(" selected" if status_settings["refresh_sec"] == 60 else ""),
+            status_refresh_2=(" selected" if status_settings["refresh_sec"] == 2 else ""),
+            status_display_persistent=(" selected" if status_settings["display"] == "persistent" else ""),
+            status_display_auto=(" selected" if status_settings["display"] == "auto" else ""),
+            status_hide_after=status_settings["hide_after_sec"],
+            gallery_html=gallery_cards_html(),
             svc_dlna_rows=svc_dlna_rows,
             svc_sys_rows=svc_sys_rows,
             portal_port=html.escape(str(CONF["DV_PORTAL_PORT"]), quote=True),
@@ -6026,6 +6063,15 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._flash_ok = False
                 self._flash_msg = "Action debug inconnue."
+        elif path == "/status-bar":
+            try:
+                statusbar.save_settings(
+                    get("enabled") == "1", get("refresh"),
+                    get("display"), get("hide_after"))
+                self._flash_msg = "Barre de statut enregistrée."
+            except (TypeError, ValueError):
+                self._flash_ok = False
+                self._flash_msg = "Réglage de barre de statut invalide."
         elif path == "/cert-mode":
             # Trois choix sobres, persistant durable. L'ecoute
             # HTTPS est deja provisionnee quel que soit le choix :

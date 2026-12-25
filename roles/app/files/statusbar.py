@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Barre de statut sobre, partagee portail et administration.
+
+Collecte volontairement pauvre : /proc, /sys et l'etat volatile
+deja publie par le gestionnaire. Aucune commande externe, aucun
+SSID, aucune adresse, aucun nom Bluetooth. Le resultat est mis
+en cache et partage par tous les navigateurs ; le temps reel est
+borne a deux secondes et reste deconseille dans l'administration.
+La batterie n'est pas inventee : sans jauge ni calibration, elle
+est annoncee comme non mesuree.
+"""
+import json
+import os
+import threading
+import time
+
+import dvconfig
+
+CONF = dvconfig.CONF
+REFRESH_CHOICES = (30, 60, 2)  # 2 = temps reel borne, deconseille
+DISPLAY_CHOICES = ("persistent", "auto")
+_lock = threading.Lock()
+_cache = {"ts": 0.0, "ttl": 0.0, "data": None, "cpu": None}
+
+CSS = """
+.dv-statusbar{position:relative;z-index:7;display:flex;align-items:center;
+gap:.45rem;min-height:1.65rem;padding:.18rem .55rem;border-radius:999px;
+border:1px solid rgba(255,255,255,.24);background:rgba(8,12,17,.72);
+color:#dbe7f2;font:600 .72rem/1.15 system-ui,-apple-system,sans-serif;
+white-space:nowrap;transition:opacity .35s,transform .35s}
+.dv-statusbar[hidden]{display:none!important}
+.dv-statusbar.dv-status-hidden{opacity:0;pointer-events:none;
+transform:translateY(-.35rem)}
+.dv-status-side{display:flex;align-items:center;gap:.42rem;min-width:0}
+.dv-status-left{margin-right:auto}.dv-status-right{margin-left:auto}
+.dv-status-item{display:inline-flex;align-items:center;gap:.16rem}
+.dv-status-icon{font-size:.82rem;line-height:1}
+.dv-status-onair{color:#8fa3b5;letter-spacing:.06em;font-weight:800}
+.dv-status-onair.on{color:#fff}
+.dv-status-onair .dv-status-dot{width:.5rem;height:.5rem;border-radius:50%;
+background:#5b6b7a;display:inline-block}
+.dv-status-onair.on .dv-status-dot{background:#ef4444;
+box-shadow:0 0 0 .18rem rgba(239,68,68,.22)}
+.dv-status-dim{opacity:.48}
+@media(max-width:430px){.dv-statusbar{gap:.3rem;padding:.16rem .42rem;
+font-size:.66rem}.dv-status-side{gap:.3rem}}
+"""
+
+HTML = """
+<div class="dv-statusbar" id="dvStatusbar" role="status"
+ aria-label="État de la carte" hidden>
+ <span class="dv-status-side dv-status-left">
+  <span class="dv-status-item" id="dvStatusCpu" title="Processeur">
+   <span class="dv-status-icon" aria-hidden="true">▦</span><span>—</span></span>
+  <span class="dv-status-item" id="dvStatusRam" title="Mémoire vive">
+   <span class="dv-status-icon" aria-hidden="true">▤</span><span>—</span></span>
+  <span class="dv-status-item" id="dvStatusLoad" title="Charge système">
+   <span class="dv-status-icon" aria-hidden="true">≋</span><span>—</span></span>
+ </span>
+ <span class="dv-status-item dv-status-onair" id="dvStatusOnAir"
+  title="Aucun flux en cours"><span class="dv-status-dot"></span>ON AIR</span>
+ <span class="dv-status-side dv-status-right">
+  <span class="dv-status-item" id="dvStatusBt" title="Bluetooth">
+   <span class="dv-status-icon" aria-hidden="true">ᛒ</span><span>—</span></span>
+  <span class="dv-status-item" id="dvStatusWifi" title="Wi-Fi">
+   <span class="dv-status-icon" aria-hidden="true">⌁</span><span>—</span></span>
+  <span class="dv-status-item" id="dvStatusBattery"
+   title="Batterie non mesurée">
+   <span class="dv-status-icon" aria-hidden="true">▭</span><span>—</span></span>
+ </span>
+</div>
+"""
+
+
+def _setting(key, default):
+    """Surcharge operateur relue a chaud, sinon valeur versionnee."""
+    value = dvconfig.operator_value(key)
+    if value is not None:
+        return value
+    return CONF.get(key, default)
+
+
+def settings():
+    try:
+        refresh = int(_setting("DV_STATUS_BAR_REFRESH_SEC", "30"))
+    except (TypeError, ValueError):
+        refresh = 30
+    if refresh not in REFRESH_CHOICES:
+        refresh = 30
+    display = _setting("DV_STATUS_BAR_DISPLAY", "persistent")
+    if display not in DISPLAY_CHOICES:
+        display = "persistent"
+    try:
+        hide_after = int(_setting("DV_STATUS_BAR_HIDE_SEC", "8"))
+    except (TypeError, ValueError):
+        hide_after = 8
+    return {
+        "enabled": _setting("DV_STATUS_BAR_ENABLED", "1") != "0",
+        "refresh_sec": refresh,
+        "display": display,
+        "hide_after_sec": max(3, min(60, hide_after)),
+    }
+
+
+def save_settings(enabled, refresh, display, hide_after):
+    """Persiste les quatre reglages sans toucher aux autres lignes."""
+    refresh = int(refresh)
+    if refresh not in REFRESH_CHOICES:
+        raise ValueError("actualisation inconnue")
+    if display not in DISPLAY_CHOICES:
+        raise ValueError("affichage inconnu")
+    hide_after = max(3, min(60, int(hide_after)))
+    values = [
+        ("DV_STATUS_BAR_ENABLED", "1" if enabled else "0",
+         "barre de statut portail/admin : 1 affichee, 0 masquee"),
+        ("DV_STATUS_BAR_REFRESH_SEC", str(refresh),
+         "actualisation barre de statut : 30, 60 ou 2 temps reel deconseille"),
+        ("DV_STATUS_BAR_DISPLAY", display,
+         "barre de statut : persistent ou auto masquage"),
+        ("DV_STATUS_BAR_HIDE_SEC", str(hide_after),
+         "masquage automatique barre de statut, secondes"),
+    ]
+    path = CONF["DV_OPERATOR_CONF_FILE"]
+    try:
+        with open(path) as f:
+            lines = f.readlines()
+    except OSError:
+        lines = []
+    keys = {key for key, _value, _comment in values}
+    lines = [line for line in lines
+             if line.strip().split("=", 1)[0].strip() not in keys]
+    for key, value, comment in values:
+        lines.append('%s="%s" # %s\n' % (key, value, comment))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = "%s.tmp.%d.%d" % (path, os.getpid(), threading.get_ident())
+    with open(tmp, "w") as f:
+        f.writelines(lines)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    try:
+        dfd = os.open(os.path.dirname(path) or ".", os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
+    with _lock:
+        _cache["ts"] = 0.0
+    return settings()
+
+
+def _read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def _json(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _cpu_percent(previous):
+    """Pourcentage depuis la collecte precedente, sans attente."""
+    for line in _read("/proc/stat").splitlines():
+        if not line.startswith("cpu "):
+            continue
+        values = [int(v) for v in line.split()[1:]]
+        total = sum(values)
+        idle = values[3] + (values[4] if len(values) > 4 else 0)
+        percent = None
+        if previous and total > previous[0]:
+            percent = round(max(0.0, min(100.0, 100.0 * (
+                1.0 - (idle - previous[1]) / (total - previous[0])))), 0)
+        return percent, (total, idle)
+    return None, previous
+
+
+def _ram_percent():
+    mem = {}
+    for line in _read("/proc/meminfo").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].endswith(":"):
+            try:
+                mem[parts[0][:-1]] = int(parts[1])
+            except ValueError:
+                pass
+    if not mem.get("MemTotal"):
+        return None
+    return round(100.0 * (1.0 - mem.get("MemAvailable", 0)
+                          / mem["MemTotal"]), 0)
+
+
+def _wifi(board):
+    """Qualite approximative, jamais de SSID ni d'adresse."""
+    mode = board.get("mode")
+    clients = board.get("ap_clients")
+    signal = None
+    quality = None
+    for line in _read("/proc/net/wireless").splitlines():
+        if ":" not in line:
+            continue
+        fields = line.split(":", 1)[1].split()
+        if len(fields) >= 3:
+            try:
+                quality = float(fields[1].rstrip("."))
+                signal = float(fields[2].rstrip("."))
+            except ValueError:
+                pass
+            break
+    percent = None
+    if signal is not None and -100 < signal < 0:
+        percent = round(max(0.0, min(100.0,
+                                     (signal + 90.0) * 100.0 / 60.0)), 0)
+    elif quality is not None and quality > 0:
+        percent = round(max(0.0, min(100.0, quality)), 0)
+    labels = {"client": "cliente", "ap": "point d'accès",
+              "ap_client": "point d'accès + cliente"}
+    detail = labels.get(mode, "mode inconnu")
+    if mode in ("ap", "ap_client") and isinstance(clients, int):
+        detail += ", %d spectateur(s)" % clients
+    if signal is not None and -100 < signal < 0:
+        detail += ", signal %.0f dBm" % signal
+    return {"percent": percent, "mode": mode, "clients": clients,
+            "detail": detail}
+
+
+def _bluetooth():
+    """Presence et blocage radio via sysfs, sans nom ni adresse."""
+    present = os.path.isdir("/sys/class/bluetooth/hci0")
+    blocked = False
+    try:
+        for name in os.listdir("/sys/class/rfkill"):
+            base = "/sys/class/rfkill/" + name
+            if _read(base + "/type").strip() == "bluetooth":
+                blocked = (_read(base + "/soft").strip() == "1"
+                           or _read(base + "/state").strip() == "0")
+                break
+    except OSError:
+        pass
+    active = present and not blocked
+    return {"active": active, "present": present,
+            "detail": ("actif" if active else
+                       "bloqué" if present else "absent")}
+
+
+def _battery():
+    """Jauge reelle si le materiel en expose une, sinon inconnu."""
+    base = "/sys/class/power_supply"
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        names = []
+    for name in names:
+        kind = _read(os.path.join(base, name, "type")).strip()
+        if kind != "Battery":
+            continue
+        capacity = _read(os.path.join(base, name, "capacity")).strip()
+        status = _read(os.path.join(base, name, "status")).strip()
+        try:
+            percent = max(0, min(100, int(capacity)))
+        except ValueError:
+            percent = None
+        return {"percent": percent, "measured": percent is not None,
+                "detail": status or "jauge matérielle"}
+    return {"percent": None, "measured": False,
+            "detail": "non mesurée, calibration à venir"}
+
+
+def _collect(current_settings):
+    board = _json(CONF["DV_RUN_DIR"] + "/state.json")
+    demo = _json(CONF["DV_RUN_DIR"] + "/demo-state.json")
+    cpu, cpu_state = _cpu_percent(_cache.get("cpu"))
+    _cache["cpu"] = cpu_state
+    try:
+        load = round(os.getloadavg()[0], 2)
+    except OSError:
+        load = None
+    stream = bool(board.get("stream_active"))
+    demo_active = bool(demo.get("active") or demo.get("running"))
+    return {
+        "enabled": current_settings["enabled"],
+        "refresh_sec": current_settings["refresh_sec"],
+        "display": current_settings["display"],
+        "hide_after_sec": current_settings["hide_after_sec"],
+        "cpu_percent": cpu,
+        "ram_percent": _ram_percent(),
+        "load1": load,
+        "on_air": stream or demo_active,
+        "on_air_detail": ("flux en cours" if stream else
+                          "démo en cours" if demo_active else
+                          "aucun flux en cours"),
+        "bluetooth": _bluetooth(),
+        "wifi": _wifi(board),
+        "battery": _battery(),
+        "collected_at": int(time.time()),
+    }
+
+
+def payload():
+    """Etat partage, collecte au plus une fois par fenetre cache."""
+    current = settings()
+    if not current["enabled"]:
+        return {"enabled": False, "refresh_sec": 60,
+                "display": current["display"],
+                "hide_after_sec": current["hide_after_sec"]}
+    ttl = 2.0 if current["refresh_sec"] == 2 else 10.0
+    now = time.monotonic()
+    with _lock:
+        if (_cache["data"] is not None and _cache["ttl"] == ttl
+                and now - _cache["ts"] < ttl):
+            data = dict(_cache["data"])
+            data.update(current)
+            return data
+        data = _collect(current)
+        _cache.update(ts=now, ttl=ttl, data=data)
+        return dict(data)
+
+
+def script(endpoint):
+    """Script autonome, sans bibliotheque, borné par le reglage."""
+    return """
+<script>(function(){
+var bar=document.getElementById('dvStatusbar');if(!bar)return;
+var timer=null,hideTimer=null,current=null;
+function set(id,text,title,dim){var e=document.getElementById(id);if(!e)return;
+e.lastElementChild.textContent=text;if(title)e.title=title;
+e.classList.toggle('dv-status-dim',!!dim);}
+function pct(v){return v===null||v===undefined?'—':Math.round(v)+'%%';}
+function armHide(){clearTimeout(hideTimer);bar.classList.remove('dv-status-hidden');
+if(current&&current.display==='auto'){hideTimer=setTimeout(function(){
+bar.classList.add('dv-status-hidden');},(current.hide_after_sec||8)*1000);}}
+['pointermove','pointerdown','touchstart','keydown'].forEach(function(n){
+document.addEventListener(n,armHide,{passive:true});});
+function apply(d){current=d;if(!d.enabled){bar.hidden=true;return;}
+bar.hidden=false;set('dvStatusCpu',pct(d.cpu_percent),'Processeur');
+set('dvStatusRam',pct(d.ram_percent),'Mémoire vive');
+set('dvStatusLoad',d.load1===null||d.load1===undefined?'—':
+Number(d.load1).toFixed(2),'Charge système sur 1 minute');
+var air=document.getElementById('dvStatusOnAir');
+air.classList.toggle('on',!!d.on_air);air.title=d.on_air_detail||'';
+var bt=d.bluetooth||{};set('dvStatusBt',bt.active?'on':'off',
+'Bluetooth '+(bt.detail||''),!bt.active);
+var wifi=d.wifi||{};set('dvStatusWifi',pct(wifi.percent),
+'Wi-Fi '+(wifi.detail||''),!wifi.mode);
+var bat=d.battery||{};set('dvStatusBattery',pct(bat.percent),
+'Batterie '+(bat.detail||'non mesurée'),!bat.measured);armHide();}
+function poll(){fetch(%r,{cache:'no-store'}).then(function(r){return r.json();})
+.then(function(d){apply(d);clearTimeout(timer);
+timer=setTimeout(poll,Math.max(2,d.refresh_sec||30)*1000);})
+.catch(function(){clearTimeout(timer);timer=setTimeout(poll,30000);});}
+poll();})();
+</script>
+""" % endpoint

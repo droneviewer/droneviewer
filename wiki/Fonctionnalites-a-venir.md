@@ -10,7 +10,7 @@ déjà livré, ce qui est seulement conçu et ce qui reste à mesurer ou
 |---|---|---|
 | Liens wiki dans chaque bloc de l'administration | Livré avec cette page | Confirmation visuelle dans l'administration connectée |
 | Batterie et autonomie | Conception et protocole de calibration | Mesures avec les batteries réelles |
-| Barre de statut portail et administration | Conception bornée | Prototype désactivé par défaut, puis mesure d'impact |
+| Barre de statut portail et administration | Première version livrée, activée à 30 secondes | Confirmation visuelle et mesure pendant un flux réel |
 | Relais RTMP avec clé de diffusion séparée | URL complète déjà acceptée ; champs séparés à concevoir | Test explicite sur une destination non publique |
 | Protection du flux entrant par une clé | Décision séparée, non implémentée | Choix de l'opérateur avant tout changement d'adresse |
 
@@ -158,20 +158,24 @@ playing reste la source de vérité de cet état.
   5 secondes, seulement quand la page est visible, jamais en SBS ni
   pendant un masquage automatique.
 
-Le réglage par défaut envisagé est désactivé côté portail, et
-activable côté administration avec actualisation à 1 minute. Le but
-est d'aider l'opérateur sans transformer chaque téléphone spectateur
-en sonde permanente.
+La première version livrée est activée par défaut dans le portail et
+l'administration, avec actualisation à 30 secondes et affichage
+persistant. L'administration permet de la désactiver, de passer à
+1 minute ou au temps réel borné à 2 secondes et déconseillé, et de
+choisir un masquage automatique après un délai de 3 à 60 secondes.
+Le réglage est conservé dans la surcharge opérateur.
 
 ### Collecte sans pénaliser le métier
 
-Un seul instantané sera calculé côté carte et mis en cache ; tous les
-navigateurs liront le même résultat. Il n'y aura pas de commande
-externe par spectateur ni par actualisation. Les sources envisagées
-sont les compteurs système déjà présents : processeur et mémoire
-dans `/proc`, charge moyenne normalisée par le nombre de cœurs,
-état Wi-Fi et Bluetooth résumé, batterie estimée depuis le profil
-ci-dessus.
+Un seul instantané est calculé côté carte et mis en cache dix
+secondes, ou deux secondes en temps réel ; tous les navigateurs
+lisent le même résultat. Il n'y a aucune commande externe par
+spectateur ni par actualisation. Les sources sont les compteurs
+système déjà présents : processeur et mémoire dans `/proc`, charge
+moyenne, état Wi-Fi et Bluetooth résumé dans `/proc` et `/sys`, et
+état du flux déjà publié par le gestionnaire. Sans jauge matérielle
+ni calibration, la batterie reste affichée comme non mesurée plutôt
+qu'avec un pourcentage inventé.
 
 Garde-fous :
 
