@@ -34,7 +34,9 @@ def test_subtabs():
             '.subtabs-systeme{flex-wrap:nowrap}',
             'aria-label="Système" title="Système"',
             'class="chip-icon"',
-            '<rect x="7" y="7" width="10" height="10"'):
+            '<rect x="4" y="4" width="16" height="16" rx="2" fill="#4caf50"/>',
+            '<rect x="7" y="7" width="10" height="10" rx="1.6" fill="#263746"/>',
+            '<g fill="#c7d0d8">'):
         assert needle in rendered, needle
     # Le bloc debug vit dans son sous-onglet, pas dans Système
     # principal : son emplacement suit le panneau Analytics.

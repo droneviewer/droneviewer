@@ -3500,7 +3500,7 @@ border-color:#1f8fff;box-shadow:0 4px 14px rgba(31,143,255,.28)}}
 .subtabs-systeme{{flex-wrap:nowrap}}
 .subtabs-systeme button{{flex:1 1 0;min-width:0;padding-left:.35rem;padding-right:.35rem;white-space:nowrap}}
 .subtabs-systeme button:first-child{{flex:0 0 3.25rem}}
-.chip-icon{{width:1.45rem;height:1.45rem;vertical-align:-.35rem}}
+.chip-icon{{width:1.6rem;height:1.6rem;vertical-align:-.42rem}}
 .subpanel{{display:flex;flex-direction:column;min-width:0}}
 .subpanel[hidden]{{display:none!important}}
 .gallery-grid{{display:grid;grid-template-columns:
@@ -3902,7 +3902,7 @@ destination conservée.</p></details>
 <div id="tab-systeme" class="tabpanel" hidden>
 <nav class="subtabs subtabs-systeme" role="tablist" aria-label="Sous-onglets Système">
 <button type="button" role="tab" id="subbtn-systeme-main"
-aria-selected="true" aria-label="Système" title="Système" onclick="showSub('systeme','main')"><svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="7" y="7" width="10" height="10" rx="1.5"/><rect x="10" y="10" width="4" height="4" rx=".6"/><path d="M9.5 7V3.5M12 7V3.5M14.5 7V3.5M9.5 20.5V17M12 20.5V17M14.5 20.5V17M7 9.5H3.5M7 12H3.5M7 14.5H3.5M20.5 9.5H17M20.5 12H17M20.5 14.5H17"/></svg></button>
+aria-selected="true" aria-label="Système" title="Système" onclick="showSub('systeme','main')"><svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="#c7d0d8"><rect x="6.2" y="1" width="1.8" height="3.4" rx=".8"/><rect x="6.2" y="19.6" width="1.8" height="3.4" rx=".8"/><rect x="1" y="6.2" width="3.4" height="1.8" rx=".8"/><rect x="19.6" y="6.2" width="3.4" height="1.8" rx=".8"/><rect x="9.4" y="1" width="1.8" height="3.4" rx=".8"/><rect x="9.4" y="19.6" width="1.8" height="3.4" rx=".8"/><rect x="1" y="9.4" width="3.4" height="1.8" rx=".8"/><rect x="19.6" y="9.4" width="3.4" height="1.8" rx=".8"/><rect x="12.6" y="1" width="1.8" height="3.4" rx=".8"/><rect x="12.6" y="19.6" width="1.8" height="3.4" rx=".8"/><rect x="1" y="12.6" width="3.4" height="1.8" rx=".8"/><rect x="19.6" y="12.6" width="3.4" height="1.8" rx=".8"/><rect x="15.8" y="1" width="1.8" height="3.4" rx=".8"/><rect x="15.8" y="19.6" width="1.8" height="3.4" rx=".8"/><rect x="1" y="15.8" width="3.4" height="1.8" rx=".8"/><rect x="19.6" y="15.8" width="3.4" height="1.8" rx=".8"/></g><rect x="4" y="4" width="16" height="16" rx="2" fill="#4caf50"/><rect x="7" y="7" width="10" height="10" rx="1.6" fill="#263746"/><rect x="9" y="9" width="6" height="6" rx="1.2" fill="#3d556b"/></svg></button>
 <button type="button" role="tab" id="subbtn-systeme-analytics"
 aria-selected="false" onclick="showSub('systeme','analytics')">📊 Analytics</button>
 <button type="button" role="tab" id="subbtn-systeme-debug"
