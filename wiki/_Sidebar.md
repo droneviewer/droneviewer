@@ -14,6 +14,7 @@
 
 **Comprendre et reproduire**
 
+- [Vous sentez-vous armé pour reproduire ?](Vous-sentez-vous-arme-pour-reproduire)
 - [Architecture technique](Architecture-technique)
 - [Matrice matérielle](Matrice-materielle)
 - [Reproduction vibe coding](Reproduction-vibe-coding)

@@ -29,7 +29,8 @@ RTMP personnalisée prévue par l'application du constructeur.
 - **Sur le terrain** : [mode point d'accès](Sur-le-terrain-en-mode-point-d-acces) ·
   [Dépannage et FAQ](Depannage-et-FAQ) ·
   [Avertissement et responsabilité](Avertissement-et-responsabilite)
-- **Comprendre et reproduire** : [Architecture technique](Architecture-technique) ·
+- **Comprendre et reproduire** : [Vous sentez-vous armé pour reproduire ?](Vous-sentez-vous-arme-pour-reproduire) ·
+  [Architecture technique](Architecture-technique) ·
   [Matrice matérielle](Matrice-materielle) ·
   [Vibe coding](Reproduction-vibe-coding) ·
   [Ansible](Reproduction-Ansible) ·

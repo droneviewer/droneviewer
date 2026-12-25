@@ -78,6 +78,7 @@ NAV = [
         ("wiki/Mode-d-emploi-spectateur", "Mode d'emploi spectateur"),
         ("wiki/Mode-d-emploi-organisateur", "Mode d'emploi organisateur"),
         ("wiki/Sur-le-terrain-en-mode-point-d-acces", "Sur le terrain, en AP"),
+        ("wiki/Vous-sentez-vous-arme-pour-reproduire", "Armé pour reproduire ?"),
         ("wiki/Architecture-technique", "Architecture technique"),
         ("wiki/Matrice-materielle", "Matrice matérielle"),
         ("wiki/Reproduction-vibe-coding", "Reproduction : vibe coding"),
