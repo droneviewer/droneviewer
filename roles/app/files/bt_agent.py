@@ -15,7 +15,7 @@ received). Journal lines never carry a full MAC address.
 
 The same low-priority service also reconnects, on its own, to a
 phone that is still paired, known from the local pairing
-history, seen nearby with a usable signal and announcing the
+history and announcing the
 file service. That only opens the Bluetooth link early so the
 operator has less to manipulate and the status bar can show a
 real signal; it never sends a file and never opens a recovery
@@ -161,7 +161,10 @@ def reconnect_once(now=None, runner=None, history=None, busy=None):
     """One bounded reconnect check. Returns seconds to wait
     before the next check. Pure enough to test with a fake
     runner: no file is sent, only `bluetoothctl connect` to a
-    known, still-paired, nearby phone with the file service."""
+    known, still-paired phone with the file service. A phone
+    seen far away is skipped; a paired Android phone is often
+    invisible to scans, so no RSSI alone does not block one
+    bounded direct attempt to its known address."""
     runner = runner or _run
     scan_every = max(60, dvconfig.get_int(
         "DV_BT_RECONNECT_SCAN_SEC", 300))
@@ -200,8 +203,9 @@ def reconnect_once(now=None, runner=None, history=None, busy=None):
     for mac in eligible:
         info = _device_info(runner, mac)
         match = re.search(r"RSSI:.*?\((-?\d+)\)", info)
-        if not match or int(match.group(1)) < min_rssi:
-            continue  # not seen nearby: no paging into the void
+        rssi = int(match.group(1)) if match else None
+        if rssi is not None and rssi < min_rssi:
+            continue  # seen, but too far: do not page it
         if FILE_SERVICE_UUID not in info.lower():
             continue  # no file service announced: nothing to open
         known_name = _name_norm(history[mac].get("bt_name"))
@@ -213,18 +217,32 @@ def reconnect_once(now=None, runner=None, history=None, busy=None):
                 name_match.group(1) if name_match else "")
         if known_name and announced and announced != known_name:
             continue  # same address, different name: stay out
-        candidates.append((int(match.group(1)), mac))
+        # Seen phones first (real RSSI), unseen paired phones
+        # after: still one attempt only, then backoff.
+        candidates.append((rssi if rssi is not None else -999,
+                           mac, rssi))
     if not candidates:
         return scan_every
-    rssi, mac = max(candidates)  # strongest signal, one attempt
+    _rank, mac, rssi = max(candidates)  # strongest, one attempt
     result = runner(["bluetoothctl", "connect", mac], 20)
     connected_now = mac in _devices((runner(
         ["bluetoothctl", "devices", "Connected"], 10)
         or _Empty()).stdout)
-    if connected_now:
+    # The board exposes no connectable profile, so BlueZ may
+    # report profile-unavailable right after the authenticated
+    # link and service discovery succeeded, then drop the link.
+    # That still proves the known phone answered nearby.
+    output = ((getattr(result, "stdout", "") or "") + " " +
+              (getattr(result, "stderr", "") or "")).lower()
+    link_opened = connected_now or "connected: yes" in output \
+        or "servicesresolved: yes" in output \
+        or "connection successful" in output
+    if link_opened:
         _reconnect_failures.pop(mac, None)
-        log("known paired phone reconnected ..%s, RSSI %d dBm, "
-            "file service available" % (mac[-5:], rssi))
+        log("known paired phone link opened ..%s, RSSI %s, "
+            "file service available" % (
+                mac[-5:], ("%d dBm" % rssi) if rssi is not None
+                else "not seen in scan"))
         return scan_every
     failures = _reconnect_failures.get(mac, 0) + 1
     _reconnect_failures[mac] = failures

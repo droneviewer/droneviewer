@@ -171,7 +171,7 @@ def test_bluetooth_complete_name():
         manager._ble_announce_worker("droneviewer client Box")
     finally:
         manager.run, manager.stream_active = old_run, old_stream
-    assert ["btmgmt", "add-adv", "-c", "-g", "-m", "-d",
+    assert ["btmgmt", "add-adv", "-g", "-m", "-d",
             manager._bt_adv_data(), "1"] in calls, calls
     assert ["btmgmt", "advertising", "off"] in calls, calls
     assert ["btmgmt", "advertising", "on"] not in calls, calls

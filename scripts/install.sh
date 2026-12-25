@@ -161,6 +161,13 @@ ExecStart=
 ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp
 EOF
 grep -q '^Class =' /etc/bluetooth/main.conf || sed -i '/^\[General\]/a Class = 0x020100' /etc/bluetooth/main.conf
+# Association toujours acceptee, y compris re-association quand
+# le telephone a oublie la carte mais pas l'inverse (residuel).
+if grep -q '^JustWorksRepairing =' /etc/bluetooth/main.conf; then
+  sed -i 's/^JustWorksRepairing =.*/JustWorksRepairing = always/' /etc/bluetooth/main.conf
+else
+  sed -i '/^\[General\]/a JustWorksRepairing = always' /etc/bluetooth/main.conf
+fi
 # Bouton PWR proprietaire de la touche (button.py) : logind ignore Power.
 mkdir -p /etc/systemd/logind.conf.d /etc/systemd/journald.conf.d
 cat > /etc/systemd/logind.conf.d/droneviewer.conf <<'EOF'

@@ -96,8 +96,9 @@ apparente est assumée et nécessaire. Elle est bornée :
   fichier sur ce téléphone.
   Hors flux et hors récupération, une reconnexion automatique
   bornée peut rouvrir le lien d'un téléphone encore appairé,
-  connu de l'historique local, vu à proximité avec un signal
-  suffisant, au nom cohérent et annonçant le service fichier :
+  connu de l'historique local, au nom cohérent et annonçant le
+  service fichier, invisible au balayage ou vu avec un signal
+  suffisant :
   balayage court espacé de plusieurs minutes, un essai, attente
   croissante jusqu'à une heure après échecs. Elle n'envoie aucun
   fichier, n'ouvre aucune fenêtre et ne crée aucun temporaire ;

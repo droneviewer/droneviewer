@@ -546,6 +546,39 @@ assert bt_agent.reconnect_once(
     runner=fake_bt_runner, history=known_history,
     busy=True) == 60
 assert bt_calls == [], bt_calls
+# Telephone appaire invisible au balayage (cas Android reel) :
+# un essai direct borne a son adresse connue reste permis, et
+# profile-unavailable apres lien authentifie compte comme lien
+# ouvert, pas comme echec a backoff.
+bt_connected["ok"] = False
+bt_calls.clear()
+def fake_bt_runner_unseen(cmd, timeout=10):
+    bt_calls.append(cmd)
+    if cmd == ["bluetoothctl", "devices", "Paired"]:
+        return BtResult("Device %s Pixel de test\n" % PHONE)
+    if cmd == ["bluetoothctl", "devices", "Connected"]:
+        return BtResult("")
+    if cmd == ["bluetoothctl", "devices"]:
+        return BtResult("Device %s Pixel de test\n" % PHONE)
+    if cmd == ["bluetoothctl", "info", PHONE]:
+        return BtResult("Name: Pixel de test\nPaired: yes\n"
+                        "Bonded: yes\nUUID: OBEX Object Push "
+                        "(00001105-0000-1000-8000-00805f9b34fb)\n")
+    if cmd == ["bluetoothctl", "connect", PHONE]:
+        return BtResult("Device Connected: yes\n"
+                        "Device ServicesResolved: yes\n"
+                        "Failed to connect: "
+                        "br-connection-profile-unavailable\n", 1)
+    return BtResult()
+bt_agent._reconnect_failures.clear()
+assert bt_agent.reconnect_once(
+    runner=fake_bt_runner_unseen, history=known_history,
+    busy=False) == 300
+assert ["bluetoothctl", "connect", PHONE] in bt_calls, bt_calls
+install_text = open("scripts/install.sh").read()
+ansible_text = open("roles/base/tasks/main.yml").read()
+assert "JustWorksRepairing = always" in install_text
+assert "JustWorksRepairing = always" in ansible_text
 print("Reconnexion Bluetooth connue bornee OK.")
 
 # Partage Internet en mode AP : le téléphone qui partage sa

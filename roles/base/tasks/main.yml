@@ -54,6 +54,13 @@
     line: "Class = 0x020100"
     insertafter: "^\\[General\\]"
   notify: restart bluetooth
+- name: Bluetooth association et re-association toujours acceptees
+  ansible.builtin.lineinfile:
+    path: /etc/bluetooth/main.conf
+    regexp: "^JustWorksRepairing ="
+    line: "JustWorksRepairing = always"
+    insertafter: "^\\[General\\]"
+  notify: restart bluetooth
 - name: OBEX utilisateur desactive, envoi fichier direct RFCOMM
   ansible.builtin.command: systemctl --global disable obex.service
   changed_when: false

@@ -584,7 +584,12 @@ def _ble_announce_worker(label):
         # advertisement: left on, its ten-character short name
         # competes with the complete name in the phone search.
         run(["btmgmt", "rm-adv", str(BT_ADV_INSTANCE)], timeout=5)
-        added = run(["btmgmt", "add-adv", "-c", "-g", "-m",
+        # Non-connectable BLE: it only carries the complete name.
+        # Pairing itself stays classic Bluetooth, where the
+        # permanent agent accepts every request automatically;
+        # a connectable BLE announcement invites phones into a
+        # GATT pairing the board has no service for.
+        added = run(["btmgmt", "add-adv", "-g", "-m",
                      "-d", _bt_adv_data(), str(BT_ADV_INSTANCE)],
                     timeout=5)
         if added and added.returncode == 0:

@@ -318,15 +318,16 @@ pas en touchant droneviewer dans la liste Android.
 
 Hors flux et hors récupération, la carte peut aussi rouvrir
 d'elle-même la connexion Bluetooth d'un téléphone déjà associé,
-encore appairé, connu de son historique local, vu à proximité
-avec un signal suffisant et annonçant le service d'envoi de
-fichier. Cela réduit les manipulations et permet d'afficher un
+encore appairé, connu de son historique local et annonçant le
+service d'envoi de fichier. Un téléphone appairé invisible au
+balayage, cas fréquent sous Android, peut être sollicité
+une fois à son adresse connue ; vu trop loin, il est écarté. Cela réduit les manipulations et permet d'afficher un
 vrai signal dans la barre de statut, sans rien envoyer : aucun
 fichier, aucune fenêtre de récupération, aucun mot de passe.
 Le balayage est court et espacé de plusieurs minutes, un seul
 essai de connexion est fait, puis l'attente grandit après les
 échecs, jusqu'à une heure. Un appareil inconnu, désappairé,
-trop loin, au nom incohérent ou sans service fichier n'est
+vu trop loin, au nom incohérent ou sans service fichier n'est
 jamais sollicité ainsi.
 
 Le choix du téléphone repose sur un score interne, jamais
