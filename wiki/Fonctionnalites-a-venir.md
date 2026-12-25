@@ -181,9 +181,20 @@ mauvaise. Les seuils sont propres à chaque indicateur : processeur
 orange dès 60 % et rouge dès 85 %, mémoire orange dès 70 % et rouge
 dès 90 %, charge orange dès 0,7 par cœur et rouge au-delà de 1 par
 cœur, Wi-Fi orange sous 60 % et rouge sous 35 %, batterie orange
-sous 40 % et rouge sous 20 %, Bluetooth rouge s'il est bloqué ou
-absent. Une mesure inconnue, comme la batterie non mesurée, reste
-neutre plutôt que colorée.
+sous 40 % et rouge sous 20 %. Une mesure inconnue, comme la
+batterie non mesurée, reste neutre plutôt que colorée.
+
+Bluetooth ne se résume pas à marche ou arrêt. Sans appareil lié,
+il n'existe aucun signal à mesurer sans lancer un scan, ce que la
+barre ne fait jamais : elle affiche alors « prêt », le nombre
+d'appareils liés, la visibilité, les erreurs du contrôleur et
+l'activité en événements par minute, relevés dans les compteurs
+du noyau. Quand un appareil est lié, la jauge devient le signal
+réel du lien le plus faible, en dBm et en pourcentage, orange
+sous 60 % et rouge sous 35 % comme le Wi-Fi. Bluetooth est rouge
+s'il est bloqué, absent ou arrêté, orange s'il n'est plus visible
+ou connectable, ou si des erreurs nouvelles apparaissent. Aucune
+adresse ni aucun nom d'appareil n'est affiché ni conservé.
 
 ### Collecte sans pénaliser le métier
 
@@ -192,8 +203,11 @@ secondes, ou deux secondes en temps réel ; tous les navigateurs
 lisent le même résultat. Il n'y a aucune commande externe par
 spectateur ni par actualisation. Les sources sont les compteurs
 système déjà présents : processeur et mémoire dans `/proc`, charge
-moyenne, état Wi-Fi et Bluetooth résumé dans `/proc` et `/sys`, et
-état du flux déjà publié par le gestionnaire. Sans jauge matérielle
+moyenne, état Wi-Fi dans `/proc`, état et compteurs Bluetooth du
+noyau, et état du flux déjà publié par le gestionnaire. Seule
+exception bornée : si un appareil Bluetooth est déjà lié, son
+signal est relu au plus toutes les trente secondes, sans scan et
+sans conserver son adresse ni son nom. Sans jauge matérielle
 ni calibration, la batterie reste affichée comme non mesurée plutôt
 qu'avec un pourcentage inventé.
 

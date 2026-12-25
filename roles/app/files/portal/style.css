@@ -209,25 +209,27 @@ main.admin button.danger { background: #8c2f26; }
 .muted { color: #9aa7b4; font-size: .92rem; }
 .state-grid { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; }
 
-body.dv-statusbar-on{padding-top:calc(2.2rem + env(safe-area-inset-top))}
-body.dv-statusbar-on #coin{top:calc(2.25rem + env(safe-area-inset-top))}
+body.dv-statusbar-on{padding-top:calc(2.45rem + env(safe-area-inset-top))}
+body.dv-statusbar-on #coin{top:calc(2.5rem + env(safe-area-inset-top))}
 .dv-statusbar{position:fixed;top:0;left:0;right:0;z-index:60;
 box-sizing:border-box;width:100%;display:flex;align-items:center;
-gap:.45rem;min-height:calc(1.65rem + env(safe-area-inset-top));
-padding:calc(.18rem + env(safe-area-inset-top))
+gap:.45rem;min-height:calc(1.85rem + env(safe-area-inset-top));
+padding:calc(.24rem + env(safe-area-inset-top))
  max(.55rem,env(safe-area-inset-right)) .18rem
  max(.55rem,env(safe-area-inset-left));border-radius:0;border:0;
 border-bottom:1px solid rgba(255,255,255,.24);
 background:rgba(8,12,17,.88);color:#dbe7f2;
-font:600 .72rem/1.15 system-ui,-apple-system,sans-serif;
+font:600 .8rem/1.15 system-ui,-apple-system,sans-serif;
 white-space:nowrap;transition:opacity .35s,transform .35s}
 .dv-statusbar[hidden]{display:none!important}
 .dv-statusbar.dv-status-hidden{opacity:0;pointer-events:none;
 transform:translateY(-100%)}
 .dv-status-side{display:flex;align-items:center;gap:.42rem;min-width:0}
 .dv-status-left{margin-right:auto}.dv-status-right{margin-left:auto}
-.dv-status-item{display:inline-flex;align-items:center;gap:.16rem}
-.dv-status-icon{font-size:.82rem;line-height:1}
+.dv-status-item{display:inline-flex;align-items:center;gap:.2rem}
+.dv-status-icon{font-size:.95rem;line-height:1}
+.dv-bt-icon{width:.82em;height:1.05em;display:block;flex:none}
+.dv-status-tile .dv-bt-icon{width:1.15rem;height:1.5rem}
 .dv-status-onair{color:#8fa3b5;letter-spacing:.06em;font-weight:800}
 .dv-status-onair.on{color:#fff}
 .dv-status-onair .dv-status-dot{width:.5rem;height:.5rem;border-radius:50%;
@@ -242,7 +244,7 @@ box-shadow:0 0 0 .18rem rgba(239,68,68,.22)}
 .dv-status-toggle{margin-left:.1rem;padding:.05rem .3rem;border:0;
 background:none;color:inherit;font:inherit;font-size:.8rem;cursor:pointer}
 .dv-status-toggle:focus-visible{outline:2px solid #7db8ff;outline-offset:1px}
-.dv-status-panel{position:fixed;top:calc(1.65rem + env(safe-area-inset-top));
+.dv-status-panel{position:fixed;top:calc(1.85rem + env(safe-area-inset-top));
 left:0;right:0;z-index:59;box-sizing:border-box;width:100%;
 background:rgba(8,12,17,.96);color:#dbe7f2;border-radius:0;
 border-bottom:1px solid rgba(255,255,255,.24);
@@ -266,7 +268,7 @@ background:none;color:inherit;font:inherit;cursor:pointer}
 @media(max-width:430px){.dv-statusbar{gap:.3rem;
 padding-right:max(.42rem,env(safe-area-inset-right));
 padding-left:max(.42rem,env(safe-area-inset-left));
-font-size:.66rem}.dv-status-side{gap:.3rem}}
+font-size:.74rem}.dv-status-side{gap:.3rem}}
 
 /* Barre de statut : plaquee bord a bord en haut, controles dessous.
    Masquee en SBS et au repos comme les autres commandes. */
@@ -274,7 +276,7 @@ body.sbs #dvStatusbar,body.sbs #dvStatusPanel{display:none!important}
 body.idle #dvStatusbar{opacity:0;pointer-events:none}
 body.idle #dvStatusPanel{display:none!important}
 body.dv-statusbar-on #status{
-  padding-top:calc(2.35rem + env(safe-area-inset-top))}
+  padding-top:calc(2.6rem + env(safe-area-inset-top))}
 body.dv-statusbar-on #topRight,
 body.dv-statusbar-on #debugIndicator{
-  margin-top:calc(2.35rem + env(safe-area-inset-top))}
+  margin-top:calc(2.6rem + env(safe-area-inset-top))}

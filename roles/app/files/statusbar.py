@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """Barre de statut sobre, partagee portail et administration.
 
-Collecte volontairement pauvre : /proc, /sys et l'etat volatile
-deja publie par le gestionnaire. Aucune commande externe, aucun
-SSID, aucune adresse, aucun nom Bluetooth. Le resultat est mis
-en cache et partage par tous les navigateurs ; le temps reel est
+Collecte volontairement pauvre : /proc, /sys, compteurs HCI du
+noyau et etat volatile deja publie par le gestionnaire. Aucun
+SSID, aucune adresse ni aucun nom Bluetooth ne sortent : si un
+appareil est lie, seul son RSSI agrege est lu, sans scan. Le
+resultat est mis en cache et partage par tous les navigateurs ; le temps reel est
 borne a deux secondes et reste deconseille dans l'administration.
 La batterie n'est pas inventee : sans jauge ni calibration, elle
 est annoncee comme non mesuree.
 """
+import fcntl
 import json
 import os
+import re
+import socket
+import struct
+import subprocess
 import threading
 import time
 
@@ -20,28 +26,31 @@ CONF = dvconfig.CONF
 REFRESH_CHOICES = (30, 60, 2)  # 2 = temps reel borne, deconseille
 DISPLAY_CHOICES = ("persistent", "auto")
 _lock = threading.Lock()
-_cache = {"ts": 0.0, "ttl": 0.0, "data": None, "cpu": None}
+_cache = {"ts": 0.0, "ttl": 0.0, "data": None, "cpu": None,
+          "bluetooth": None, "bluetooth_rssi": None}
 
 CSS = """
-body.dv-statusbar-on{padding-top:calc(2.2rem + env(safe-area-inset-top))}
-body.dv-statusbar-on #coin{top:calc(2.25rem + env(safe-area-inset-top))}
+body.dv-statusbar-on{padding-top:calc(2.45rem + env(safe-area-inset-top))}
+body.dv-statusbar-on #coin{top:calc(2.5rem + env(safe-area-inset-top))}
 .dv-statusbar{position:fixed;top:0;left:0;right:0;z-index:60;
 box-sizing:border-box;width:100%;display:flex;align-items:center;
-gap:.45rem;min-height:calc(1.65rem + env(safe-area-inset-top));
-padding:calc(.18rem + env(safe-area-inset-top))
+gap:.45rem;min-height:calc(1.85rem + env(safe-area-inset-top));
+padding:calc(.24rem + env(safe-area-inset-top))
  max(.55rem,env(safe-area-inset-right)) .18rem
  max(.55rem,env(safe-area-inset-left));border-radius:0;border:0;
 border-bottom:1px solid rgba(255,255,255,.24);
 background:rgba(8,12,17,.88);color:#dbe7f2;
-font:600 .72rem/1.15 system-ui,-apple-system,sans-serif;
+font:600 .8rem/1.15 system-ui,-apple-system,sans-serif;
 white-space:nowrap;transition:opacity .35s,transform .35s}
 .dv-statusbar[hidden]{display:none!important}
 .dv-statusbar.dv-status-hidden{opacity:0;pointer-events:none;
 transform:translateY(-100%)}
 .dv-status-side{display:flex;align-items:center;gap:.42rem;min-width:0}
 .dv-status-left{margin-right:auto}.dv-status-right{margin-left:auto}
-.dv-status-item{display:inline-flex;align-items:center;gap:.16rem}
-.dv-status-icon{font-size:.82rem;line-height:1}
+.dv-status-item{display:inline-flex;align-items:center;gap:.2rem}
+.dv-bt-icon{width:.82em;height:1.05em;display:block;flex:none}
+.dv-status-tile .dv-bt-icon{width:1.15rem;height:1.5rem}
+.dv-status-icon{font-size:.95rem;line-height:1}
 .dv-status-onair{color:#8fa3b5;letter-spacing:.06em;font-weight:800}
 .dv-status-onair.on{color:#fff}
 .dv-status-onair .dv-status-dot{width:.5rem;height:.5rem;border-radius:50%;
@@ -56,7 +65,7 @@ box-shadow:0 0 0 .18rem rgba(239,68,68,.22)}
 .dv-status-toggle{margin-left:.1rem;padding:.05rem .3rem;border:0;
 background:none;color:inherit;font:inherit;font-size:.8rem;cursor:pointer}
 .dv-status-toggle:focus-visible{outline:2px solid #7db8ff;outline-offset:1px}
-.dv-status-panel{position:fixed;top:calc(1.65rem + env(safe-area-inset-top));
+.dv-status-panel{position:fixed;top:calc(1.85rem + env(safe-area-inset-top));
 left:0;right:0;z-index:59;box-sizing:border-box;width:100%;
 background:rgba(8,12,17,.96);color:#dbe7f2;border-radius:0;
 border-bottom:1px solid rgba(255,255,255,.24);
@@ -80,7 +89,7 @@ background:none;color:inherit;font:inherit;cursor:pointer}
 @media(max-width:430px){.dv-statusbar{gap:.3rem;
 padding-right:max(.42rem,env(safe-area-inset-right));
 padding-left:max(.42rem,env(safe-area-inset-left));
-font-size:.66rem}.dv-status-side{gap:.3rem}}
+font-size:.74rem}.dv-status-side{gap:.3rem}}
 """
 
 HTML = """
@@ -98,7 +107,7 @@ HTML = """
   title="Aucun flux en cours"><span class="dv-status-dot"></span>ON AIR</span>
  <span class="dv-status-side dv-status-right">
   <span class="dv-status-item" id="dvStatusBt" title="Bluetooth">
-   <span class="dv-status-icon" aria-hidden="true">ᛒ</span><span>—</span></span>
+   <span class="dv-status-icon" aria-hidden="true"><svg class="dv-bt-icon" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v26M12 3l8 7-8 6 8 6-8 7M12 16L4 9m8 7l-8 7"/></svg></span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusWifi" title="Wi-Fi">
    <span class="dv-status-icon" aria-hidden="true">⌁</span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusBattery"
@@ -117,7 +126,7 @@ HTML = """
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">▤</span><span><b>Mémoire vive</b><span id="dvDetailRam">—</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">≋</span><span><b>Charge système</b><span id="dvDetailLoad">—</span></span></div>
   <div class="dv-status-tile" id="dvDetailOnAirTile" hidden><span class="dv-status-icon" aria-hidden="true">●</span><span><b>Diffusion</b><span id="dvDetailOnAir">Aucun flux en cours</span></span></div>
-  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">ᛒ</span><span><b>Bluetooth</b><span id="dvDetailBt">—</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-bt-icon" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v26M12 3l8 7-8 6 8 6-8 7M12 16L4 9m8 7l-8 7"/></svg></span><span><b>Bluetooth</b><span id="dvDetailBt">—</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">⌁</span><span><b>Wi-Fi</b><span id="dvDetailWifi">—</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">▭</span><span><b>Batterie</b><span id="dvDetailBattery">Non mesurée</span></span></div>
  </div>
@@ -289,8 +298,110 @@ def _wifi(board):
             "detail": detail}
 
 
-def _bluetooth():
-    """Presence et blocage radio via sysfs, sans nom ni adresse."""
+def _parse_hci_devinfo(raw):
+    """Champs utiles de HCIGETDEVINFO, sans adresse ni nom.
+
+    La structure noyau hci_dev_info place les drapeaux a
+    l'octet 16 et les dix compteurs hci_dev_stats a l'octet 52 :
+    erreurs reception/emission, commandes, evenements, ACL,
+    SCO, octets recus et emis. Seuls drapeaux, erreurs et
+    evenements servent ici.
+    """
+    if len(raw) < 92:
+        return None
+    flags = struct.unpack_from("I", raw, 16)[0]
+    stats = struct.unpack_from("10I", raw, 52)
+    return {
+        "up": bool(flags & 0x01),
+        "running": bool(flags & 0x04),
+        "connectable": bool(flags & 0x08),   # PSCAN
+        "discoverable": bool(flags & 0x10),  # ISCAN
+        "errors": stats[0] + stats[1],
+        "events": stats[3],
+        "bytes": stats[8] + stats[9],
+    }
+
+
+def _hci_snapshot():
+    """Etat et connexions HCI en lecture seule, sans scan.
+
+    Deux ioctl bornes sur hci0 : informations du controleur et
+    nombre de connexions. Aucune adresse n'est conservee, le
+    descripteur est ferme aussitot et tout echec rend None pour
+    retomber sur l'etat sysfs sobre.
+    """
+    if not hasattr(socket, "AF_BLUETOOTH"):
+        return None
+    try:
+        sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW,
+                             socket.BTPROTO_HCI)
+    except OSError:
+        return None
+    try:
+        raw = bytearray(96)
+        struct.pack_into("H", raw, 0, 0)
+        fcntl.ioctl(sock.fileno(), 0x800448D3, raw, True)  # HCIGETDEVINFO
+        info = _parse_hci_devinfo(bytes(raw))
+        if info is None:
+            return None
+        raw = bytearray(4 + 16 * 32)
+        struct.pack_into("HH", raw, 0, 0, 16)
+        fcntl.ioctl(sock.fileno(), 0x800448D4, raw, True)  # HCIGETCONNLIST
+        info["connected"] = min(16, struct.unpack_from("H", raw, 2)[0])
+        return info
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
+def _bluetooth_rssi(connected):
+    """RSSI du lien lie le plus faible, agrege sans identite.
+
+    Appele seulement si le noyau voit au moins une connexion,
+    au plus quatre appareils, resultat garde trente secondes.
+    Les adresses lues pour interroger BlueZ sont jetees dans
+    cette fonction ; aucun scan n'est lance, donc aucun appareil
+    de passage n'est reveille pour la barre de statut.
+    """
+    if not connected:
+        return None
+    now = time.monotonic()
+    cached = _cache.get("bluetooth_rssi")
+    if cached and now - cached[0] < 30.0:
+        return cached[1]
+    rssi = None
+    try:
+        out = subprocess.run(
+            ["bluetoothctl", "devices", "Connected"],
+            capture_output=True, text=True, timeout=1).stdout
+        addresses = re.findall(
+            r"^Device ([0-9A-Fa-f:]{17})\b", out, re.M)[:4]
+        values = []
+        for address in addresses:
+            info = subprocess.run(
+                ["bluetoothctl", "info", address],
+                capture_output=True, text=True, timeout=1).stdout
+            match = re.search(r"^\s*RSSI:\s*(-?\d+)", info, re.M)
+            if match:
+                values.append(int(match.group(1)))
+        if values:
+            rssi = min(values)
+    except (OSError, subprocess.TimeoutExpired):
+        rssi = None
+    _cache["bluetooth_rssi"] = (now, rssi)
+    return rssi
+
+
+def _bluetooth(previous=None):
+    """Mesure Bluetooth honnete, sans nom ni adresse.
+
+    Sans appareil lie, il n'existe pas de signal a mesurer sans
+    scanner, ce que la barre ne fera jamais : on affiche alors
+    l'etat reel du controleur, le nombre d'appareils lies, les
+    erreurs HCI et l'activite en evenements par minute. Avec un
+    appareil lie, le RSSI le plus faible donne une vraie jauge.
+    """
     present = os.path.isdir("/sys/class/bluetooth/hci0")
     blocked = False
     try:
@@ -302,11 +413,68 @@ def _bluetooth():
                 break
     except OSError:
         pass
-    active = present and not blocked
-    return {"active": active, "present": present,
-            "detail": ("actif" if active else
-                       "bloqué" if present else "absent")}
-
+    hci = _hci_snapshot() if present and not blocked else None
+    active = bool(present and not blocked
+                  and (hci is None or (hci["up"] and hci["running"])))
+    connected = hci["connected"] if hci else None
+    rssi = _bluetooth_rssi(connected) if active else None
+    percent = None
+    if rssi is not None and -100 < rssi < 0:
+        percent = round(max(0.0, min(100.0,
+                                     (rssi + 90.0) * 100.0 / 60.0)), 0)
+    now = time.monotonic()
+    errors_delta = None
+    activity = None
+    state = None
+    if hci:
+        state = (now, hci["errors"], hci["events"])
+        if previous:
+            elapsed = now - previous[0]
+            if elapsed >= 5.0 and hci["errors"] >= previous[1]:
+                errors_delta = hci["errors"] - previous[1]
+            if elapsed >= 5.0 and hci["events"] >= previous[2]:
+                activity = round((hci["events"] - previous[2])
+                                 * 60.0 / elapsed, 0)
+    ready = bool(active and hci and hci["discoverable"]
+                 and hci["connectable"])
+    if not present:
+        detail, compact, level = "absent", "off", "bad"
+    elif blocked:
+        detail, compact, level = "bloqué par le système", "off", "bad"
+    elif not active:
+        detail, compact, level = "arrêté", "off", "bad"
+    else:
+        parts = []
+        if connected:
+            parts.append("%d appareil(s) lié(s)" % connected)
+        elif connected == 0:
+            parts.append("prêt, aucun appareil lié")
+        else:
+            parts.append("actif")
+        if hci and hci["discoverable"]:
+            parts.append("visible")
+        if rssi is not None:
+            parts.append("signal %d dBm" % rssi)
+        if hci:
+            parts.append("%d erreur(s)" % hci["errors"])
+        if activity is not None:
+            parts.append("activité %.0f évén./min" % activity)
+        detail = ", ".join(parts)
+        compact = ("%d lié(s)" % connected if connected else "prêt")
+        if percent is not None and percent <= 34:
+            level = "bad"
+        elif (percent is not None and percent <= 59) or not ready \
+                or errors_delta:
+            level = "warn"
+        else:
+            level = "ok"
+    return {"active": active, "present": present, "ready": ready,
+            "connected": connected, "rssi": rssi, "percent": percent,
+            "errors": hci["errors"] if hci else None,
+            "errors_delta": errors_delta,
+            "activity_per_min": activity,
+            "compact": compact, "level": level, "detail": detail,
+            "_state": state}
 
 def _battery():
     """Jauge reelle si le materiel en expose une, sinon inconnu."""
@@ -340,6 +508,8 @@ def _collect(current_settings):
         load = round(os.getloadavg()[0], 2)
     except OSError:
         load = None
+    bluetooth = _bluetooth(_cache.get("bluetooth"))
+    _cache["bluetooth"] = bluetooth.pop("_state", None)
     stream = bool(board.get("stream_active"))
     demo_active = bool(demo.get("active") or demo.get("running"))
     return {
@@ -355,7 +525,7 @@ def _collect(current_settings):
         "on_air_detail": ("flux en cours" if stream else
                           "démo en cours" if demo_active else
                           "aucun flux en cours"),
-        "bluetooth": _bluetooth(),
+        "bluetooth": bluetooth,
         "wifi": _wifi(board),
         "battery": _battery(),
         "collected_at": int(time.time()),
@@ -446,7 +616,9 @@ set('dvStatusLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2),'Charge système sur 1 minute');
 var air=document.getElementById('dvStatusOnAir');
 air.hidden=!d.on_air;air.classList.toggle('on',!!d.on_air);air.title=d.on_air_detail||'';var airTile=document.getElementById('dvDetailOnAirTile');if(airTile)airTile.hidden=!d.on_air;
-var bt=d.bluetooth||{};set('dvStatusBt',bt.active?'on':'off',
+var bt=d.bluetooth||{};set('dvStatusBt',
+bt.percent===null||bt.percent===undefined?
+(bt.compact||(bt.active?'prêt':'off')):pct(bt.percent),
 'Bluetooth '+(bt.detail||''),!bt.active);
 var wifi=d.wifi||{};set('dvStatusWifi',pct(wifi.percent),
 'Wi-Fi '+(wifi.detail||''),!wifi.mode);
@@ -458,8 +630,7 @@ detail('dvDetailLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2)+' sur 1 minute');
 detail('dvDetailOnAir',d.on_air?
 (d.on_air_detail||'Flux en cours'):'Aucun flux en cours');
-detail('dvDetailBt',(bt.active?'Actif':'Inactif')+
-(bt.detail?' — '+bt.detail:''));
+detail('dvDetailBt',bt.detail||(bt.active?'Actif':'Inactif'));
 detail('dvDetailWifi',pct(wifi.percent)+
 (wifi.detail?' — '+wifi.detail:''));
 detail('dvDetailBattery',bat.measured?pct(bat.percent):
@@ -472,8 +643,10 @@ var loadRatio=(d.load1===null||d.load1===undefined)?null:
 d.load1/Math.max(1,d.cpu_count||1);
 level('dvStatusLoad',lowGood(loadRatio,0.7,1.01));
 level('dvDetailLoad',lowGood(loadRatio,0.7,1.01));
-level('dvStatusBt',bt.active?'dv-ok':'dv-bad');
-level('dvDetailBt',bt.active?'dv-ok':'dv-bad');
+var btLevel=bt.level==='ok'?'dv-ok':bt.level==='warn'?'dv-warn':
+bt.level==='bad'?'dv-bad':'';
+level('dvStatusBt',btLevel);
+level('dvDetailBt',btLevel);
 level('dvStatusWifi',wifi.mode?highGood(wifi.percent,59,34):'dv-bad');
 level('dvDetailWifi',wifi.mode?highGood(wifi.percent,59,34):'dv-bad');
 level('dvStatusBattery',bat.measured?highGood(bat.percent,39,19):'');

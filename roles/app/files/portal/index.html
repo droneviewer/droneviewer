@@ -132,7 +132,7 @@ window.__dvDebugClientId = "c" + Math.random().toString(36).slice(2, 12);
   title="Aucun flux en cours"><span class="dv-status-dot"></span>ON AIR</span>
  <span class="dv-status-side dv-status-right">
   <span class="dv-status-item" id="dvStatusBt" title="Bluetooth">
-   <span class="dv-status-icon" aria-hidden="true">ᛒ</span><span>—</span></span>
+   <span class="dv-status-icon" aria-hidden="true"><svg class="dv-bt-icon" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v26M12 3l8 7-8 6 8 6-8 7M12 16L4 9m8 7l-8 7"/></svg></span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusWifi" title="Wi-Fi">
    <span class="dv-status-icon" aria-hidden="true">⌁</span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusBattery"
@@ -151,7 +151,7 @@ window.__dvDebugClientId = "c" + Math.random().toString(36).slice(2, 12);
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">▤</span><span><b>Mémoire vive</b><span id="dvDetailRam">—</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">≋</span><span><b>Charge système</b><span id="dvDetailLoad">—</span></span></div>
   <div class="dv-status-tile" id="dvDetailOnAirTile" hidden><span class="dv-status-icon" aria-hidden="true">●</span><span><b>Diffusion</b><span id="dvDetailOnAir">Aucun flux en cours</span></span></div>
-  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">ᛒ</span><span><b>Bluetooth</b><span id="dvDetailBt">—</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-bt-icon" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v26M12 3l8 7-8 6 8 6-8 7M12 16L4 9m8 7l-8 7"/></svg></span><span><b>Bluetooth</b><span id="dvDetailBt">—</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">⌁</span><span><b>Wi-Fi</b><span id="dvDetailWifi">—</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">▭</span><span><b>Batterie</b><span id="dvDetailBattery">Non mesurée</span></span></div>
  </div>
@@ -1912,7 +1912,9 @@ set('dvStatusLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2),'Charge système sur 1 minute');
 var air=document.getElementById('dvStatusOnAir');
 air.hidden=!d.on_air;air.classList.toggle('on',!!d.on_air);air.title=d.on_air_detail||'';var airTile=document.getElementById('dvDetailOnAirTile');if(airTile)airTile.hidden=!d.on_air;
-var bt=d.bluetooth||{};set('dvStatusBt',bt.active?'on':'off',
+var bt=d.bluetooth||{};set('dvStatusBt',
+bt.percent===null||bt.percent===undefined?
+(bt.compact||(bt.active?'prêt':'off')):pct(bt.percent),
 'Bluetooth '+(bt.detail||''),!bt.active);
 var wifi=d.wifi||{};set('dvStatusWifi',pct(wifi.percent),
 'Wi-Fi '+(wifi.detail||''),!wifi.mode);
@@ -1924,8 +1926,7 @@ detail('dvDetailLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2)+' sur 1 minute');
 detail('dvDetailOnAir',d.on_air?
 (d.on_air_detail||'Flux en cours'):'Aucun flux en cours');
-detail('dvDetailBt',(bt.active?'Actif':'Inactif')+
-(bt.detail?' — '+bt.detail:''));
+detail('dvDetailBt',bt.detail||(bt.active?'Actif':'Inactif'));
 detail('dvDetailWifi',pct(wifi.percent)+
 (wifi.detail?' — '+wifi.detail:''));
 detail('dvDetailBattery',bat.measured?pct(bat.percent):
@@ -1938,8 +1939,10 @@ var loadRatio=(d.load1===null||d.load1===undefined)?null:
 d.load1/Math.max(1,d.cpu_count||1);
 level('dvStatusLoad',lowGood(loadRatio,0.7,1.01));
 level('dvDetailLoad',lowGood(loadRatio,0.7,1.01));
-level('dvStatusBt',bt.active?'dv-ok':'dv-bad');
-level('dvDetailBt',bt.active?'dv-ok':'dv-bad');
+var btLevel=bt.level==='ok'?'dv-ok':bt.level==='warn'?'dv-warn':
+bt.level==='bad'?'dv-bad':'';
+level('dvStatusBt',btLevel);
+level('dvDetailBt',btLevel);
 level('dvStatusWifi',wifi.mode?highGood(wifi.percent,59,34):'dv-bad');
 level('dvDetailWifi',wifi.mode?highGood(wifi.percent,59,34):'dv-bad');
 level('dvStatusBattery',bat.measured?highGood(bat.percent,39,19):'');

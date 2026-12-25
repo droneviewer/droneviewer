@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Barre de statut : reglages, cache et integration sobre."""
 import os
+import struct
 import sys
 import tempfile
 
@@ -34,6 +35,41 @@ with tempfile.TemporaryDirectory() as tmp:
         pass
     else:
         raise AssertionError("actualisation libre acceptee")
+
+# Mesure Bluetooth : parsing HCI sans identite, jauge RSSI
+# seulement quand un appareil est lie, sinon etat reel honnete.
+raw = bytearray(96)
+struct.pack_into("I", raw, 16, 0x1D)  # up, running, PSCAN, ISCAN
+struct.pack_into("10I", raw, 52, 1, 2, 214, 214, 0, 0, 0, 0, 2441, 35382)
+info = statusbar._parse_hci_devinfo(bytes(raw))
+assert info == {"up": True, "running": True, "connectable": True,
+                "discoverable": True, "errors": 3, "events": 214,
+                "bytes": 37823}
+assert statusbar._parse_hci_devinfo(b"court") is None
+saved_hci = statusbar._hci_snapshot
+saved_rssi = statusbar._bluetooth_rssi
+try:
+    statusbar._hci_snapshot = lambda: dict(
+        info, connected=0, errors=0, events=100)
+    statusbar._bluetooth_rssi = lambda connected: None
+    bt = statusbar._bluetooth()
+    # Sur une machine sans hci0, present vaut False : on ne teste
+    # alors que la forme, jamais un faux "pret".
+    assert bt["percent"] is None and bt["rssi"] is None
+    assert bt["compact"] in ("prêt", "off")
+    assert "actif" not in bt["detail"].lower() or "prêt" in bt["detail"]
+    statusbar._hci_snapshot = lambda: dict(
+        info, connected=2, errors=0, events=100)
+    statusbar._bluetooth_rssi = lambda connected: -60
+    bt = statusbar._bluetooth()
+    if bt["present"]:
+        assert bt["percent"] == 50 and bt["level"] == "warn"
+        assert "signal -60 dBm" in bt["detail"]
+        assert "2 appareil(s) lié(s)" in bt["detail"]
+finally:
+    statusbar._hci_snapshot = saved_hci
+    statusbar._bluetooth_rssi = saved_rssi
+assert "_state" not in str(statusbar.payload().get("bluetooth", {}))
 
 admin = open("roles/app/files/admin.py").read()
 portal = open("roles/app/files/portal.py").read()
@@ -85,3 +121,16 @@ for needle in ("dv-ok", "dv-warn", "dv-bad", "lowGood", "highGood"):
     assert needle in index, needle
 assert "cpu_count" in open("roles/app/files/statusbar.py").read()
 print("barre de statut : OK")
+
+# Icone Bluetooth standard en SVG, barre un peu plus lisible.
+for text in (statusbar.HTML, index):
+    assert 'class="dv-bt-icon"' in text
+    assert "M12 3v26" in text
+    assert "ᛒ" not in text
+for css in (statusbar.CSS, style):
+    assert "font:600 .8rem/1.15" in css
+    assert "min-height:calc(1.85rem" in css
+    assert ".dv-bt-icon" in css
+for needle in ("bt.compact", "bt.percent", "btLevel", "bt.detail"):
+    assert needle in statusbar.script("status.json"), needle
+    assert needle in index, needle
