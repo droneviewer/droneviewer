@@ -997,6 +997,47 @@ async function refreshCastVisibility() {
    (Systeme > Debug), desactive par defaut. Un clic copie les
    journaux de cette page dans le presse-papiers. */
 const btnDebugLogs = document.getElementById("btnDebugLogs");
+let debugLogsArea = null;  // zone manuelle si copie refusee
+
+/* Copie synchrone, dans le geste du clic. Indispensable en
+   HTTP local, ou navigator.clipboard n'existe pas, et sur les
+   navigateurs qui refusent une copie lancee apres un await,
+   hors du geste direct. Retourne vrai seulement si la
+   selection entiere a ete copiee. */
+function copyTextSync(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.readOnly = true;  // pas de clavier virtuel sur telephone
+  // Presque invisible mais pas a opacite nulle : certains
+  // navigateurs mobiles refusent de copier depuis un element
+  // completement invisible.
+  ta.style.cssText = "position:fixed;top:0;left:0;width:2em;" +
+    "height:2em;padding:0;border:0;opacity:0.01;font-size:16px";
+  document.body.appendChild(ta);
+  // L'evenement copy impose le contenu exact : meme si la
+  // selection du navigateur se revelait vide ou partielle,
+  // le presse-papiers recoit le texte entier, jamais du vide.
+  const onCopy = (e) => {
+    e.clipboardData.setData("text/plain", text);
+    e.preventDefault();
+  };
+  document.addEventListener("copy", onCopy);
+  let copied = false;
+  try {
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    // Selection verifiee avant de copier : sans elle, certains
+    // navigateurs annoncent un succes en copiant du vide.
+    copied = ta.selectionStart === 0 &&
+      ta.selectionEnd === text.length &&
+      document.execCommand("copy");
+  } catch (e) { copied = false; }
+  document.removeEventListener("copy", onCopy);
+  ta.remove();
+  return copied;
+}
+
 async function copyDebugLogs() {
   const lines = ["droneviewer — logs client",
     new Date().toISOString(),
@@ -1004,29 +1045,41 @@ async function copyDebugLogs() {
       " protocole: " + location.protocol,
     ...(window.__dvLogs || [])];
   const text = lines.join("\n");
-  let copied = false;
-  try {
-    await navigator.clipboard.writeText(text);
-    copied = true;
-  } catch (e) {
-    const ta = document.createElement("textarea");
-    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta); ta.select();
-    try { copied = document.execCommand("copy"); }
-    catch (e2) { copied = false; }
-    if (!copied) {
-      // Honnete : rien n'est copie, texte laisse selectionne
-      // a l'ecran pour copie manuelle.
-      ta.style.opacity = "1"; ta.style.inset = "10%";
-      ta.style.width = "80%"; ta.style.height = "70%";
-      ta.style.zIndex = "99";
-      btnDebugLogs.textContent = "Copie impossible : sélectionnez";
-      return;
-    }
-    ta.remove();
+  if (debugLogsArea) {
+    debugLogsArea.remove(); debugLogsArea = null;
   }
-  btnDebugLogs.textContent = copied ? "Logs copiés" : "Copie impossible";
-  setTimeout(() => { btnDebugLogs.textContent = "Copier les logs"; }, 2000);
+  let method = "";
+  if (copyTextSync(text)) method = "selection";
+  else if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      method = "presse-papiers";
+    } catch (e) { method = ""; }
+  }
+  // Trace pour la copie suivante : voie utilisee, ou refus.
+  if (window.__dvLog) window.__dvLog("info",
+    "copie logs: " + (method || "refusee") +
+    " (" + text.length + " caracteres)");
+  if (method) {
+    btnDebugLogs.textContent = "Logs copiés";
+    setTimeout(() => {
+      btnDebugLogs.textContent = "Copier les logs";
+    }, 2000);
+    return;
+  }
+  // Honnete : rien n'est copie, texte laisse selectionne
+  // a l'ecran pour copie manuelle.
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.readOnly = true;
+  ta.style.cssText = "position:fixed;inset:10%;width:80%;" +
+    "height:70%;z-index:99;font-size:16px";
+  document.body.appendChild(ta);
+  debugLogsArea = ta;
+  ta.focus({ preventScroll: true });
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  btnDebugLogs.textContent = "Copie impossible : sélectionnez";
 }
 btnDebugLogs.addEventListener("click", copyDebugLogs);
 function refreshDebugVisibility() {
@@ -1181,16 +1234,26 @@ document.addEventListener("keydown", (e) => {
 });
 document.getElementById("btnCastCopy").addEventListener("click",
   async () => {
-    try {
-      await navigator.clipboard.writeText(castHlsUrl());
-      castText.textContent = "Lien TV copié.";
-    } catch (e) {
-      const range = document.createRange();
-      range.selectNodeContents(castUrlEl);
-      const sel = getSelection();
-      sel.removeAllRanges(); sel.addRange(range);
-      castText.textContent = "Lien sélectionné : copiez-le.";
+    // Meme voie que les logs : synchrone d'abord, car en HTTP
+    // local navigator.clipboard n'existe pas.
+    const url = castHlsUrl();
+    let copied = copyTextSync(url);
+    if (!copied && navigator.clipboard &&
+        navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch (e) { copied = false; }
     }
+    if (copied) {
+      castText.textContent = "Lien TV copié.";
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(castUrlEl);
+    const sel = getSelection();
+    sel.removeAllRanges(); sel.addRange(range);
+    castText.textContent = "Lien sélectionné : copiez-le.";
   });
 
 /* Analytics legeres (troubleshoot) : beacon ~1,5 Ko, heartbeat 15 s,
