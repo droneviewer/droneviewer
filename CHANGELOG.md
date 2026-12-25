@@ -9,12 +9,29 @@ d'usage réels — voir le processus de release dans le wiki.
 ## [Non publié]
 
 ### Corrigé
-- Case **Debug** de l'onglet Système : l'état coché persiste
-  après rechargement et le bouton public « Copier les logs »
-  paraît bien sur le portail. La ligne de configuration
-  commentée était relue sans retirer le commentaire, donc la
-  valeur activée n'était reconnue ni par l'administration ni
-  par le portail.
+- Debug navigateur : les journaux copiés à la main étaient
+  presque vides, même pendant la démo, car seuls le chargement
+  de page et les erreurs étaient instrumentés. La connexion
+  vidéo, la piste reçue, la lecture, la démo, les reconnexions
+  et les statistiques média sont désormais journalisées selon
+  la verbosité choisie.
+
+### Ajouté
+- Enregistrement **Debug** démarré et arrêté depuis l'onglet
+  Système, verbosité **Essentiel / Détaillé / Très détaillé**
+  à côté du bouton et applicable en cours de session. Le
+  portail affiche seulement « Debug en cours » ; les
+  navigateurs envoient leurs événements par lots Ajax à la
+  carte, sans copier-coller. Services droneviewer, système et
+  instantanés réseau (Wi-Fi, Bluetooth en nombres seulement, compteurs, résumé de sockets)
+  sont réunis sur la même horloge dans une petite base SQLite
+  éphémère en mémoire volatile, jamais sur la carte SD.
+  Vue administration filtrée par source, niveau et recherche,
+  marqueur d'instant T, téléchargements NDJSON et texte.
+  Plafonds durs : 4 Mio, 20 000 événements,
+  1 200 événements/min, arrêt automatique après 30 minutes,
+  collecteur basse priorité mesuré. Aucune capture de paquets,
+  sans IP, MAC, SSID, nom Bluetooth, secret, SDP ni candidat ICE.
 
 ### Sécurité et robustesse
 - API et RTSP de go2rtc en boucle locale seulement (RTMP et

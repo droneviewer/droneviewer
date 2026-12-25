@@ -7,38 +7,83 @@
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <link rel="stylesheet" href="style.css">
 <script>
-/* Journaux client pour le bouton debug (admin Systeme, desactive
-   par defaut) : erreurs et evenements de cette page seulement,
-   en memoire, aucun envoi, aucun mot de passe ni secret. */
-window.__dvLogs = [];
+/* Journal debug navigateur : file locale bornee, envoyee par lots
+   seulement si l'operateur demarre un enregistrement dans
+   l'administration. Le portail montre alors un indicateur, sans
+   bouton. Aucun mot de passe, jeton, SDP, candidat ICE, adresse
+   IP ou MAC ne doit entrer dans un message ; le serveur nettoie
+   encore une fois a la reception. */
+window.__dvDebugQueue = [];
+window.__dvDebugSeq = 0;
+window.__dvDebugDropped = 0;
+window.__dvDebugClientId = "c" + Math.random().toString(36).slice(2, 12);
 (function () {
   const t0 = Date.now();
-  const push = (kind, msg) => {
+  window.__dvDebugT0 = t0;
+  const clean = (msg) => String(msg == null ? "" : msg)
+    .replace(/https?:\/\/[^\s"']+/gi, (u) => {
+      try {
+        const x = new URL(u);
+        return x.protocol + "//[hôte]" + x.pathname;
+      } catch (e) { return "[url]"; }
+    })
+    .replace(/\b[^\s@]+@[^\s@]+\.[^\s@]+\b/g, "[email]")
+    .replace(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi, "[mac]")
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]")
+    .replace(/\b[A-Za-z0-9_+/=-]{32,}\b/g, "[jeton]")
+    .replace(/[\x00-\x1f\x7f]+/g, " ")
+    .replace(/\s+/g, " ").trim().slice(0, 500);
+  const push = (level, kind, msg) => {
     try {
-      const clean = String(msg == null ? "" : msg)
-        .replace(/https?:\/\/[^\s"']+/g, (u) => {
-          try { const x = new URL(u); return x.protocol + "//" + x.host + x.pathname; }
-          catch (e) { return "[url]"; } })
-        .slice(0, 500);
-      window.__dvLogs.push(
-        ((Date.now() - t0) / 1000).toFixed(1) + "s " + kind + " " + clean);
-      if (window.__dvLogs.length > 200) window.__dvLogs.shift();
+      window.__dvDebugQueue.push({
+        seq: ++window.__dvDebugSeq,
+        t_ms: Date.now() - t0,
+        level: [1, 2, 3].includes(level) ? level : 1,
+        kind: String(kind || "info").slice(0, 20),
+        message: clean(msg)
+      });
+      if (window.__dvDebugQueue.length > 300) {
+        window.__dvDebugQueue.shift();
+        window.__dvDebugDropped++;
+      }
     } catch (e) { /* jamais casser la page pour un journal */ }
   };
-  window.__dvLog = push;
+  window.__dvDebugEvent = push;
+  window.__dvLog = (kind, msg, level) => push(level || 1, kind, msg);
   for (const kind of ["error", "warn"]) {
     const orig = console[kind].bind(console);
-    console[kind] = (...args) => { push(kind, args.join(" ")); orig(...args); };
+    console[kind] = (...args) => {
+      push(1, kind, args.map(String).join(" "));
+      orig(...args);
+    };
   }
   window.addEventListener("error", (e) =>
-    push("error", (e.message || "erreur") + " @" +
-      String(e.filename || "").split("/").pop() + ":" + (e.lineno || "")));
+    push(1, "error", (e.message || "erreur") + " @" +
+      String(e.filename || "").split("/").pop() + ":" +
+      (e.lineno || "")));
   window.addEventListener("unhandledrejection", (e) =>
-    push("error", "promesse rejetee: " +
+    push(1, "error", "promesse rejetée: " +
       ((e.reason && e.reason.message) || e.reason || "")));
-  push("info", "page " + location.protocol + "//" + location.host +
-    location.pathname + " " + innerWidth + "x" + innerHeight +
-    " " + navigator.userAgent);
+  const ua = navigator.userAgent || "";
+  const browser = /Edg\//.test(ua) ? "Edge"
+    : /OPR\//.test(ua) ? "Opera"
+    : /Firefox\//.test(ua) ? "Firefox"
+    : /CriOS\/|Chrome\//.test(ua) ? "Chrome"
+    : /Safari\//.test(ua) ? "Safari" : "navigateur inconnu";
+  const os = /Android/.test(ua) ? "Android"
+    : /iPhone|iPad|iOS/.test(ua) ? "iOS"
+    : /Windows/.test(ua) ? "Windows"
+    : /Mac OS X|Macintosh/.test(ua) ? "macOS"
+    : /Linux/.test(ua) ? "Linux" : "OS inconnu";
+  push(1, "event",
+    "page protocole=" + location.protocol +
+    " chemin=" + location.pathname +
+    " viewport=" + innerWidth + "x" + innerHeight +
+    " navigateur=" + browser + " os=" + os +
+    " contexte_sécurisé=" + (window.isSecureContext ? "oui" : "non") +
+    " visibilité=" + document.visibilityState +
+    " en_ligne=" + (navigator.onLine ? "oui" : "non"));
+  push(2, "event", "user_agent=" + ua.slice(0, 180));
 })();
 </script>
 <script src="config.js"></script>
@@ -73,6 +118,7 @@ window.__dvLogs = [];
     </div>
   </nav>
   <div id="status"><span class="dot"></span><span id="statusText">Connexion à la vidéo…</span></div>
+  <div id="debugIndicator" role="status" hidden><span class="debug-dot"></span>Debug en cours</div>
   <p id="castHttpsNote" hidden>Cast simplifié en
     <a id="castHttpsLink" href="#">HTTPS</a></p>
   <nav id="hud" aria-label="Commandes">
@@ -84,7 +130,6 @@ window.__dvLogs = [];
        organisateur discret. Le bouton Cast n'apparait qu'en mode
        Wi-Fi client, jamais en point d'acces (voir script). -->
   <div id="topRight">
-  <button id="btnDebugLogs" type="button" hidden>Copier les logs</button>
   <div id="cast" hidden>
     <button id="btnCast" type="button" aria-expanded="false"
       aria-controls="castPanel"
@@ -125,40 +170,207 @@ window.__dvLogs = [];
 const video = document.getElementById("video");
 const waitVideo = document.getElementById("waitVideo");
 let live = false;
+let lastBoardState = null;
+let lastRtcStats = null;
+let activePeer = null;
+let peerSeq = 0;
+
+/* ---------- Journal debug : evenements utiles, sans secret ----------
+   Niveau 1 essentiel, 2 detaille, 3 tres detaille. La file est
+   bornee dans l'en-tete ; l'envoi par lots est plus bas, seulement
+   pendant un enregistrement demarre depuis l'administration. */
+function dvLog(level, kind, message) {
+  if (window.__dvDebugEvent) window.__dvDebugEvent(level, kind, message);
+}
+function endpointLabel(url) {
+  try { return new URL(url, location.href).pathname; }
+  catch (e) { return "[endpoint]"; }
+}
+/* DEBUG-HELPERS-START */
+function yesNo(value) { return value ? "oui" : "non"; }
+function boardStateLabel(board) {
+  if (!board) return "carte=inconnue";
+  const source = board.demo_active ? "démo"
+    : board.stream_active ? "producteur RTMP/RTSP"
+    : "aucun producteur signalé";
+  return "mode=" + (board.mode || "?") +
+    " source=" + source +
+    " démo=" + yesNo(board.demo_active) +
+    " producteur_rtmp_rtsp=" + yesNo(board.stream_active) +
+    " moteur=" + (board.video_engine || "?");
+}
+function rtcStatsLabel(rtc) {
+  if (!rtc) return "rtc=indisponible";
+  const parts = ["rtc"];
+  if (rtc.codec) parts.push("codec=" + rtc.codec);
+  if (rtc.w && rtc.h) parts.push("image=" + rtc.w + "x" + rtc.h);
+  if (rtc.fps != null) parts.push("fps=" + Math.round(rtc.fps));
+  if (rtc.kbps != null) parts.push("débit=" + rtc.kbps + "kbit/s");
+  if (rtc.lost != null) parts.push("perdus=" + rtc.lost);
+  if (rtc.jitter_ms != null)
+    parts.push("gigue=" + rtc.jitter_ms + "ms");
+  if (rtc.rtt_ms != null) parts.push("rtt=" + rtc.rtt_ms + "ms");
+  if (rtc.decoded != null) parts.push("décodées=" + rtc.decoded);
+  if (rtc.dropped != null) parts.push("rejetées=" + rtc.dropped);
+  if (rtc.freezes != null) parts.push("gels=" + rtc.freezes);
+  return parts.join(" ");
+}
+function formatDebugSnapshot(input) {
+  const board = input.board;
+  const source = !board ? "inconnue"
+    : board.demo_active ? "démo"
+    : board.stream_active ? "producteur RTMP/RTSP"
+    : "aucun producteur signalé";
+  return "source=" + source +
+    " carte[" + boardStateLabel(board) + "]" +
+    " affichage=" + (input.live ? "direct" : "attente") +
+    " vidéo=" + (input.videoWidth || 0) + "x" +
+      (input.videoHeight || 0) +
+    " ready=" + input.readyState +
+    " pause=" + yesNo(input.paused) +
+    " t=" + Number(input.currentTime || 0).toFixed(1) + "s" +
+    " attente=" + (input.waitWidth || 0) + "x" +
+      (input.waitHeight || 0) +
+    "/" + (input.waitPaused ? "pause" : "lecture") +
+    " webrtc=" + (input.peerState || "aucun") +
+    " ice=" + (input.iceState || "aucun") +
+    " signalisation=" + (input.signalingState || "aucune") +
+    " sbs=" + yesNo(input.sbs) +
+    " plein_écran=" + yesNo(input.fullscreen) +
+    " visible=" + yesNo(input.visible) +
+    " contexte_sécurisé=" + yesNo(input.secureContext) +
+    " " + rtcStatsLabel(input.rtc);
+}
+function selectDebugBatch(queue, verbosity, maximum) {
+  return queue.filter((event) => event.level <= verbosity)
+    .slice(0, maximum);
+}
+/* DEBUG-HELPERS-END */
+function debugSnapshot() {
+  return formatDebugSnapshot({
+    board: lastBoardState,
+    live,
+    videoWidth: video.videoWidth,
+    videoHeight: video.videoHeight,
+    readyState: video.readyState,
+    paused: video.paused,
+    currentTime: video.currentTime,
+    waitWidth: waitVideo.videoWidth,
+    waitHeight: waitVideo.videoHeight,
+    waitPaused: waitVideo.paused,
+    peerState: pc && pc.connectionState,
+    iceState: pc && pc.iceConnectionState,
+    signalingState: pc && pc.signalingState,
+    sbs: document.body.classList.contains("sbs"),
+    fullscreen: !!document.fullscreenElement,
+    visible: document.visibilityState === "visible",
+    secureContext: window.isSecureContext,
+    rtc: lastRtcStats
+  });
+}
+function logDebugSnapshot(reason) {
+  dvLog(1, "state",
+    "instantané " + reason + ": " + debugSnapshot());
+}
+let lastBoardSignature = "";
+function noteBoardState(board) {
+  if (!board) return;
+  lastBoardState = board;
+  const signature = [board.mode, board.stream_active,
+    board.demo_active, board.video_engine].join("|");
+  if (signature !== lastBoardSignature) {
+    lastBoardSignature = signature;
+    dvLog(1, "state", "carte: " + boardStateLabel(board));
+  }
+}
 function setLive(on) {
   if (live === on) return;
   live = on;
   document.body.classList.toggle("live", on);
+  dvLog(1, "video",
+    "affichage: " + (on ? "direct" : "attente") +
+    " vidéo=" + (video.videoWidth || 0) + "x" +
+    (video.videoHeight || 0));
   if (on) { waitVideo.pause(); }
   else { waitVideo.play().catch(() => {}); }
 }
 const statusEl = document.getElementById("status");
 const statusText = document.getElementById("statusText");
 let pc = null, reconnectTimer = null;
-
+let lastStatusLog = "";
 function setStatus(kind, text) {
   statusEl.className = kind;           // "", "ok" ou "err"
   statusText.textContent = text;
   statusEl.style.display = kind === "ok" ? "none" : "block";
+  const signature = kind + "|" + text;
+  if (signature !== lastStatusLog) {
+    lastStatusLog = signature;
+    dvLog(kind === "" ? 2 : 1, "state", "statut page: " + text);
+  }
 }
 
 /* ---------- Réception WebRTC / WHEP ---------- */
 async function connectWhep(url) {
   const peer = new RTCPeerConnection({ iceServers: [] }); // LAN uniquement, aucun STUN
+  const peerId = ++peerSeq;
+  activePeer = peer;
+  const current = () => peer === activePeer;
+  dvLog(3, "webrtc",
+    "tentative WHEP #" + peerId + " endpoint=" + endpointLabel(url));
   peer.addTransceiver("video", { direction: "recvonly" });
   // Vidéo sans son : aucune piste audio demandée en WebRTC.
-  peer.ontrack = (ev) => { video.srcObject = ev.streams[0] || new MediaStream([ev.track]); };
+  peer.ontrack = (ev) => {
+    video.srcObject = ev.streams[0] || new MediaStream([ev.track]);
+    let settings = {};
+    try { settings = ev.track.getSettings() || {}; } catch (e) {}
+    dvLog(1, "webrtc",
+      "piste reçue type=" + ev.track.kind +
+      " état=" + ev.track.readyState +
+      " muette=" + yesNo(ev.track.muted) +
+      (settings.width
+        ? " image=" + settings.width + "x" + settings.height
+        : "") +
+      (settings.frameRate
+        ? " fps=" + Math.round(settings.frameRate) : ""));
+    ev.track.addEventListener("mute", () => {
+      if (current()) dvLog(2, "webrtc", "piste vidéo muette");
+    });
+    ev.track.addEventListener("unmute", () => {
+      if (current()) dvLog(2, "webrtc", "piste vidéo audible");
+    });
+    ev.track.addEventListener("ended", () => {
+      if (current()) dvLog(1, "webrtc", "piste vidéo terminée");
+    });
+  };
   peer.onconnectionstatechange = () => {
-    if (peer.connectionState === "connected") setStatus("ok", "Vidéo en direct");
-    if (["failed", "disconnected", "closed"].includes(peer.connectionState)) {
-      setLive(false); scheduleReconnect();
+    if (!current()) return;
+    const state = peer.connectionState;
+    dvLog(state === "connected" || state === "failed" ||
+          state === "disconnected" ? 1 : 2,
+      "webrtc", "connexion WebRTC: " + state);
+    if (state === "connected") setStatus("ok", "Vidéo en direct");
+    if (["failed", "disconnected", "closed"].includes(state)) {
+      setLive(false); scheduleReconnect("WebRTC " + state);
     }
+  };
+  peer.oniceconnectionstatechange = () => {
+    if (current())
+      dvLog(2, "webrtc",
+        "ICE: " + peer.iceConnectionState);
+  };
+  peer.onsignalingstatechange = () => {
+    if (current())
+      dvLog(3, "webrtc",
+        "signalisation: " + peer.signalingState);
   };
   await peer.setLocalDescription(await peer.createOffer());
   // Attendre la collecte ICE complète (candidats hôte uniquement, rapide sur LAN)
   await new Promise((resolve) => {
     if (peer.iceGatheringState === "complete") return resolve();
     peer.addEventListener("icegatheringstatechange", () => {
+      if (current())
+        dvLog(3, "webrtc",
+          "collecte ICE: " + peer.iceGatheringState);
       if (peer.iceGatheringState === "complete") resolve();
     });
     setTimeout(resolve, 2000);
@@ -169,29 +381,131 @@ async function connectWhep(url) {
     body: peer.localDescription.sdp
   });
   if (!resp.ok) throw new Error("WHEP HTTP " + resp.status);
+  dvLog(2, "webrtc",
+    "WHEP accepté endpoint=" + endpointLabel(url) +
+    " HTTP " + resp.status);
   await peer.setRemoteDescription({ type: "answer", sdp: await resp.text() });
+  dvLog(2, "webrtc", "réponse WHEP appliquée");
   return peer;
 }
 
+let connectAttempt = 0;
+let failedConnectCycles = 0;
+let lastFailureSignature = "";
+let lastFailureLogAt = 0;
 async function connect() {
   clearTimeout(reconnectTimer);
-  if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+  connectAttempt++;
+  dvLog(3, "webrtc", "cycle de connexion vidéo #" + connectAttempt);
+  if (pc) {
+    activePeer = null;
+    try { pc.close(); } catch (e) {}
+    pc = null;
+  }
   setStatus("", "Connexion à la vidéo…");
   for (const url of window.DV_CONFIG.whepUrls) {
-    try { pc = await connectWhep(url); return; }
-    catch (e) { /* essayer l'URL suivante (go2rtc par defaut, puis MediaMTX) */ }
+    try {
+      pc = await connectWhep(url);
+      if (failedConnectCycles)
+        dvLog(1, "webrtc",
+          "connexion vidéo rétablie après " +
+          failedConnectCycles + " cycle(s) en échec");
+      failedConnectCycles = 0;
+      lastFailureSignature = "";
+      return;
+    } catch (e) {
+      const message = (e && e.message) || String(e);
+      const signature = endpointLabel(url) + "|" + message;
+      const now = Date.now();
+      if (signature !== lastFailureSignature ||
+          now - lastFailureLogAt >= 30000) {
+        lastFailureSignature = signature;
+        lastFailureLogAt = now;
+        dvLog(1, "webrtc",
+          "connexion vidéo refusée endpoint=" +
+          endpointLabel(url) + " erreur=" + message +
+          " échecs_consécutifs=" + (failedConnectCycles + 1));
+      }
+      /* essayer l'URL suivante (go2rtc par defaut, puis MediaMTX) */
+    }
   }
+  failedConnectCycles++;
   setLive(false);
   setStatus("err", "Pas de vidéo pour le moment — le drone diffuse-t-il ? Nouvel essai…");
-  scheduleReconnect();
+  scheduleReconnect("aucun endpoint WHEP disponible");
 }
-function scheduleReconnect() {
+let lastReconnectLog = "";
+let lastReconnectLogAt = 0;
+function scheduleReconnect(reason) {
   clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(connect, window.DV_CONFIG.reconnectDelayMs);
+  const delay = window.DV_CONFIG.reconnectDelayMs;
+  const now = Date.now();
+  if (reason !== lastReconnectLog ||
+      now - lastReconnectLogAt >= 30000) {
+    lastReconnectLog = reason;
+    lastReconnectLogAt = now;
+    dvLog(2, "webrtc",
+      "reconnexion vidéo dans " + delay + " ms: " + reason);
+  }
+  reconnectTimer = setTimeout(connect, delay);
 }
+const videoEventLast = {};
+function logVideoEvent(name, level) {
+  const now = Date.now();
+  if (["waiting", "stalled", "pause"].includes(name) &&
+      now - (videoEventLast[name] || 0) < 5000) return;
+  videoEventLast[name] = now;
+  dvLog(level, "video",
+    "vidéo " + name + ": image=" +
+    (video.videoWidth || 0) + "x" + (video.videoHeight || 0) +
+    " ready=" + video.readyState +
+    " t=" + video.currentTime.toFixed(1) + "s" +
+    " pause=" + yesNo(video.paused));
+}
+for (const [name, level] of [
+    ["loadedmetadata", 2], ["canplay", 2], ["waiting", 1],
+    ["stalled", 1], ["pause", 2], ["ended", 1]]) {
+  video.addEventListener(name, () => logVideoEvent(name, level));
+}
+let lastVideoSize = "";
+video.addEventListener("resize", () => {
+  const size = video.videoWidth + "x" + video.videoHeight;
+  if (size !== lastVideoSize) {
+    lastVideoSize = size;
+    logVideoEvent("resize", 2);
+  }
+});
+video.addEventListener("error", () => {
+  const error = video.error;
+  dvLog(1, "error",
+    "erreur vidéo code=" + (error && error.code || "?") +
+    " message=" + (error && error.message || "inconnue"));
+});
 video.addEventListener("playing", () => {
+  logVideoEvent("playing", 1);
   setLive(true); setStatus("ok", "Vidéo en direct");
 });
+for (const [name, level] of [
+    ["loadedmetadata", 2], ["playing", 2], ["pause", 2]]) {
+  waitVideo.addEventListener(name, () => {
+    dvLog(level, "video",
+      "vidéo d'attente " + name + ": image=" +
+      (waitVideo.videoWidth || 0) + "x" +
+      (waitVideo.videoHeight || 0));
+  });
+}
+waitVideo.addEventListener("error", () => {
+  const error = waitVideo.error;
+  dvLog(1, "error",
+    "erreur vidéo d'attente code=" +
+    (error && error.code || "?"));
+});
+document.addEventListener("visibilitychange", () =>
+  dvLog(2, "event", "visibilité page: " + document.visibilityState));
+window.addEventListener("online", () =>
+  dvLog(2, "event", "navigateur en ligne"));
+window.addEventListener("offline", () =>
+  dvLog(1, "event", "navigateur hors ligne"));
 /* Watchdog: a stale WebRTC session can stay "connected" with a black
    picture after the producer changes (e.g. intra-refresh test then a
    normal stream). If currentTime stops advancing, reconnect. */
@@ -202,7 +516,10 @@ setInterval(() => {
     lastTime = video.currentTime; staleCount = 0; return;
   }
   if (++staleCount >= 2) {
-    staleCount = 0; lastTime = -1; setLive(false); scheduleReconnect();
+    staleCount = 0; lastTime = -1;
+    dvLog(1, "video",
+      "image figée malgré WebRTC connecté: reconnexion");
+    setLive(false); scheduleReconnect("image figée");
   }
 }, 4000);
 connect();
@@ -860,6 +1177,7 @@ function requestMotionPermission() {
 async function setSbs(on) {
   if (view.sbs === on) return;
   view.sbs = on;
+  dvLog(2, "event", "vue masque SBS: " + (on ? "entrée" : "sortie"));
   setOrga(false);
   document.body.classList.toggle("sbs", on);
   btnSbs.setAttribute("aria-pressed", String(on));
@@ -904,6 +1222,8 @@ async function setSbs(on) {
 }
 btnSbs.addEventListener("click", () => setSbs(!view.sbs));
 document.addEventListener("fullscreenchange", () => {
+  dvLog(2, "event",
+    "plein écran: " + (document.fullscreenElement ? "oui" : "non"));
   btnFullscreen.setAttribute("aria-pressed",
     String(!!document.fullscreenElement));
   if (!document.fullscreenElement) view.fullscreenForSbs = false;
@@ -968,11 +1288,28 @@ function closeCastPanel() {
   btnCast.setAttribute("aria-expanded", "false");
   btnCast.focus();
 }
+let lastBoardStateErrorLogAt = 0;
 async function refreshCastVisibility() {
   try {
     const resp = await fetch("/api/state.json", { cache: "no-store" });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
     castState = await resp.json();
-  } catch (e) { castState = null; }
+    noteBoardState({
+      mode: castState.mode,
+      stream_active: castState.stream_active,
+      demo_active: castState.demo_active,
+      video_engine: castState.video_engine
+    });
+    if (castState.debug) applyDebugState(castState.debug);
+  } catch (e) {
+    castState = null;
+    const now = Date.now();
+    if (now - lastBoardStateErrorLogAt >= 30000) {
+      lastBoardStateErrorLogAt = now;
+      dvLog(2, "state",
+        "état carte illisible: " + ((e && e.message) || e));
+    }
+  }
   const client = !!(castState && (castState.mode === "client" || castState.mode === "ap_client"));
   const httpsLink = document.getElementById("orgaHttps");
   if (httpsLink) {
@@ -984,7 +1321,6 @@ async function refreshCastVisibility() {
   castBox.hidden = !client;      // jamais en point d'acces seul
   updateCastHttpsNote();
   if (view.sbs && !sbsHttpsNote.hidden) updateSbsHttpsNote();
-  refreshDebugVisibility();
   if (!client) {
     castPanel.hidden = true;
     btnCast.setAttribute("aria-expanded", "false");
@@ -992,14 +1328,7 @@ async function refreshCastVisibility() {
   }
 }
 
-/* ---------- Bouton debug : copier les logs client ----------
-   Affiche seulement si l'operateur l'a active dans l'admin
-   (Systeme > Debug), desactive par defaut. Un clic copie les
-   journaux de cette page dans le presse-papiers. */
-const btnDebugLogs = document.getElementById("btnDebugLogs");
-let debugLogsArea = null;  // zone manuelle si copie refusee
-
-/* Copie synchrone, dans le geste du clic. Indispensable en
+/* Copie du lien TV, synchrone dans le geste du clic. Indispensable en
    HTTP local, ou navigator.clipboard n'existe pas, et sur les
    navigateurs qui refusent une copie lancee apres un await,
    hors du geste direct. Retourne vrai seulement si la
@@ -1038,53 +1367,220 @@ function copyTextSync(text) {
   return copied;
 }
 
-async function copyDebugLogs() {
-  const lines = ["droneviewer — logs client",
-    new Date().toISOString(),
-    "mode: " + ((castState && castState.mode) || "?") +
-      " protocole: " + location.protocol,
-    ...(window.__dvLogs || [])];
-  const text = lines.join("\n");
-  if (debugLogsArea) {
-    debugLogsArea.remove(); debugLogsArea = null;
+/* ---------- Debug : envoi automatique, indicateur seulement ----------
+   L'operateur demarre et arrete l'enregistrement dans l'admin,
+   avec la verbosite. Ici, aucun bouton : un indicateur visible
+   pendant la session, et des lots JSON en meme origine toutes
+   les deux secondes. Les evenements anterieurs au demarrage ne
+   sont pas envoyes ; un instantane courant les remplace. */
+const debugIndicator = document.getElementById("debugIndicator");
+const debugSession = {
+  known: false,
+  active: false,
+  sessionId: null,
+  lastSessionId: null,
+  verbosity: 2,
+  sending: false
+};
+let lastDebugErrorLogAt = 0;
+function debugError(message) {
+  const now = Date.now();
+  if (now - lastDebugErrorLogAt < 30000) return;
+  lastDebugErrorLogAt = now;
+  dvLog(2, "system", message);
+}
+function applyDebugState(state) {
+  if (!state) return;
+  if (state.board) noteBoardState(state.board);
+  const wasKnown = debugSession.known;
+  const wasActive = debugSession.active;
+  const oldSessionId = debugSession.sessionId;
+  const oldVerbosity = debugSession.verbosity;
+  debugSession.known = true;
+  debugSession.active = !!state.active;
+  debugSession.verbosity = [1, 2, 3].includes(state.verbosity)
+    ? state.verbosity : 2;
+  if (state.active && state.session_id) {
+    debugSession.sessionId = state.session_id;
+    debugSession.lastSessionId = state.session_id;
+  } else if (!state.active) {
+    debugSession.sessionId = null;
   }
-  let method = "";
-  if (copyTextSync(text)) method = "selection";
-  else if (navigator.clipboard && navigator.clipboard.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      method = "presse-papiers";
-    } catch (e) { method = ""; }
+  debugIndicator.hidden = !debugSession.active;
+  debugIndicator.title = debugSession.active
+    ? "Enregistrement debug en cours, verbosité " +
+      (state.verbosity_label || debugSession.verbosity)
+    : "";
+  if (debugSession.active &&
+      (!wasKnown || !wasActive ||
+       oldSessionId !== debugSession.sessionId)) {
+    if (wasKnown) {
+      // Session demarree ou remplacee apres l'ouverture de la
+      // page : rien d'anterieur au demarrage n'est transmis.
+      window.__dvDebugQueue.length = 0;
+      window.__dvDebugDropped = 0;
+    }
+    dvLog(1, "system",
+      "enregistrement debug en cours, verbosité=" +
+      debugSession.verbosity +
+      " (" + (state.verbosity_label || "?") + ")");
+    logDebugSnapshot("début d'enregistrement");
+    flushDebugLogs();
+  } else if (debugSession.active &&
+             oldVerbosity !== debugSession.verbosity) {
+    dvLog(1, "system",
+      "verbosité debug: " + oldVerbosity + " -> " +
+      debugSession.verbosity);
+    if (debugSession.verbosity > oldVerbosity)
+      logDebugSnapshot("verbosité augmentée");
+    flushDebugLogs();
+  } else if (!debugSession.active && wasActive) {
+    // Dernier lot pendant le court delai de grace cote carte.
+    flushDebugLogs(true);
   }
-  // Trace pour la copie suivante : voie utilisee, ou refus.
-  if (window.__dvLog) window.__dvLog("info",
-    "copie logs: " + (method || "refusee") +
-    " (" + text.length + " caracteres)");
-  if (method) {
-    btnDebugLogs.textContent = "Logs copiés";
-    setTimeout(() => {
-      btnDebugLogs.textContent = "Copier les logs";
-    }, 2000);
+}
+async function pollDebugState() {
+  try {
+    const resp = await fetch("/api/debug/state",
+      { cache: "no-store" });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    applyDebugState(await resp.json());
+  } catch (e) {
+    debugError("état debug illisible: " +
+      ((e && e.message) || e));
+  }
+}
+function debugBatch() {
+  return selectDebugBatch(
+    window.__dvDebugQueue, debugSession.verbosity, 50);
+}
+function removeDebugBatch(batch) {
+  const sent = new Set(batch.map((event) => event.seq));
+  window.__dvDebugQueue = window.__dvDebugQueue.filter(
+    (event) => !sent.has(event.seq));
+}
+async function flushDebugLogs(finalFlush) {
+  const sessionId = debugSession.sessionId ||
+    debugSession.lastSessionId;
+  if (debugSession.sending || !sessionId) return;
+  if (!debugSession.active && !finalFlush) return;
+  const batch = debugBatch();
+  if (!batch.length) return;
+  debugSession.sending = true;
+  try {
+    const resp = await fetch("/api/debug/logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: sessionId,
+        client_id: window.__dvDebugClientId,
+        events: batch
+      }),
+      keepalive: !!finalFlush
+    });
+    let data = null;
+    try { data = await resp.json(); } catch (e) {}
+    if (resp.ok) {
+      removeDebugBatch(batch);
+      if (data) applyDebugState(data);
+    } else if (resp.status === 409) {
+      // Session fermee au-dela du delai de grace : ne pas garder
+      // des evenements qui ne seront jamais transmis.
+      window.__dvDebugQueue.length = 0;
+      if (data) applyDebugState(data);
+    } else if (resp.status !== 429) {
+      debugError("envoi debug refusé HTTP " + resp.status);
+    }
+  } catch (e) {
+    debugError("envoi debug impossible: " +
+      ((e && e.message) || e));
+  } finally {
+    debugSession.sending = false;
+  }
+}
+function beaconDebugLogs() {
+  const sessionId = debugSession.sessionId ||
+    debugSession.lastSessionId;
+  if (!sessionId || !navigator.sendBeacon) return;
+  const batch = debugBatch();
+  if (!batch.length) return;
+  const body = new Blob([JSON.stringify({
+    session_id: sessionId,
+    client_id: window.__dvDebugClientId,
+    events: batch
+  })], { type: "application/json" });
+  if (navigator.sendBeacon("/api/debug/logs", body))
+    removeDebugBatch(batch);
+}
+window.addEventListener("pagehide", beaconDebugLogs);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden")
+    flushDebugLogs(true);
+});
+pollDebugState();
+setInterval(pollDebugState, 2000);
+setInterval(() => flushDebugLogs(false), 2000);
+
+/* Statistiques WebRTC du journal : toutes les 15 s en detaille,
+   toutes les 5 s en tres detaille, seulement pendant la session.
+   Aucun candidat, aucune adresse : compteurs media seulement. */
+let debugStatsTick = 0;
+let lastDebugRtcBytes = null;
+let lastDebugRtcAt = 0;
+async function collectDebugStats() {
+  if (!debugSession.active || debugSession.verbosity < 2) return;
+  debugStatsTick++;
+  if (debugSession.verbosity === 3) {
+    dvLog(3, "video", "heartbeat: " + debugSnapshot());
+  } else if (debugStatsTick % 3 !== 0) {
     return;
   }
-  // Honnete : rien n'est copie, texte laisse selectionne
-  // a l'ecran pour copie manuelle.
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.readOnly = true;
-  ta.style.cssText = "position:fixed;inset:10%;width:80%;" +
-    "height:70%;z-index:99;font-size:16px";
-  document.body.appendChild(ta);
-  debugLogsArea = ta;
-  ta.focus({ preventScroll: true });
-  ta.select();
-  ta.setSelectionRange(0, text.length);
-  btnDebugLogs.textContent = "Copie impossible : sélectionnez";
+  if (!pc || !pc.getStats ||
+      pc.connectionState !== "connected") return;
+  try {
+    const report = await pc.getStats();
+    const codecs = {};
+    report.forEach((r) => {
+      if (r.type === "codec" && r.mimeType)
+        codecs[r.id] = r.mimeType;
+    });
+    const rtc = {};
+    report.forEach((r) => {
+      if (r.type === "inbound-rtp" && r.kind === "video") {
+        const now = Date.now();
+        if (lastDebugRtcAt &&
+            r.bytesReceived >= lastDebugRtcBytes)
+          rtc.kbps = Math.round(
+            (r.bytesReceived - lastDebugRtcBytes) * 8 /
+            (now - lastDebugRtcAt));
+        lastDebugRtcBytes = r.bytesReceived;
+        lastDebugRtcAt = now;
+        rtc.codec = codecs[r.codecId];
+        rtc.fps = r.framesPerSecond;
+        rtc.w = r.frameWidth;
+        rtc.h = r.frameHeight;
+        rtc.lost = r.packetsLost;
+        rtc.jitter_ms = r.jitter ? Math.round(r.jitter * 1000) : 0;
+        rtc.decoded = r.framesDecoded;
+        rtc.dropped = r.framesDropped;
+        rtc.freezes = r.freezeCount;
+      }
+      if (r.type === "candidate-pair" &&
+          r.state === "succeeded" &&
+          r.currentRoundTripTime != null)
+        rtc.rtt_ms = Math.round(r.currentRoundTripTime * 1000);
+    });
+    if (Object.keys(rtc).length) {
+      lastRtcStats = rtc;
+      dvLog(debugSession.verbosity === 3 ? 3 : 2,
+        "rtc", rtcStatsLabel(rtc));
+    }
+  } catch (e) {
+    debugError("statistiques WebRTC illisibles: " +
+      ((e && e.message) || e));
+  }
 }
-btnDebugLogs.addEventListener("click", copyDebugLogs);
-function refreshDebugVisibility() {
-  btnDebugLogs.hidden = !(castState && castState.debug_logs);
-}
+setInterval(collectDebugStats, 5000);
 
 refreshCastVisibility();
 setInterval(refreshCastVisibility, 10000);
@@ -1165,7 +1661,7 @@ async function castSend(device) {
       body: JSON.stringify({ id: device.id }) });
     const data = await resp.json();
     if (!resp.ok || !data.ok) throw new Error(data.error || "");
-    window.__dvLog("info", "cast: video sur TV");
+    dvLog(2, "event", "cast: vidéo envoyée à un écran");
     castBusy = false;
     // Succes d'envoi et relecture d'etat separes : une relecture
     // ratee ne transforme pas un envoi reussi en echec affiche.
@@ -1176,7 +1672,7 @@ async function castSend(device) {
     castFallback.hidden = false;
     castFallback.open = true;
     castUrlEl.textContent = castHlsUrl();
-    window.__dvLog("warn", "cast: " + ((e && e.message) || "echec"));
+    dvLog(1, "warn", "cast: " + ((e && e.message) || "échec"));
     castShow((e && e.message) ||
       "La TV n'a pas pris la vidéo. Réessayez.");
   } finally { castBusy = false; }
@@ -1192,9 +1688,12 @@ async function castStop(device) {
     const data = await resp.json();
     if (!resp.ok || !data.ok) throw new Error(data.error || "");
     castBusy = false;
+    dvLog(2, "event", "cast: arrêt sur un écran");
     try { await castRefresh(false); } catch (e) { /* etat a relire */ }
     castShow("Arrêté sur " + device.name + ".");
   } catch (e) {
+    dvLog(1, "warn",
+      "cast arrêt: " + ((e && e.message) || "échec"));
     castShow((e && e.message) || "Arrêt impossible. Réessayez.");
   } finally { castBusy = false; }
 }

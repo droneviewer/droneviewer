@@ -120,10 +120,27 @@ body.sbs #stage { touch-action: none; }
 #cast { display: flex; flex-direction: column; align-items: flex-end;
   gap: .45rem; }
 #cast[hidden] { display: none; }
-#btnDebugLogs { align-self: flex-end; padding: .45rem .8rem;
-  border-radius: 999px; border: 1px solid rgba(255,255,255,.35);
-  background: rgba(0,0,0,.45); color: #fff; font-size: .85rem; }
-#btnDebugLogs[hidden] { display: none; }
+/* Indicateur debug seulement : visible pendant l'enregistrement,
+   jamais interactif, il ne masque ni commandes ni video. */
+#debugIndicator { position: absolute; z-index: 6;
+  top: max(.6rem, env(safe-area-inset-top));
+  left: max(.6rem, env(safe-area-inset-left));
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .45rem .75rem; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.35);
+  background: rgba(0,0,0,.55); color: #fff; font-size: .85rem;
+  font-weight: 700; pointer-events: none;
+  text-shadow: 0 1px 4px #000; }
+#debugIndicator[hidden] { display: none; }
+#debugIndicator .debug-dot { width: .65rem; height: .65rem;
+  border-radius: 50%; background: #ef4444;
+  box-shadow: 0 0 0 .22rem rgba(239,68,68,.22); }
+@media (prefers-reduced-motion: no-preference) {
+  #debugIndicator .debug-dot { animation: debug-pulse 1.6s infinite; }
+  @keyframes debug-pulse {
+    0%, 100% { opacity: 1; } 50% { opacity: .45; }
+  }
+}
 #btnCast { width: 2.75rem; height: 2.75rem; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 999px; background: rgba(10,14,18,.55);

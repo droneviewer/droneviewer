@@ -20,9 +20,11 @@ import threading
 import hashlib
 import ssl
 import struct
+import subprocess
 import time
 
 import certmode
+import debugjournal
 import dvconfig
 import request_origin
 
@@ -497,12 +499,64 @@ def cast_stop(device, session):
         sock.close()
 
 
-def debug_logs_enabled():
-    """Bouton debug public, desactive par defaut, relu a chaque
-    requete d'etat dans la surcharge operateur."""
-    value = dvconfig.operator_value(
-        "DV_DEBUG_LOGS", CONF.get("DV_DEBUG_LOGS", "0"))
-    return value == "1"
+_demo_cache = {"ts": 0.0, "active": False}
+_demo_lock = threading.Lock()
+
+
+def demo_active():
+    """Vrai si la demo galerie est le producteur du flux.
+
+    Le nom du fichier demo ne sort jamais dans l'etat public :
+    seul ce booleen sert a distinguer demo et flux externe dans
+    le journal debug. Cache court, car la page interroge l'etat
+    debug toutes les deux secondes pendant un diagnostic.
+    """
+    now = time.monotonic()
+    with _demo_lock:
+        if now - _demo_cache["ts"] < 2:
+            return _demo_cache["active"]
+        try:
+            result = subprocess.run(
+                ["systemctl", "is-active",
+                 "droneviewer-demo.service"],
+                capture_output=True, text=True, timeout=1)
+            active = result.stdout.strip() == "active"
+        except Exception:
+            active = False
+        _demo_cache.update(ts=now, active=active)
+        return active
+
+
+def debug_public_state(board=None):
+    """Session debug plus etat carte utile au journal navigateur.
+
+    Aucun SSID, aucune adresse, aucun nom de fichier : mode,
+    presence d'un producteur RTMP/RTSP, demo et moteur suffisent
+    a comprendre ce que le spectateur devrait voir.
+    """
+    if board is None:
+        board = {}
+        try:
+            with open(CONF["DV_RUN_DIR"] + "/state.json") as f:
+                board = json.load(f)
+        except Exception:
+            pass
+    config = {}
+    try:
+        with open(CONF["DV_ETC_DIR"] + "/config.json") as f:
+            config = json.load(f)
+    except Exception:
+        pass
+    state = debugjournal.public_state()
+    state["board"] = {
+        "mode": board.get("mode"),
+        "stream_active": bool(board.get("stream_active")),
+        "demo_active": demo_active(),
+        "video_engine": config.get("video_engine")
+                        or board.get("video_engine")
+                        or "go2rtc",
+    }
+    return state
 
 
 
@@ -704,6 +758,8 @@ class Handler(BaseHTTPRequestHandler):
                 text = text.replace('src="/media',
                                     'src="/admin/media')
                 text = text.replace('href="/media', 'href="/admin/media')
+                text = text.replace('href="/debug-journal',
+                                    'href="/admin/debug-journal')
                 text = text.replace("href='/media", "href='/admin/media")
                 text = text.replace("src='/media", "src='/admin/media")
                 text = text.replace('src="/wiki-images',
@@ -1255,6 +1311,51 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 remaining -= len(chunk)
 
+    def _debug_state(self):
+        self._send(200, json.dumps(debug_public_state()),
+                   "application/json")
+
+    def _debug_logs(self):
+        """Reception d'un lot debug, meme origine seulement.
+
+        Le navigateur envoie par fetch/sendBeacon en JSON. Un
+        site tiers ne peut pas produire ce type de requete sans
+        preflight CORS, que le portail n'accorde jamais ; Origin
+        et Sec-Fetch-Site sont verifies en plus quand presents.
+        """
+        ctype = self.headers.get("Content-Type", "").split(";", 1)[0]
+        if ctype.strip().lower() != "application/json":
+            self._send(415, "", "text/plain")
+            return
+        site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if site in ("cross-site", "same-site"):
+            self._send(403, "", "text/plain")
+            return
+        origin = self.headers.get("Origin", "").strip()
+        if origin:
+            parsed = urllib.parse.urlparse(origin)
+            if parsed.netloc.lower() != \
+                    self.headers.get("Host", "").strip().lower():
+                self._send(403, "", "text/plain")
+                return
+        raw = self._read_body(debugjournal.batch_max_bytes())
+        if raw is None:
+            return
+        try:
+            data = json.loads(raw or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError
+        except Exception:
+            self._send(400, "", "text/plain")
+            return
+        code, result = debugjournal.append_batch(
+            data.get("session_id"), data.get("client_id"),
+            data.get("events"))
+        if code == 200:
+            result = dict(result)
+            result["board"] = debug_public_state()["board"]
+        self._send(code, json.dumps(result), "application/json")
+
     def do_POST(self):
         path = self.path.split("?")[0]
         if path == "/admin" or path.startswith("/admin/"):
@@ -1271,6 +1372,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/cast/stop":
             self._cast_action("stop")
+            return
+        if path == "/api/debug/logs":
+            self._debug_logs()
             return
         if path != "/api/analytics":
             self._send(404, "", "text/plain")
@@ -1307,6 +1411,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/recovery" or path.startswith("/recovery/"):
             self._proxy_recovery()
+            return
+        if path == "/api/debug/state":
+            self._debug_state()
             return
         if path == "/api/cast/devices":
             self._cast_devices()
@@ -1353,6 +1460,7 @@ class Handler(BaseHTTPRequestHandler):
                 "mode": board.get("mode"),
                 "ip": board.get("ip"),
                 "stream_active": bool(board.get("stream_active")),
+                "demo_active": demo_active(),
                 "video_engine": config.get("video_engine")
                                 or board.get("video_engine")
                                 or "go2rtc",
@@ -1362,7 +1470,7 @@ class Handler(BaseHTTPRequestHandler):
                 "recovery_url": called.get("recovery"),
                 "https_url": https_url,
                 "cert_mode": certmode.mode(),
-                "debug_logs": debug_logs_enabled(),
+                "debug": debug_public_state(board),
                 "https_port": certmode.https_port(),
                 "public_config": {
                     k: CONF[k] for k in (

@@ -35,13 +35,13 @@ python3 scripts/test_subtabs_media.py
 python3 scripts/test_update_block.py
 echo "== Deconnexion admin =="
 python3 scripts/test_logout.py
-echo "== Debug persistant et bouton public =="
-python3 scripts/test_debug_logs.py
-echo "== Copie logs presse-papiers (jamais de vide annonce copie) =="
+echo "== Enregistrement debug borne, toggle admin, indicateur portail =="
+python3 scripts/test_debug_journal.py
+echo "== Transfert debug navigateur et copie lien TV =="
 if command -v node >/dev/null 2>&1; then
-    node scripts/test_debug_copy.mjs
+    node scripts/test_debug_transfer.mjs
 else
-    echo "node absent, copie logs non testee (node strict en CI)"
+    echo "node absent, transfert debug non teste (node strict en CI)"
 fi
 echo "== Serveur social (tests) =="
 python3 server/test_server.py

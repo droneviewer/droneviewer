@@ -30,7 +30,7 @@ def _parse_value(value):
     """Valeur de configuration sans commentaire ni guillemets.
 
     L'administration écrit par exemple :
-    DV_DEBUG_LOGS="1" # bouton public...
+    DV_ADMIN_EXPOSE_PORT="1" # acces admin...
     Le commentaire fait partie du format et doit donc être retiré
     avant de comparer la valeur, sinon "1" n'est jamais reconnu.
     """

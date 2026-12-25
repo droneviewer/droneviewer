@@ -29,6 +29,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import certmode
+import debugjournal
 import dvconfig
 import request_origin
 
@@ -2577,54 +2578,245 @@ def cert_info_html(called_links=None):
         "<button>Enregistrer</button></form></details>")
         % (html.escape(state), radios))
 
-def debug_logs_enabled():
-    """Bouton debug public, desactive par defaut, relu a chaque
-    affichage dans la surcharge operateur (aucun redemarrage)."""
-    value = dvconfig.operator_value(
-        "DV_DEBUG_LOGS", CONF.get("DV_DEBUG_LOGS", "0"))
-    return value == "1"
+def _debug_clock(epoch):
+    if not epoch:
+        return "—"
+    return time.strftime("%H:%M:%S", time.localtime(epoch))
 
 
-def save_debug_logs(enabled):
-    path = CONF["DV_OPERATOR_CONF_FILE"]
-    line = ('DV_DEBUG_LOGS="%s" # bouton public Copier les logs : '
-            "1 = affiche, 0 = masque (defaut)\n"
-            % ("1" if enabled else "0"))
-    try:
-        with open(path) as f:
-            lines = f.readlines()
-    except OSError:
-        lines = []
-    lines = [l for l in lines
-             if not l.strip().startswith("DV_DEBUG_LOGS=")]
-    lines.append(line)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        f.writelines(lines)
-        f.flush()
-        os.fsync(f.fileno())
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+def _debug_duration(seconds):
+    seconds = max(0, int(seconds or 0))
+    minutes, sec = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return "%d h %02d min" % (hours, minutes)
+    if minutes:
+        return "%d min %02d s" % (minutes, sec)
+    return "%d s" % sec
+
+
+def _debug_clock(epoch):
+    if not epoch:
+        return "—"
+    return time.strftime("%H:%M:%S", time.localtime(epoch))
+
+
+def _debug_duration(seconds):
+    seconds = max(0, int(seconds or 0))
+    minutes, sec = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return "%d h %02d min" % (hours, minutes)
+    if minutes:
+        return "%d min %02d s" % (minutes, sec)
+    return "%d s" % sec
 
 
 def debug_info_html():
-    """Carte Debug de l'onglet Systeme : un interrupteur sobre."""
-    checked = " checked" if debug_logs_enabled() else ""
+    """Carte Debug : toutes sources, une seule horloge.
+
+    Navigateurs, services droneviewer, systeme et reseau sont
+    reunis dans une petite base SQLite ephemere en memoire
+    volatile. Aucune capture de paquets : le reseau est resume par
+    compteurs, Wi-Fi et sockets. Plafonds durs en taille, nombre,
+    debit et duree ; rien n'est ecrit sur la carte SD.
+    """
+    state = debugjournal.admin_state()
+    result = debugjournal.query_events(limit=300)
+    journal = "\n".join(
+        debugjournal.format_event(event)
+        for event in result["events"])
+    if journal:
+        journal += "\n"
+    verbosity = state["verbosity"]
+    options = "".join(
+        '<option value="%d"%s>%s</option>'
+        % (level, " selected" if level == verbosity else "",
+           html.escape(label))
+        for level, label in debugjournal.VERBOSITY_LABELS.items())
+    if state["active"]:
+        remaining = (state["expires_at"] or 0) - int(time.time())
+        status = (
+            '<p class="debug-status"><span class="debug-dot"></span>'
+            "<b>Enregistrement en cours</b> depuis %s, verbosité "
+            "%s, arrêt automatique dans %s.</p>"
+            % (_debug_clock(state["started_at"]),
+               html.escape(state["verbosity_label"]),
+               _debug_duration(remaining)))
+        toggle = (
+            '<button name="action" value="stop">'
+            "Arrêter l'enregistrement</button>"
+            '<button class="secondary" name="action" '
+            'value="verbosity">Appliquer la verbosité</button>'
+            '<button class="secondary" name="action" '
+            'value="marker">Marquer l’instant T</button>')
+    else:
+        if state["journal_bytes"]:
+            status = (
+                '<p class="debug-status"><b>Enregistrement arrêté.</b> '
+                "Journal conservé en mémoire volatile jusqu'à "
+                "effacement, nouveau départ, redémarrage ou %s.</p>"
+                % _debug_duration(state["retention_sec"]))
+        else:
+            status = (
+                '<p class="debug-status"><b>Aucun enregistrement '
+                "en cours.</b></p>")
+        toggle = (
+            '<button name="action" value="start">'
+            "Démarrer l'enregistrement</button>")
+    counts = state["counts_by_source"]
+    collector = state["collector"]
+    meta = (
+        '<p id="debug-meta">Base éphémère : %.1f Kio / %.0f Mio, '
+        "%d événement(s) — navigateur %d, services %d, "
+        "système %d, réseau %d ; collecteur %d instantané(s), "
+        "CPU %d ms, lectures %d ms%s%s.</p>"
+        % (state["journal_bytes"] / 1024.0,
+           state["journal_max_bytes"] / 1048576.0,
+           state["journal_lines"], counts.get("browser", 0),
+           counts.get("service", 0), counts.get("system", 0),
+           counts.get("network", 0), collector["snapshots"],
+           collector["cpu_ms"], collector["subprocess_ms"],
+           ", rotation aux événements récents"
+           if state["truncated"] else "",
+           ", %d événement(s) écarté(s) par les plafonds"
+           % state["dropped_events"]
+           if state["dropped_events"] else ""))
+    journal_html = html.escape(journal) if journal else (
+        "Journal vide. Démarrez l'enregistrement, puis ouvrez "
+        "ou rechargez le portail spectateur.")
+    source_options = (
+        '<option value="">Toutes sources</option>'
+        '<option value="browser">Navigateurs</option>'
+        '<option value="service">Services</option>'
+        '<option value="system">Système</option>'
+        '<option value="network">Réseau</option>'
+        '<option value="debug">Marqueurs</option>')
+    level_options = (
+        '<option value="">Tous niveaux</option>'
+        '<option value="error">Erreurs</option>'
+        '<option value="warning">Avertissements</option>'
+        '<option value="info">Informations</option>'
+        '<option value="debug">Détails</option>')
     return (
         '<details class="card" style="order:6">'
         '<summary id="debug">Debug</summary>'
-        "<p>Affiche sur la page publique un bouton « Copier les "
-        "logs », pour récupérer en un clic les journaux du "
-        "navigateur du spectateur (erreurs et événements de la "
-        "page, sans mot de passe ni secret). Désactivé par "
-        "défaut, à éteindre après diagnostic.</p>"
-        '<form method="post" action="/debug-logs">'
-        '<input type="hidden" name="_anchor" value="debug">'
-        '<input type="hidden" name="_tab" value="systeme">'
-        '<label><input type="checkbox" name="debug" value="1"%s> '
-        "Bouton « Copier les logs » sur la page publique</label>"
-        "<button>Enregistrer</button></form></details>" % checked)
+        "<p>Enregistre, sur une même horloge, les navigateurs "
+        "spectateurs, les services droneviewer, le système et "
+        "des instantanés réseau (Wi-Fi, Bluetooth, compteurs, sockets). "
+        "Aucune capture de paquets et aucun contenu réseau. "
+        "Le portail affiche seulement « Debug en cours ». "
+        "Base SQLite éphémère en mémoire volatile, jamais sur "
+        "la carte SD : plafond %.0f Mio, %d événements, "
+        "%d événements/min, durée %s. Un nouveau départ efface "
+        "le journal précédent.</p>"
+        % (state["journal_max_bytes"] / 1048576.0,
+           state["journal_max_events"],
+           state["max_events_per_min"],
+           _debug_duration(state["max_duration_sec"]))
+        + status
+        + '<form method="post" action="/debug-recording" '
+          'class="debug-controls">'
+          '<input type="hidden" name="_anchor" value="debug">'
+          '<input type="hidden" name="_tab" value="systeme">'
+          '<label>Verbosité <select name="verbosity">'
+        + options
+        + "</select></label>"
+        + toggle
+        + "</form>"
+        + meta
+        + '<div class="debug-filters">'
+          '<label>Source <select id="debug-source">'
+        + source_options
+        + '</select></label>'
+          '<label>Niveau <select id="debug-level">'
+        + level_options
+        + '</select></label>'
+          '<label>Recherche <input id="debug-search" '
+          'type="search" placeholder="mot, service…"></label>'
+          '<label class="debug-around"><input type="checkbox" '
+          'id="debug-around"> Autour de T</label>'
+          '<label>Fenêtre <select id="debug-window">'
+          '<option value="10">±10 s</option>'
+          '<option value="30" selected>±30 s</option>'
+          '<option value="60">±60 s</option>'
+          '</select></label></div>'
+        + '<div class="debug-actions">'
+          '<button type="button" id="debug-refresh" '
+          'class="secondary">Actualiser</button>'
+          '<a href="/debug-journal.ndjson" download>'
+          "Télécharger NDJSON</a>"
+          '<a href="/debug-journal.txt" download>'
+          "Télécharger texte</a>"
+          '<form method="post" action="/debug-recording">'
+          '<input type="hidden" name="_anchor" value="debug">'
+          '<input type="hidden" name="_tab" value="systeme">'
+          '<button class="danger" name="action" value="clear" '
+          'onclick="return confirm('
+          "'Effacer le journal debug ?')\">Effacer</button>"
+          "</form></div>"
+          '<p id="debug-total"></p>'
+          '<pre id="debug-journal" class="debug-journal">'
+        + journal_html
+        + "</pre>"
+          "<script>(function(){"
+          "var box=document.getElementById('debug-journal');"
+          "var meta=document.getElementById('debug-meta');"
+          "var total=document.getElementById('debug-total');"
+          "var btn=document.getElementById('debug-refresh');"
+          "var fields=['debug-source','debug-level',"
+          "'debug-search','debug-around','debug-window'];"
+          "function base(){return location.pathname"
+          ".replace(/\\/$/,'');}"
+          "function query(){var p=new URLSearchParams();"
+          "p.set('source',document.getElementById("
+          "'debug-source').value);"
+          "p.set('level',document.getElementById("
+          "'debug-level').value);"
+          "p.set('q',document.getElementById("
+          "'debug-search').value);"
+          "p.set('around',document.getElementById("
+          "'debug-around').checked?'1':'0');"
+          "p.set('window',document.getElementById("
+          "'debug-window').value);return p.toString();}"
+          "function refresh(){"
+          "var card=box.closest('details');"
+          "if(!card||!card.open||document.hidden)return;"
+          "fetch(base()+'/debug-journal.json?'+query(),"
+          "{cache:'no-store'}).then(function(r){return r.json();})"
+          ".then(function(d){"
+          "box.textContent=d.journal||'Aucun événement.';"
+          "if(!document.getElementById('debug-around').checked)"
+          "box.scrollTop=box.scrollHeight;"
+          "total.textContent=d.events.length+' événement(s) "
+          "affiché(s) sur '+d.total+' après filtre.';"
+          "var c=d.state.counts_by_source||{};"
+          "var col=d.state.collector||{};"
+          "meta.textContent='Base éphémère : '"
+          "+(d.state.journal_bytes/1024).toFixed(1)+' Kio / '"
+          "+(d.state.journal_max_bytes/1048576).toFixed(0)"
+          "+' Mio, '+d.state.journal_lines+' événement(s) — '"
+          "+'navigateur '+(c.browser||0)+', services '"
+          "+(c.service||0)+', système '+(c.system||0)"
+          "+', réseau '+(c.network||0)+'; collecteur '"
+          "+(col.snapshots||0)+' instantané(s), CPU '"
+          "+(col.cpu_ms||0)+' ms, lectures '"
+          "+(col.subprocess_ms||0)+' ms'"
+          "+(d.state.active?', enregistrement en cours':'')"
+          "+(d.state.truncated"
+          "?' , rotation aux événements récents':'')+'.';"
+          "}).catch(function(){});}"
+          "btn.addEventListener('click',function(){"
+          "var card=box.closest('details');if(card)card.open=true;"
+          "refresh();});"
+          "fields.forEach(function(id){"
+          "document.getElementById(id).addEventListener("
+          "'change',refresh);});"
+          "document.getElementById('debug-search')"
+          ".addEventListener('input',refresh);"
+          "setInterval(refresh,3000);"
+          "})();</script>"
+          "</details>")
 
 
 def load(path, default):
@@ -3328,6 +3520,26 @@ border:1px solid #7f2d2d}}
 border-radius:1rem;padding:1rem;color:#c9d6e2}}
 #analytics-frame{{width:100%;height:min(78vh,52rem);border:1px solid #22344a;
 border-radius:1rem;background:#0f1419}}
+.debug-controls{{display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;margin:.6rem 0}}
+.debug-controls label{{flex:1 1 11rem}}
+.debug-controls select{{width:100%}}
+.debug-controls button{{min-height:2.75rem}}
+.debug-status{{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}}
+.debug-dot{{width:.65rem;height:.65rem;border-radius:50%;background:#ef4444;
+box-shadow:0 0 0 .25rem rgba(239,68,68,.18);flex:none}}
+.debug-filters{{display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;margin:.6rem 0}}
+.debug-filters label{{flex:1 1 9rem}}
+.debug-filters select,.debug-filters input[type=search]{{width:100%}}
+.debug-filters .debug-around{{flex:0 1 auto;display:flex;gap:.35rem;align-items:center;min-height:2.75rem}}
+.debug-actions{{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.5rem 0}}
+.debug-actions a,.debug-actions button{{display:inline-flex;align-items:center;
+justify-content:center;min-height:2.75rem;padding:.55rem .95rem;border-radius:999px;
+font-weight:700;text-decoration:none;margin:0}}
+.debug-actions a{{background:#1c2a38;color:#eef4f9;border:1px solid #2c4258}}
+.debug-actions form{{display:inline}}
+.debug-journal{{background:#0b0f14;border:1px solid #22344a;border-radius:.7rem;
+padding:.7rem .8rem;overflow:auto;max-height:28rem;font-size:.82rem;line-height:1.45;
+color:#d7e6f5;white-space:pre-wrap;overflow-wrap:anywhere}}
 </style></head><body>
 <h1><span class="titre">droneviewer</span><span id="temp" style="font-size:1.1rem">n/a</span><span id="inet" title="Accès internet de droneviewer" style="color:#888;line-height:0"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Retour à la partie publique"
 title="Retour à la partie publique"><svg viewBox="0 0 24 24" width="18"
@@ -4959,6 +5171,40 @@ class Handler(BaseHTTPRequestHandler):
             hours = float(query.get("hours", ["0"])[0])
         except ValueError:
             hours = 0
+        if path == "/debug-journal.json":
+            try:
+                window = int(query.get("window", ["30"])[0])
+            except ValueError:
+                window = 30
+            result = debugjournal.query_events(
+                source=query.get("source", [""])[0],
+                level=query.get("level", [""])[0],
+                search=query.get("q", [""])[0],
+                around_marker=query.get("around", ["0"])[0] == "1",
+                window_sec=window, limit=300)
+            journal = "\n".join(
+                debugjournal.format_event(event)
+                for event in result["events"])
+            self._send(200, json.dumps({
+                "state": debugjournal.admin_state(),
+                "total": result["total"],
+                "events": result["events"],
+                "marker_epoch_ms": result["marker_epoch_ms"],
+                "journal": journal + ("\n" if journal else ""),
+            }), "application/json")
+            return
+        if path == "/debug-journal.ndjson":
+            self._send_download(
+                "droneviewer-debug.ndjson",
+                debugjournal.export_ndjson()
+                or "{\"message\":\"Journal debug vide\"}\n")
+            return
+        if path == "/debug-journal.txt":
+            self._send_download(
+                "droneviewer-debug.txt",
+                debugjournal.export_text()
+                or "Journal debug vide.\n")
+            return
         if path == "/media":
             self._send(200, gallery_page_html())
             return
@@ -5712,14 +5958,40 @@ class Handler(BaseHTTPRequestHandler):
             restart_admin_soon()
             self._flash_msg = ("Accès admin enregistré, "
                                "redémarrage de l'admin…")
-        elif path == "/debug-logs":
-            save_debug_logs(get("debug") == "1")
-            self._flash_msg = (
-                "Debug activé : bouton « Copier les logs » "
-                "visible sur la page publique."
-                if get("debug") == "1" else
-                "Debug désactivé : bouton masqué sur la page "
-                "publique.")
+        elif path == "/debug-recording":
+            action = get("action")
+            verbosity = debugjournal.normalize_verbosity(
+                get("verbosity"),
+                debugjournal.default_verbosity())
+            if action == "start":
+                debugjournal.start(verbosity)
+                self._flash_msg = (
+                    "Enregistrement debug démarré, verbosité %s. "
+                    "Le portail affiche « Debug en cours »."
+                    % debugjournal.VERBOSITY_LABELS[verbosity])
+            elif action == "stop":
+                debugjournal.stop()
+                self._flash_msg = (
+                    "Enregistrement debug arrêté, journal "
+                    "conservé ci-dessous.")
+            elif action == "verbosity":
+                debugjournal.set_verbosity(verbosity)
+                self._flash_msg = (
+                    "Verbosité debug : %s."
+                    % debugjournal.VERBOSITY_LABELS[verbosity])
+            elif action == "marker":
+                if debugjournal.mark():
+                    self._flash_msg = "Instant T marqué."
+                else:
+                    self._flash_ok = False
+                    self._flash_msg = ("Démarrez l'enregistrement "
+                                       "avant de marquer T.")
+            elif action == "clear":
+                debugjournal.clear()
+                self._flash_msg = "Journal debug effacé."
+            else:
+                self._flash_ok = False
+                self._flash_msg = "Action debug inconnue."
         elif path == "/cert-mode":
             # Trois choix sobres, persistant durable. L'ecoute
             # HTTPS est deja provisionnee quel que soit le choix :
@@ -5816,6 +6088,9 @@ if __name__ == "__main__":
     # écoute locale seulement, le portail relaie /admin vers ici.
     threading.Thread(target=_recovery_watcher, daemon=True,
                      name="recovery-watcher").start()
+    # Collecteur debug basse priorite : inactif hors session,
+    # lectures bornees et mesurees pendant l'enregistrement.
+    debugjournal.start_collector()
     bind = "0.0.0.0" if admin_expose_port() else "127.0.0.1"
     server = ThreadingHTTPServer(
         (bind, dvconfig.get_int("DV_ADMIN_PORT", 8080)), Handler)
