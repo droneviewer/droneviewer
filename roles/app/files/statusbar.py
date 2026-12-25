@@ -23,14 +23,21 @@ _lock = threading.Lock()
 _cache = {"ts": 0.0, "ttl": 0.0, "data": None, "cpu": None}
 
 CSS = """
-.dv-statusbar{position:relative;z-index:7;display:flex;align-items:center;
-gap:.45rem;min-height:1.65rem;padding:.18rem .55rem;border-radius:999px;
-border:1px solid rgba(255,255,255,.24);background:rgba(8,12,17,.72);
-color:#dbe7f2;font:600 .72rem/1.15 system-ui,-apple-system,sans-serif;
+body.dv-statusbar-on{padding-top:calc(2.2rem + env(safe-area-inset-top))}
+body.dv-statusbar-on #coin{top:calc(2.25rem + env(safe-area-inset-top))}
+.dv-statusbar{position:fixed;top:0;left:0;right:0;z-index:60;
+box-sizing:border-box;width:100%;display:flex;align-items:center;
+gap:.45rem;min-height:calc(1.65rem + env(safe-area-inset-top));
+padding:calc(.18rem + env(safe-area-inset-top))
+ max(.55rem,env(safe-area-inset-right)) .18rem
+ max(.55rem,env(safe-area-inset-left));border-radius:0;border:0;
+border-bottom:1px solid rgba(255,255,255,.24);
+background:rgba(8,12,17,.88);color:#dbe7f2;
+font:600 .72rem/1.15 system-ui,-apple-system,sans-serif;
 white-space:nowrap;transition:opacity .35s,transform .35s}
 .dv-statusbar[hidden]{display:none!important}
 .dv-statusbar.dv-status-hidden{opacity:0;pointer-events:none;
-transform:translateY(-.35rem)}
+transform:translateY(-100%)}
 .dv-status-side{display:flex;align-items:center;gap:.42rem;min-width:0}
 .dv-status-left{margin-right:auto}.dv-status-right{margin-left:auto}
 .dv-status-item{display:inline-flex;align-items:center;gap:.16rem}
@@ -42,7 +49,9 @@ background:#5b6b7a;display:inline-block}
 .dv-status-onair.on .dv-status-dot{background:#ef4444;
 box-shadow:0 0 0 .18rem rgba(239,68,68,.22)}
 .dv-status-dim{opacity:.48}
-@media(max-width:430px){.dv-statusbar{gap:.3rem;padding:.16rem .42rem;
+@media(max-width:430px){.dv-statusbar{gap:.3rem;
+padding-right:max(.42rem,env(safe-area-inset-right));
+padding-left:max(.42rem,env(safe-area-inset-left));
 font-size:.66rem}.dv-status-side{gap:.3rem}}
 """
 
@@ -341,8 +350,10 @@ if(current&&current.display==='auto'){hideTimer=setTimeout(function(){
 bar.classList.add('dv-status-hidden');},(current.hide_after_sec||8)*1000);}}
 ['pointermove','pointerdown','touchstart','keydown'].forEach(function(n){
 document.addEventListener(n,armHide,{passive:true});});
-function apply(d){current=d;if(!d.enabled){bar.hidden=true;return;}
-bar.hidden=false;set('dvStatusCpu',pct(d.cpu_percent),'Processeur');
+function apply(d){current=d;if(!d.enabled){bar.hidden=true;
+document.body.classList.remove('dv-statusbar-on');return;}
+bar.hidden=false;document.body.classList.add('dv-statusbar-on');
+set('dvStatusCpu',pct(d.cpu_percent),'Processeur');
 set('dvStatusRam',pct(d.ram_percent),'Mémoire vive');
 set('dvStatusLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2),'Charge système sur 1 minute');

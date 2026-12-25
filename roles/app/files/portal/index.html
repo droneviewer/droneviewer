@@ -1845,8 +1845,10 @@ if(current&&current.display==='auto'){hideTimer=setTimeout(function(){
 bar.classList.add('dv-status-hidden');},(current.hide_after_sec||8)*1000);}}
 ['pointermove','pointerdown','touchstart','keydown'].forEach(function(n){
 document.addEventListener(n,armHide,{passive:true});});
-function apply(d){current=d;if(!d.enabled){bar.hidden=true;return;}
-bar.hidden=false;set('dvStatusCpu',pct(d.cpu_percent),'Processeur');
+function apply(d){current=d;if(!d.enabled){bar.hidden=true;
+document.body.classList.remove('dv-statusbar-on');return;}
+bar.hidden=false;document.body.classList.add('dv-statusbar-on');
+set('dvStatusCpu',pct(d.cpu_percent),'Processeur');
 set('dvStatusRam',pct(d.ram_percent),'Mémoire vive');
 set('dvStatusLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2),'Charge système sur 1 minute');

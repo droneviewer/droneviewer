@@ -43,6 +43,13 @@ for needle in ('id="dvStatusbar"', "ON AIR", "dvStatusCpu",
                "dvStatusBattery", "/api/status.json"):
     assert needle in index, needle
 assert "body.sbs #dvStatusbar" in style
+for css in (statusbar.CSS, style):
+    assert "position:fixed;top:0;left:0;right:0" in css
+    assert "border-radius:0" in css
+    assert "border-radius:999px" not in css.split(".dv-statusbar{", 1)[1].split("}", 1)[0]
+    assert "body.dv-statusbar-on{padding-top:" in css
+assert "classList.add('dv-statusbar-on')" in statusbar.script("status.json")
+assert "classList.add('dv-statusbar-on')" in index
 assert 'path == "/api/status.json"' in portal
 assert 'path == "/status.json"' in admin
 assert 'path == "/status-bar"' in admin

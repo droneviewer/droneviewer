@@ -124,9 +124,10 @@ plutôt qu'un pourcentage inventé.
 
 ### Présentation envisagée
 
-Une barre fine, de l'ordre de 24 à 28 px, dans l'en-tête du portail
-et de l'administration, avec des icônes standard et le minimum
-d'espace occupé :
+Une barre fine, de l'ordre de 24 à 28 px, plaquée de bord à bord
+tout en haut de l'écran, sans arrondi, dans le portail et
+l'administration, avec des icônes standard et le minimum d'espace
+occupé :
 
 | Position | Indicateurs |
 |---|---|
