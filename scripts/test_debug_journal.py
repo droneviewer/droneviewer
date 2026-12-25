@@ -305,6 +305,11 @@ assert '"/debug-journal.json"' in admin
 assert '"/debug-journal.ndjson"' in admin
 assert '"/debug-journal.txt"' in admin
 assert "debugjournal.start_collector()" in admin
+# Jamais par defaut : le seul demarrage de session est l'action
+# explicite de l'administrateur, le collecteur reste inactif sinon.
+assert admin.count("debugjournal.start(") == 1
+assert 'if action == "start":' in admin
+assert "Jamais démarré par défaut" in admin
 assert '"/api/debug/state"' in portal
 assert '"/api/debug/logs"' in portal
 assert '"demo_active": demo_active()' in portal

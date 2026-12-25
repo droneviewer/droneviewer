@@ -2613,7 +2613,7 @@ def _debug_duration(seconds):
 
 
 def debug_info_html():
-    """Carte Debug : toutes sources, une seule horloge.
+    """Sous-onglet Debug : toutes sources, une seule horloge.
 
     Navigateurs, services droneviewer, systeme et reseau sont
     reunis dans une petite base SQLite ephemere en memoire
@@ -2699,9 +2699,11 @@ def debug_info_html():
         '<option value="info">Informations</option>'
         '<option value="debug">Détails</option>')
     return (
-        '<details class="card" style="order:6">'
-        '<summary id="debug">Debug</summary>'
-        "<p>Enregistre, sur une même horloge, les navigateurs "
+        '<section class="debug-card">'
+        '<h2 id="debug">Debug</h2>'
+        "<p>Jamais démarré par défaut : seulement à la demande "
+        "de l'administrateur. Enregistre, sur une même horloge, "
+        "les navigateurs "
         "spectateurs, les services droneviewer, le système et "
         "des instantanés réseau (Wi-Fi, Bluetooth, compteurs, sockets). "
         "Aucune capture de paquets et aucun contenu réseau. "
@@ -2719,6 +2721,7 @@ def debug_info_html():
           'class="debug-controls">'
           '<input type="hidden" name="_anchor" value="debug">'
           '<input type="hidden" name="_tab" value="systeme">'
+          '<input type="hidden" name="_sub" value="debug">'
           '<label>Verbosité <select name="verbosity">'
         + options
         + "</select></label>"
@@ -2751,6 +2754,7 @@ def debug_info_html():
           '<form method="post" action="/debug-recording">'
           '<input type="hidden" name="_anchor" value="debug">'
           '<input type="hidden" name="_tab" value="systeme">'
+          '<input type="hidden" name="_sub" value="debug">'
           '<button class="danger" name="action" value="clear" '
           'onclick="return confirm('
           "'Effacer le journal debug ?')\">Effacer</button>"
@@ -2780,8 +2784,8 @@ def debug_info_html():
           "p.set('window',document.getElementById("
           "'debug-window').value);return p.toString();}"
           "function refresh(){"
-          "var card=box.closest('details');"
-          "if(!card||!card.open||document.hidden)return;"
+          "var panel=box.closest('.subpanel');"
+          "if(!panel||panel.hidden||document.hidden)return;"
           "fetch(base()+'/debug-journal.json?'+query(),"
           "{cache:'no-store'}).then(function(r){return r.json();})"
           ".then(function(d){"
@@ -2806,9 +2810,7 @@ def debug_info_html():
           "+(d.state.truncated"
           "?' , rotation aux événements récents':'')+'.';"
           "}).catch(function(){});}"
-          "btn.addEventListener('click',function(){"
-          "var card=box.closest('details');if(card)card.open=true;"
-          "refresh();});"
+          "btn.addEventListener('click',refresh);"
           "fields.forEach(function(id){"
           "document.getElementById(id).addEventListener("
           "'change',refresh);});"
@@ -2816,7 +2818,7 @@ def debug_info_html():
           ".addEventListener('input',refresh);"
           "setInterval(refresh,3000);"
           "})();</script>"
-          "</details>")
+          "</section>")
 
 
 def load(path, default):
@@ -3520,6 +3522,8 @@ border:1px solid #7f2d2d}}
 border-radius:1rem;padding:1rem;color:#c9d6e2}}
 #analytics-frame{{width:100%;height:min(78vh,52rem);border:1px solid #22344a;
 border-radius:1rem;background:#0f1419}}
+.debug-card{{background:#121c26;border:1px solid #22344a;border-radius:.8rem;padding:.75rem .9rem;margin:.6rem 0}}
+.debug-card h2{{margin:.1rem 0 .5rem}}
 .debug-controls{{display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;margin:.6rem 0}}
 .debug-controls label{{flex:1 1 11rem}}
 .debug-controls select{{width:100%}}
@@ -3897,6 +3901,8 @@ destination conservée.</p></details>
 aria-selected="true" onclick="showSub('systeme','main')">Système</button>
 <button type="button" role="tab" id="subbtn-systeme-analytics"
 aria-selected="false" onclick="showSub('systeme','analytics')">📊 Analytics</button>
+<button type="button" role="tab" id="subbtn-systeme-debug"
+aria-selected="false" onclick="showSub('systeme','debug')">🐞 Debug</button>
 </nav>
 <div id="sub-systeme-main" class="subpanel">
 <p>État carte : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo :
@@ -4011,7 +4017,6 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <button>Déconnecter de l'admin</button></form></details>
 </details>
 {cert_info}
-{debug_info}
 <details class="card danger" style="order:7"><summary id="systeme">Système — redémarrage / arrêt</summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
@@ -4024,6 +4029,9 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <p>Collecte locale, utile au diagnostic du direct et des spectateurs.</p>
 <iframe id="analytics-frame" title="Analytics droneviewer"
 data-src="/analytics" loading="lazy"></iframe>
+</div>
+<div id="sub-systeme-debug" class="subpanel" hidden>
+{debug_info}
 </div>
 </div>
 <script>
@@ -4047,7 +4055,7 @@ window.dvSub&&window.dvSub[name]||"main",true);
 window.dvSub={{direct:"main",systeme:"main"}};
 function showSub(parent,name,keepScroll){{
 var allowed={{direct:["main","galerie"],
-systeme:["main","analytics"]}};
+systeme:["main","analytics","debug"]}};
 if(!allowed[parent]||allowed[parent].indexOf(name)<0)name="main";
 window.dvSub[parent]=name;
 allowed[parent].forEach(function(n){{
@@ -4944,10 +4952,19 @@ class Handler(BaseHTTPRequestHandler):
                    "ssid": "direct", "mode": "direct",
                    "enregistrement": "direct", "relais": "direct",
                    "dlna": "direct", "demo": "direct"}.get(anchor, "")
+        sub = get("_sub")
+        if anchor == "debug" and tab == "systeme" and not sub:
+            sub = "debug"
+        if sub not in {"direct": ("main", "galerie"),
+                       "systeme": ("main", "analytics",
+                                   "debug")}.get(tab, ()):
+            sub = ""
         loc = "/?flash=%s&msg=%s" % (
             "ok" if ok else "err", urllib.parse.quote(message))
         if tab:
             loc += "&tab=" + tab
+        if sub:
+            loc += "&sub=" + sub
         if anchor:
             loc += "#" + anchor
         self.send_response(303)

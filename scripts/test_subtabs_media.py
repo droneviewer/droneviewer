@@ -20,6 +20,9 @@ def test_subtabs():
             'id="sub-direct-galerie"',
             'id="subbtn-systeme-analytics"',
             'id="sub-systeme-analytics"',
+            'id="subbtn-systeme-debug"',
+            'id="sub-systeme-debug"',
+            'systeme:["main","analytics","debug"]',
             'id="analytics-frame"',
             'data-src="/analytics"',
             "function showSub(parent,name,keepScroll)",
@@ -28,6 +31,18 @@ def test_subtabs():
             'pending.sub',
             'class="subtabs"'):
         assert needle in rendered, needle
+    # Le bloc debug vit dans son sous-onglet, pas dans Système
+    # principal : son emplacement suit le panneau Analytics.
+    assert admin.PAGE.index('id="sub-systeme-debug"') < \
+        admin.PAGE.index("{debug_info}")
+    main_panel = admin.PAGE[
+        admin.PAGE.index('id="sub-systeme-main"'):
+        admin.PAGE.index('id="sub-systeme-analytics"')]
+    assert "{debug_info}" not in main_panel
+    debug_html = admin.debug_info_html()
+    assert '<h2 id="debug">Debug</h2>' in debug_html
+    assert "<details" not in debug_html
+    assert debug_html.count('name="_sub" value="debug"') == 2
     assert 'href="/media">🎞️ Galerie' not in rendered
     assert 'href="/analytics">📊 Analytics' not in rendered
 
