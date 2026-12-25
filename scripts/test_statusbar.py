@@ -150,3 +150,11 @@ for text in (statusbar.HTML, index):
     assert text.count('class="dv-load-icon"') == 2
     assert "≋" not in text
 print("Icone charge moniteur courbe OK.")
+
+# Icones Wi-Fi (arcs et point) et batterie (contour, charge,
+# eclair) d'apres les images de l'operateur, barre et panneau.
+for text in (statusbar.HTML, index):
+    assert text.count('class="dv-wifi-icon"') == 2
+    assert text.count('class="dv-battery-icon"') == 2
+    assert "⌁" not in text and "▭" not in text
+print("Icones Wi-Fi et batterie barre de statut OK.")

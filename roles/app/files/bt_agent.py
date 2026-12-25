@@ -9,13 +9,18 @@ bluetoothctl, answers yes to any pairing prompt and 0000 to a
 legacy PIN request, and keeps the adapter pairable.
 
 Pairing alone gives no access to data. The only connectable
-profile is a presence-only HID service whose descriptor declares
-no usable key, button or axis: it keeps the authenticated link
-alive so Android's Connect button works and the status bar can
-show a real RSSI, without contacts, audio or Internet sharing.
-It never sends an unsolicited report; on the control channel it
-only answers HID handshakes and, if asked for its report, the
-single constant padding byte its descriptor declares. Recovery
+profile is a presence-only HID service with a standard
+gamepad descriptor, which Android's HID host accepts where a
+constant padding-only descriptor was dropped after seconds
+(observed 2026-12-25, even after a fresh pairing). It keeps
+the authenticated link alive so Android's Connect button
+works and the status bar can show a real RSSI, without
+contacts, audio or Internet sharing. It never sends an
+unsolicited report; on the control channel it only answers
+HID handshakes and, if asked for its report, a neutral
+centred report. The gamepad device class also keeps the
+generic input-device icon Android showed, instead of a
+keyboard icon. Recovery
 files are pushed by the board after the Test Bluetooth
 confirmation, never received. Journal lines never carry a full
 MAC address.
@@ -148,16 +153,19 @@ def _load_json(path):
 # profile, so the authenticated link dropped at once and no RSSI
 # could be shown. HID is the harmless profile Android connects
 # from its settings, provided the descriptor cannot type, click
-# or move anything: keyboard application collection with only
-# one constant padding byte, logical range 0..0, no key usage
-# at all (Android drops a vendor-defined descriptor after a
-# couple of seconds, observed 2026-12-25). No contacts, SIM,
+# or move anything: a standard gamepad descriptor (centred
+# axes, neutral hat, eight buttons) that the code never emits
+# a report for. A keyboard collection with only one constant
+# padding byte was dropped by Android after a couple of
+# seconds, even after dissociation and fresh pairing without
+# contacts (observed 2026-12-25). No contacts, SIM,
 # audio or network
 # profile is enabled for this.
 PRESENCE_UUID = "00001124-0000-1000-8000-00805f9b34fb"
 PRESENCE_CONTROL_PSM = 17
 PRESENCE_INTERRUPT_PSM = 19
-PRESENCE_DESCRIPTOR = "05010906a101850115002500750895018103c0"
+PRESENCE_DESCRIPTOR = \
+    "05010905a101850109300931150026ff007508950281020939150025073500463b016514750495018142650005091901290815002501750195088102c0"
 _presence_lock = threading.Lock()
 _presence_sockets = {}
 _presence_started = False
@@ -193,7 +201,7 @@ def presence_sdp_record():
  <attribute id="0x0102"><text value="droneviewer" /></attribute>
  <attribute id="0x0200"><uint16 value="0x0100" /></attribute>
  <attribute id="0x0201"><uint16 value="0x0111" /></attribute>
- <attribute id="0x0202"><uint8 value="0x40" /></attribute>
+ <attribute id="0x0202"><uint8 value="0x08" /></attribute>
  <attribute id="0x0203"><uint8 value="0x00" /></attribute>
  <attribute id="0x0204"><boolean value="true" /></attribute>
  <attribute id="0x0205"><boolean value="true" /></attribute>
@@ -222,8 +230,8 @@ def presence_reply(channel, data):
     if channel != "control" or not data:
         return None
     kind = data[0] >> 4
-    if kind == 0x4:  # GET_REPORT: DATA, report 1, padding byte
-        return bytes((0xA1, 0x01, 0x00))
+    if kind == 0x4:  # GET_REPORT: DATA, report 1, neutral
+        return bytes((0xA1, 0x01, 0x7F, 0x7F, 0x08, 0x00))
     if kind == 0x6:  # GET_PROTOCOL: DATA, report protocol
         return bytes((0xA0, 0x01))
     if kind == 0x8:  # GET_IDLE: DATA, idle indefinite
@@ -426,14 +434,17 @@ def _presence_dbus_worker():
                 except dbus.DBusException as exc:
                     if "AlreadyExists" not in exc.get_dbus_name():
                         raise
-                # Peripheral, keyboard minor class matching the
-                # HID subclass: not a computer, so Android stops
-                # offering contacts access for it.
-                _run(["btmgmt", "class", "5", "64"], 5)
+                # Peripheral, gamepad minor class matching the
+                # HID subclass: Android shows its generic
+                # input-device icon (the one the operator
+                # praised), not a keyboard, and not a computer,
+                # so it stops offering contacts access for it.
+                _run(["btmgmt", "class", "5", "8"], 5)
                 return True
 
             register()
-            log("presence HID profile registered, no usable input")
+            log("presence HID profile registered, gamepad class, "
+                "no report ever sent")
             loop = GLib.MainLoop()
 
             def check():

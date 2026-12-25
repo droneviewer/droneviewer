@@ -580,15 +580,18 @@ ansible_text = open("roles/base/tasks/main.yml").read()
 assert "JustWorksRepairing = always" in install_text
 assert "JustWorksRepairing = always" in ansible_text
 print("Reconnexion Bluetooth connue bornee OK.")
-# Profil de presence HID : aucun usage clavier/souris/manette,
-# un octet constant, reponses bornees, aucun envoi spontane.
+# Profil de presence HID : descripteur manette standard
+# (accepte par Android, contrairement a l'octet constant),
+# classe manette pour l'icone generique, reponses bornees,
+# aucun envoi spontane.
 assert bt_agent.PRESENCE_DESCRIPTOR == \
-    "05010906a101850115002500750895018103c0"
+    "05010905a101850109300931150026ff007508950281020939150025073500463b016514750495018142650005091901290815002501750195088102c0"
 sdp = bt_agent.presence_sdp_record()
 assert 'value="0x1124"' in sdp and bt_agent.PRESENCE_DESCRIPTOR in sdp
 assert "Presence only, no input" in sdp
 assert bt_agent.presence_reply("control", bytes([0x40])) == \
-    bytes([0xA1, 0x01, 0x00])
+    bytes([0xA1, 0x01, 0x7F, 0x7F, 0x08, 0x00])
+assert 'value="0x08"' in sdp  # sous-classe manette
 assert bt_agent.presence_reply("control", bytes([0x70])) == b"\x00"
 assert bt_agent.presence_reply("control", bytes([0x60])) == \
     bytes([0xA0, 0x01])
@@ -608,11 +611,11 @@ assert presence_calls == [PHONE], presence_calls
 assert ["bluetoothctl", "connect", PHONE] not in bt_calls, bt_calls
 assert "python3-dbus" in install_text and "python3-gi" in install_text
 assert "python3-dbus" in ansible_text and "python3-gi" in ansible_text
-assert "Class = 0x000540" in install_text
-assert "Class = 0x000540" in ansible_text
+assert "Class = 0x000508" in install_text
+assert "Class = 0x000508" in ansible_text
 assert "--noplugin=sap,pbap,avrcp,a2dp,hfp,hsp,input" in install_text
 assert "--noplugin=sap,pbap,avrcp,a2dp,hfp,hsp,input" in ansible_text
-print("Profil de presence Bluetooth sans entree OK.")
+print("Profil de presence Bluetooth manette OK.")
 
 
 # Partage Internet en mode AP : le téléphone qui partage sa

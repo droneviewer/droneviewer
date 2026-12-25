@@ -162,9 +162,9 @@ ExecStart=
 ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,pbap,avrcp,a2dp,hfp,hsp,input
 EOF
 if grep -q '^Class =' /etc/bluetooth/main.conf; then
-  sed -i 's/^Class =.*/Class = 0x000540/' /etc/bluetooth/main.conf
+  sed -i 's/^Class =.*/Class = 0x000508/' /etc/bluetooth/main.conf
 else
-  sed -i '/^\[General\]/a Class = 0x000540' /etc/bluetooth/main.conf
+  sed -i '/^\[General\]/a Class = 0x000508' /etc/bluetooth/main.conf
 fi
 # Association toujours acceptee, y compris re-association quand
 # le telephone a oublie la carte mais pas l'inverse (residuel).

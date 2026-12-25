@@ -52,6 +52,10 @@ transform:translateY(-100%)}
 .dv-cpu-icon,.dv-ram-icon,.dv-load-icon{width:1.08rem;height:1.08rem;display:block;flex:none}
 .dv-status-tile .dv-cpu-icon,.dv-status-tile .dv-ram-icon,.dv-status-tile .dv-load-icon{width:1.75rem;height:1.75rem}
 .dv-status-tile .dv-bt-icon{width:1.15rem;height:1.5rem}
+.dv-wifi-icon{width:1.15rem;height:1.15rem;display:block;flex:none}
+.dv-battery-icon{width:1.45rem;height:.85rem;display:block;flex:none}
+.dv-status-tile .dv-wifi-icon{width:1.8rem;height:1.8rem}
+.dv-status-tile .dv-battery-icon{width:2.2rem;height:1.3rem}
 .dv-status-icon{font-size:.95rem;line-height:1}
 .dv-status-onair{color:#8fa3b5;letter-spacing:.06em;font-weight:800}
 .dv-status-onair.on{color:#fff}
@@ -111,10 +115,10 @@ HTML = """
   <span class="dv-status-item" id="dvStatusBt" title="Bluetooth">
    <span class="dv-status-icon" aria-hidden="true"><svg class="dv-bt-icon" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v26M12 3l8 7-8 6 8 6-8 7M12 16L4 9m8 7l-8 7"/></svg></span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusWifi" title="Wi-Fi">
-   <span class="dv-status-icon" aria-hidden="true">⌁</span><span>—</span></span>
+   <span class="dv-status-icon" aria-hidden="true"><svg class="dv-wifi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 10a13 13 0 0 1 18 0"/><path d="M6.5 13.5a8.5 8.5 0 0 1 11 0"/><path d="M9.8 17a4 4 0 0 1 4.4 0"/><circle cx="12" cy="20" r="1.8" fill="currentColor" stroke="none"/></svg></span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusBattery"
    title="Batterie non mesurée">
-   <span class="dv-status-icon" aria-hidden="true">▭</span><span>—</span></span>
+   <span class="dv-status-icon" aria-hidden="true"><svg class="dv-battery-icon" viewBox="0 0 28 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="5" width="17" height="6" rx="1.5" fill="currentColor"/><path d="M25.5 6v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polygon points="13,4 9.5,9 12.3,9 11,12 15.5,7.2 12.7,7.2" fill="#0b1118"/></svg></span><span>—</span></span>
  </span>
  <button class="dv-status-toggle" id="dvStatusToggle" type="button"
   aria-expanded="false" aria-controls="dvStatusPanel"
@@ -129,8 +133,8 @@ HTML = """
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-load-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="14" rx="1.6" fill="#9aa7b4"/><rect x="5" y="5" width="14" height="10" fill="#05080a"/><polyline points="5.6,10 9,10 10.4,6.8 12,13.2 13.4,8.6 14.4,10 18.4,10" fill="none" stroke="#22c55e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="10.6" y="17" width="2.8" height="1.8" fill="#9aa7b4"/><rect x="6.5" y="19" width="11" height="1.8" rx=".8" fill="#c7d0d8"/></svg></span><span><b>Charge système</b><span id="dvDetailLoad">—</span></span></div>
   <div class="dv-status-tile" id="dvDetailOnAirTile" hidden><span class="dv-status-icon" aria-hidden="true">●</span><span><b>Diffusion</b><span id="dvDetailOnAir">Aucun flux en cours</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-bt-icon" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v26M12 3l8 7-8 6 8 6-8 7M12 16L4 9m8 7l-8 7"/></svg></span><span><b>Bluetooth</b><span id="dvDetailBt">—</span></span></div>
-  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">⌁</span><span><b>Wi-Fi</b><span id="dvDetailWifi">—</span></span></div>
-  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true">▭</span><span><b>Batterie</b><span id="dvDetailBattery">Non mesurée</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-wifi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 10a13 13 0 0 1 18 0"/><path d="M6.5 13.5a8.5 8.5 0 0 1 11 0"/><path d="M9.8 17a4 4 0 0 1 4.4 0"/><circle cx="12" cy="20" r="1.8" fill="currentColor" stroke="none"/></svg></span><span><b>Wi-Fi</b><span id="dvDetailWifi">—</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-battery-icon" viewBox="0 0 28 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="5" width="17" height="6" rx="1.5" fill="currentColor"/><path d="M25.5 6v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polygon points="13,4 9.5,9 12.3,9 11,12 15.5,7.2 12.7,7.2" fill="#0b1118"/></svg></span><span><b>Batterie</b><span id="dvDetailBattery">Non mesurée</span></span></div>
  </div>
  <button class="dv-status-close" id="dvStatusClose" type="button">Refermer ↑</button>
 </div>

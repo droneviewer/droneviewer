@@ -51,7 +51,7 @@
   ansible.builtin.lineinfile:
     path: /etc/bluetooth/main.conf
     regexp: "^Class ="
-    line: "Class = 0x000540"
+    line: "Class = 0x000508"
     insertafter: "^\\[General\\]"
   notify: restart bluetooth
 - name: Bluetooth association et re-association toujours acceptees

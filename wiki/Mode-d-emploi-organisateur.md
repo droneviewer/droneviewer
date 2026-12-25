@@ -308,10 +308,12 @@ demande puis le fichier.
 
 Côté Android, après l'association, le bouton « Connecter »
 de droneviewer a un effet : la carte expose un profil de
-présence Bluetooth, de type HID, dont le descripteur ne
-déclare aucune touche, aucun bouton et aucun axe utilisable.
-Il ne peut donc ni taper, ni cliquer, ni déplacer quoi que ce
-soit sur le téléphone ; il sert seulement à maintenir le lien
+présence Bluetooth, de type HID, en classe manette : c'est
+l'icône générique de périphérique d'entrée affichée par
+Android. Son descripteur est celui d'une manette standard,
+mais la carte n'émet jamais aucun rapport : elle ne peut
+donc ni taper, ni cliquer, ni déplacer quoi que ce soit sur
+le téléphone. Il sert seulement à maintenir le lien
 authentifié, pour réduire les manipulations et afficher un
 vrai signal Bluetooth dans la barre de statut. Les profils
 téléphone, contacts, SIM, audio et partage Internet restent
