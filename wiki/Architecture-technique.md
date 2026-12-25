@@ -15,6 +15,38 @@ Le principe directeur est de ne jamais réencoder la vidéo sur la carte. Le
 flux H.264 reçu est réemballé et redistribué tel quel ; le SBS est dessiné
 côté spectateur à partir d’un seul décodage.
 
+## Langages utilisés
+
+À titre indicatif, un inventaire réalisé le 25 décembre 2026 sur
+l'ensemble du projet — carte, serveur, plugin droneviewer3d et wiki,
+hors données, images, binaires et copie embarquée du wiki pour éviter
+les doublons — comptait 124 fichiers texte et environ 34 900 lignes.
+
+| Langage | Fichiers | Lignes | Part |
+|---|---:|---:|---:|
+| Python | 42 | 27 273 | 78 % |
+| Markdown (documentation et wiki) | 29 | 3 088 | 9 % |
+| HTML | 4 | 2 271 | 6,5 % |
+| Bash / shell | 6 | 680 | 2 % |
+| YAML (Ansible et CI) | 16 | 354 | 1 % |
+| Java (prototype APK Android) | 1 | 347 | 1 % |
+| Jinja2 (gabarits Ansible) | 18 | 342 | 1 % |
+| CSS | 1 | 210 | 0,6 % |
+| JavaScript | 2 | 155 | 0,4 % |
+| Configuration, texte, XML, INI | 5 | 202 | 0,6 % |
+
+En pratique, Python porte tout le côté serveur et système, HTML, CSS
+et JavaScript les interfaces, Bash l'installation et les scripts,
+YAML et Jinja2 Ansible, et Markdown la documentation. Java ne concerne
+que le prototype Android, et du SQL est embarqué dans le Python pour la
+base debug éphémère.
+
+Le classement se fait par fichier : le HTML, le CSS et le JavaScript
+embarqués dans les fichiers Python sont donc comptés comme du Python.
+On y estimait alors environ 835 lignes de JavaScript et 413 lignes de
+CSS dans les blocs `<script>` et `<style>`, sans compter le HTML généré
+en chaînes Python, substantiel dans l'administration et le portail.
+Ces proportions sont une photographie datée, pas un objectif du projet.
 
 Les fonctionnalités dépendent fortement du matériel, CPU, radio Wi-Fi,
 Bluetooth, antenne, stockage, thermique, LED et bouton : voir la
