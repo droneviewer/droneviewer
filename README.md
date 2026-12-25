@@ -122,11 +122,18 @@ Le prototype de référence sait notamment :
   signaler son mode par la LED : fixe en cliente, clignotante en point d’accès ;
 - enregistrer la session de vol sur la carte SD sans transcodage, avec quota
   dynamique et rotation FIFO, puis servir une galerie web et DLNA hors vol ;
+  en option, chaque segment reçoit un fichier de sous-titres `.srt` du même
+  nom, faisant défiler en boucle le contexte connu de la carte (date, heure,
+  lieu et coordonnées de la session d'invitation si elle est active, format
+  du flux, mode Wi-Fi) ;
   lorsque l’application de vol envoie une bande son, elle est conservée dans
   l’enregistrement : lors du premier essai réel, c’était celle captée par le
   micro du téléphone de l’opérateur ;
-- relayer éventuellement le flux vers une plateforme RTMP externe, avec une
-  piste audio silencieuse optionnelle pour les plateformes qui l’exigent ;
+- relayer éventuellement le flux vers une plateforme RTMP externe, adresse
+  du serveur et clé de diffusion saisies séparément comme la plateforme les
+  donne, clé jamais réaffichée, avec une piste audio silencieuse optionnelle
+  pour les plateformes qui l’exigent ; la résolution et le débit restent
+  ceux envoyés par l'application de vol ;
 - jouer une vidéo de la galerie en mode démo pour tester sans drone ;
 - en mode client ou point d’accès + client, envoyer le direct vers un écran
   Cast du réseau maison (choix explicite si plusieurs écrans), avec

@@ -418,8 +418,11 @@ Réglages principaux : réseaux Wi-Fi connus et colonne Internet Gateway
 (radio exclusif, « Aucun » possible, hotspot téléphone en 2,4 GHz),
 enregistrement SD (quota, rotation FIFO, go2rtc seulement ; un segment
 apparaît dans la galerie à sa fermeture, à la fin du segment ou dès
-l'arrêt du flux), relais RTMP sortant YouTube /
-Facebook avec case « piste audio silencieuse (YouTube) », boutons
+l'arrêt du flux ; case « Sous-titres (.srt) » pour un fichier de
+contexte du même nom, à télécharger dans la galerie), relais RTMP
+sortant YouTube / Facebook (adresse du serveur et clé de diffusion
+saisies séparément, clé jamais réaffichée, case « piste audio
+silencieuse (YouTube) »), boutons
 démarrer/arrêter des services, mode démo en bas de page, analytics de
 dépannage.
 

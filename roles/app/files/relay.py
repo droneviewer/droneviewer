@@ -7,9 +7,14 @@ relays the same stream, without transcoding, through the internet
 uplink (IG hotspot in AP mode, or the box in client mode). Empty
 field = no action at all.
 
-The destination URL usually embeds the platform stream key: it is a
-secret. Config is 600 root, the URL is never logged, never shown in
-the admin, only its host and the relay state are.
+The admin takes the server address and the platform stream key in
+two separate fields, as DJI Fly and the platforms present them.
+The key is a secret: config is 600, the assembled destination is
+never logged and the key is never shown again in the admin, only
+the host and the relay state are. A legacy full URL (address and
+key joined by a slash) is still read, so an already configured
+destination keeps working. Resolution and bitrate are not touched
+here: they stay whatever DJI Fly sends.
 
 Publishing uses go2rtc's native publish API (POST /api/streams?
 src=DrVr, dst=<destination>), H.264 copy, no ffmpeg, no transcoding.
@@ -40,17 +45,102 @@ def log(*a):
     print("droneviewer-relay:", *a, flush=True)
 
 
+MAX_SERVER_LEN = 512
+MAX_KEY_LEN = 512
+
+
+def _clean(value):
+    return str(value or "").strip()
+
+
+def valid_server(server):
+    """Adresse serveur RTMP/RTMPS seule, sans secret dedans.
+
+    Pas d'espace ni de retour a la ligne, hote present, longueur
+    bornee. Une requete (?...) est refusee ici : assemblee apres
+    la cle, elle changerait le sens de la destination.
+    """
+    server = _clean(server)
+    if not server or len(server) > MAX_SERVER_LEN:
+        return False
+    if any(c.isspace() for c in server) or "?" in server \
+            or "#" in server:
+        return False
+    try:
+        parts = urllib.parse.urlparse(server)
+    except ValueError:
+        return False
+    return parts.scheme in ("rtmp", "rtmps") and bool(parts.hostname)
+
+
+def valid_key(key):
+    """Cle de diffusion : secret porteur, jamais journalisee.
+
+    Les plateformes donnent des cles aux caracteres varies
+    (tirets, soulignes, parfois parametres) : on refuse seulement
+    les espaces, les retours a la ligne et les longueurs absurdes.
+    """
+    key = _clean(key)
+    return bool(key) and len(key) <= MAX_KEY_LEN and \
+        not any(c.isspace() for c in key)
+
+
+def assemble_destination(server, key):
+    """Adresse + cle, exactement un slash entre les deux."""
+    server = _clean(server).rstrip("/")
+    key = _clean(key).lstrip("/")
+    if not valid_server(server) or not valid_key(key):
+        return ""
+    return server + "/" + key
+
+
+def split_destination(url):
+    """(serveur, cle) depuis une URL complete historique.
+
+    Le dernier segment du chemin est la cle, comme YouTube et
+    Facebook la presentent. Sans segment, la cle est vide et
+    l'URL entiere vaut adresse serveur. La cle rendue ne doit
+    jamais etre reaffichee : elle sert a la conserver quand le
+    champ cle est laisse vide.
+    """
+    url = _clean(url)
+    if not url.startswith(("rtmp://", "rtmps://")):
+        return "", ""
+    try:
+        parts = urllib.parse.urlparse(url)
+    except ValueError:
+        return "", ""
+    segments = [seg for seg in parts.path.split("/") if seg]
+    if len(segments) < 2:
+        return url.rstrip("/"), ""
+    base = url.rsplit("/", 1)[0]
+    return base, segments[-1]
+
+
+def stored_parts(cfg):
+    """(serveur, cle) depuis la config, nouveau ou ancien format."""
+    if not isinstance(cfg, dict):
+        return "", ""
+    server = _clean(cfg.get("server"))
+    key = _clean(cfg.get("stream_key"))
+    if server or key:
+        return server, key
+    return split_destination(cfg.get("url") or "")
+
+
 def load_config():
     try:
         with open(CONFIG) as f:
             cfg = json.load(f)
-        url = (cfg.get("url") or "").strip()
         silent = bool(cfg.get("silent_audio"))
     except Exception:
         return "", False
-    if not url.startswith(("rtmp://", "rtmps://")):
-        url = ""
-    return url, silent
+    server, key = stored_parts(cfg)
+    if key:
+        return assemble_destination(server, key), silent
+    # Adresse seule sans cle : certaines destinations publient
+    # sans cle, l'ancien comportement est conserve.
+    return (server if valid_server(server) else ""), silent
 
 
 def host_of(url):

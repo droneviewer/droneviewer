@@ -41,6 +41,8 @@ echo "== Enregistrement debug borne, toggle admin, indicateur portail =="
 python3 scripts/test_debug_journal.py
 echo "== Barre de statut bornee ==="
 python3 scripts/test_statusbar.py
+echo "== Relais RTMP, sous-titres, disque, ON AIR demo =="
+python3 scripts/test_relay_subtitles.py
 echo "== Transfert debug navigateur et copie lien TV =="
 if command -v node >/dev/null 2>&1; then
     node scripts/test_debug_transfer.mjs

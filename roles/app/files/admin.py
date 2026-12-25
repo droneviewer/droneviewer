@@ -31,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import certmode
 import debugjournal
 import dvconfig
+import relay as dvrelay
 import request_origin
 import statusbar
 
@@ -4028,27 +4029,34 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
+<label><input type="checkbox" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres (.srt) de contexte avec chaque segment</label><br>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
 <button>Enregistrer les réglages</button></form>
-<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement.</p>
+<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement. Les sous-titres font défiler en boucle date, heure, lieu et coordonnées de la session d'invitation si elle est active, format du flux et mode Wi-Fi ; ils se téléchargent avec la vidéo dans la galerie.</p>
 </details>
 <details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
 <form method="post" action="/relay">
-<input class="wide" name="url" type="password" autocomplete="off"
-placeholder="{relay_placeholder}">
+<label>Adresse du serveur<br>
+<input class="wide" name="server" type="text" autocomplete="off"
+value="{relay_server}" placeholder="{relay_placeholder}"></label><br>
+<label>Clé de diffusion<br>
+<input class="wide" name="stream_key" type="password" autocomplete="off"
+placeholder="{relay_key_placeholder}"></label>
 <br><label title="Ne sert que si une destination de relais est enregistrée ci-dessus"><input type="checkbox" name="silent_audio" value="1"{relay_silent_checked}>
 Piste audio silencieuse (YouTube)</label><br>
 <button>Enregistrer la destination</button>
 <button name="action" value="clear" onclick="return confirm('Effacer la destination du relais ?')">Effacer</button></form>
-<p>Vide = relais désactivé. Saisir l'URL complète de destination,
-adresse du serveur et clé de diffusion réunies par un slash.
-URL enregistrée = relais sans transcodage dès flux + internet.
-Clé stockée en secret, jamais réaffichée. <b>Consomme la 5G</b> (~3 Mbit/s en 720P). YouTube :
-cocher la piste audio silencieuse. URL vide + Enregistrer =
-destination conservée.</p></details>
+<p>Adresse et clé comme la plateforme les donne, réunies par la
+carte au moment de publier. Clé vide = clé enregistrée conservée,
+jamais réaffichée. Adresse vide = relais désactivé. Destination
+enregistrée = relais sans transcodage dès flux + internet, à la
+résolution et au débit envoyés par DJI Fly. <b>Consomme la 5G</b>
+(~3 Mbit/s en 720P). YouTube : cocher la piste audio silencieuse.
+Fonction expérimentale tant qu'un test vers une diffusion non
+publique n'a pas été fait.</p></details>
 <details class="card" style="order:{ord_dlna}"><summary id="dlna">DLNA — galerie sur TV (hors vol) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-spectateur&quot;);return false">Wiki</a></summary>
 <p>Arrêté pendant un flux ; démarrage forcé ici si besoin.</p>
 <table><tr><th>Service</th><th>État</th><th></th></tr>{svc_dlna_rows}</table>
@@ -4609,6 +4617,11 @@ def gallery_cards_html():
         quoted = urllib.parse.quote(name)
         date = time.strftime("%d/%m/%Y %H:%M:%S",
                              time.localtime(st.st_mtime))
+        srt = name[:-4] + ".srt"
+        srt_link = (
+            "<a href='/media/download/%s'>Sous-titres (.srt)</a>"
+            % urllib.parse.quote(srt)
+            if os.path.isfile(os.path.join(MEDIA, srt)) else "")
         rows += (
             "<li class='gallery-card'>"
             "<video controls preload='none' playsinline "
@@ -4617,6 +4630,7 @@ def gallery_cards_html():
             "<span>%s · %.1f Mio</span>"
             "<div class='gallery-actions'>"
             "<a href='/media/download/%s'>Télécharger</a>"
+            "%s"
             "<form method='post' action='/media/delete' "
             "onsubmit=\"return confirm('Supprimer cette vidéo ?')\">"
             "<input type='hidden' name='name' value='%s'>"
@@ -4624,7 +4638,7 @@ def gallery_cards_html():
             "<button>Supprimer</button></form>"
             "</div></div></li>"
             % (quoted, html.escape(name), date,
-               st.st_size / 1048576, quoted,
+               st.st_size / 1048576, quoted, srt_link,
                html.escape(name, quote=True)))
     if not rows:
         return ("<p class='gallery-empty'>Aucune vidéo enregistrée "
@@ -5468,7 +5482,8 @@ class Handler(BaseHTTPRequestHandler):
                 path.startswith("/media/file/"):
             name = os.path.basename(urllib.parse.unquote(path))
             fp = os.path.join(MEDIA, name)
-            if not name.endswith(".mp4") or not os.path.isfile(fp):
+            if not name.endswith((".mp4", ".srt")) \
+                    or not os.path.isfile(fp):
                 self._send(404, "absent")
                 return
             if path.startswith("/media/view/"):
@@ -5483,7 +5498,10 @@ class Handler(BaseHTTPRequestHandler):
                            "src='/media/file/" + name + "'></video>"
                            "</body></html>")
                 return
-            self._send_file(fp, download=path.startswith("/media/download/"))
+            self._send_file(
+                fp, download=path.startswith("/media/download/"),
+                ctype=("text/plain; charset=utf-8"
+                       if name.endswith(".srt") else "video/mp4"))
             return
         if path == "/internet.json":
             temp = weather_status()
@@ -5662,9 +5680,10 @@ class Handler(BaseHTTPRequestHandler):
             demo_options = "<option value=''>aucune vidéo</option>"
         rec = load(RECORDING, {})
         relay_cfg = load(RELAY, {})
+        relay_server, relay_key = dvrelay.stored_parts(relay_cfg)
         relay_st = load("/run/droneviewer/relay-state.json", {})
         relay_state = relay_st.get("state") or (
-            "destination configurée" if relay_cfg.get("url")
+            "destination configurée" if relay_server
             else "désactivé (aucune destination)")
         relay_host = (" — destination : <b>%s</b> (clé masquée)"
                       % html.escape(str(relay_st.get("host")))
@@ -5698,6 +5717,8 @@ class Handler(BaseHTTPRequestHandler):
             svc_sys_rows=svc_sys_rows,
             portal_port=html.escape(str(CONF["DV_PORTAL_PORT"]), quote=True),
             rec_checked=" checked" if rec.get("enabled", True) else "",
+            rec_subtitles_checked=(" checked"
+                                   if rec.get("subtitles") else ""),
             rec_quota=rec.get("quota_gb", 0),
             rec_max=rec.get("max_videos", 50),
             rec_seg=rec.get("segment_sec", 120),
@@ -5730,6 +5751,10 @@ class Handler(BaseHTTPRequestHandler):
             relay_state=html.escape(str(relay_state)),
             relay_host=relay_host,
             relay_silent_checked=(" checked" if relay_cfg.get("silent_audio") else ""),
+            relay_server=html.escape(relay_server, quote=True),
+            relay_key_placeholder=(
+                "clé enregistrée, vide = conserver" if relay_key
+                else "clé de diffusion de la plateforme"),
             ig_state=html.escape(ig_state),
             demo_state=html.escape(demo_state),
             demo_options=demo_options,
@@ -6009,6 +6034,7 @@ class Handler(BaseHTTPRequestHandler):
                 quota = 0
             save(RECORDING, {
                 "enabled": get("enabled") == "1",
+                "subtitles": get("subtitles") == "1",
                 "quota_gb": quota,
                 "max_videos": max(1, int(get("max_videos") or 50)),
                 "segment_sec": max(15, min(300,
@@ -6018,25 +6044,58 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/relay":
             silent = get("silent_audio") == "1"
             if get("action") == "clear":
-                save(RELAY, {"url": "", "silent_audio": silent}, 0o600)
+                save(RELAY, {"server": "", "stream_key": "",
+                             "silent_audio": silent}, 0o600)
                 self._flash_msg = "Destination du relais effacée."
-            elif get("url").strip().startswith(("rtmp://", "rtmps://")):
-                save(RELAY, {"url": get("url").strip(),
-                             "silent_audio": silent}, 0o600)
-                self._flash_msg = "Destination du relais enregistrée."
-            elif get("url").strip():
-                self._flash_ok = False
-                self._flash_msg = ("URL de relais invalide "
-                                   "(adresse RTMP attendue), "
-                                   "destination inchangée.")
             else:
-                # Empty URL field: keep the stored destination (never
-                # shown), only update the silent-audio checkbox.
-                cfg = load(RELAY, {})
-                save(RELAY, {"url": cfg.get("url", ""),
-                             "silent_audio": silent}, 0o600)
-                self._flash_msg = ("Réglage du relais enregistré, "
-                                   "destination conservée.")
+                # Adresse et cle separees, comme DJI Fly et les
+                # plateformes les presentent. Cle vide = cle
+                # enregistree conservee, jamais reaffichee. Une
+                # URL complete collee dans l'adresse reste
+                # acceptee : son dernier segment vaut cle si le
+                # champ cle est vide.
+                server = get("server").strip()
+                key = get("stream_key").strip()
+                _old_server, old_key = dvrelay.stored_parts(
+                    load(RELAY, {}))
+                if server and not key:
+                    split_server, split_key = \
+                        dvrelay.split_destination(server)
+                    # Ne decouper que si le reste est une adresse
+                    # de serveur plausible avec un chemin
+                    # d'application (live2, live...) : sinon
+                    # l'adresse seule est conservee telle quelle.
+                    if split_key and "/" in split_server.split(
+                            "://", 1)[1]:
+                        server, key = split_server, split_key
+                if not key:
+                    key = old_key
+                if not server and not get("stream_key").strip():
+                    # Tout vide : relais desactive, cle oubliee
+                    # seulement si l'adresse est effacee aussi.
+                    save(RELAY, {"server": "", "stream_key": "",
+                                 "silent_audio": silent}, 0o600)
+                    self._flash_msg = ("Relais désactivé, "
+                                       "destination effacée.")
+                elif not dvrelay.valid_server(server):
+                    self._flash_ok = False
+                    self._flash_msg = (
+                        "Adresse de serveur invalide (adresse "
+                        "RTMP ou RTMPS attendue, sans espace), "
+                        "destination inchangée.")
+                elif key and not dvrelay.valid_key(key):
+                    self._flash_ok = False
+                    self._flash_msg = (
+                        "Clé de diffusion invalide (espace ou "
+                        "longueur), destination inchangée.")
+                else:
+                    save(RELAY, {"server": server.rstrip("/"),
+                                 "stream_key": key,
+                                 "silent_audio": silent}, 0o600)
+                    self._flash_msg = (
+                        "Destination du relais enregistrée."
+                        if key else
+                        "Adresse du relais enregistrée sans clé.")
         elif path == "/social":
             # Publication sociale : la position vient du navigateur
             # de l'operateur (GPS du telephone), l'admin relaie au
@@ -6074,6 +6133,12 @@ class Handler(BaseHTTPRequestHandler):
                     "server": server, "id": created.get("id"),
                     "token": created.get("token"),
                     "pseudo": get("pseudo").strip(),
+                    # Lieu et coordonnees gardes localement (600)
+                    # pour les sous-titres de contexte ; effaces
+                    # avec la session, jamais publies ici.
+                    "place_name": get("place_name").strip(),
+                    "lat": float(get("lat")),
+                    "lon": float(get("lon")),
                     "expires": int(time.time()) + 60 * max(15, min(
                         240, int(get("duration_min") or 120))),
                 }, 0o600)
@@ -6115,6 +6180,11 @@ class Handler(BaseHTTPRequestHandler):
                     done = True
                 except OSError:
                     pass
+                try:
+                    os.unlink(os.path.join(
+                        MEDIA, name[:-4] + ".srt"))
+                except OSError:
+                    pass
             msg = urllib.parse.quote(
                 "Vidéo supprimée : " + name if done
                 else "Suppression impossible : " + name)
@@ -6151,6 +6221,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 subprocess.run(["systemctl", "stop",
                                 "droneviewer-demo.service"], timeout=20)
+                # Etat publie remis a l'arret : pas d'ON AIR
+                # perime si le service n'a pas pu l'ecrire.
+                save("/run/droneviewer/demo-state.json",
+                     {"state": "arrêtée", "file": "",
+                      "active": False, "at": int(time.time())}, 0o644)
                 self._flash_msg = "Démo arrêtée."
         elif path == "/update":
             if get("action") not in ("check", "apply", "save-source",

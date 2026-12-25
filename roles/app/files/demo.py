@@ -10,6 +10,7 @@ stream: if a second producer appears on DrVr, the demo stops itself.
 """
 import json
 import os
+import signal
 import socket
 import struct
 import threading
@@ -451,14 +452,27 @@ def flv_tag(ts_ms, payload):
             + (11 + len(payload)).to_bytes(4, "big"))
 
 
+_current_file = [""]
+
+
 def write_state(state, name):
+    _current_file[0] = name
     try:
         os.makedirs("/run/droneviewer", exist_ok=True)
         with open(STATE, "w") as f:
             json.dump({"state": state, "file": name,
+                       "active": state.startswith("en cours"),
                        "at": int(time.time())}, f)
     except OSError:
         pass
+
+
+def _on_stop(signum, frame):
+    # Arret propre (admin, systemd) : l'etat publie repasse a
+    # l'arret, sinon la barre de statut garderait ON AIR allume
+    # sur une demo terminee.
+    write_state("arrêtée", _current_file[0])
+    raise SystemExit(0)
 
 
 def real_producer_present():
@@ -473,6 +487,8 @@ def real_producer_present():
 
 
 def main():
+    signal.signal(signal.SIGTERM, _on_stop)
+    signal.signal(signal.SIGINT, _on_stop)
     cfg = {}
     try:
         cfg = json.load(open(CONFIG))

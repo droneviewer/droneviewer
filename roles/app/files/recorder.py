@@ -9,6 +9,16 @@ and writes them to the DLNA media directory. Quota is dynamic:
 min(admin quota, 70% of the real SD size detected at runtime), FIFO
 retention by video count, system reserve kept free, recording stops
 rather than filling the disk.
+
+Optional subtitles (admin checkbox): each closed segment gets a
+same-name .srt sidecar looping the context known on the board,
+teletext style -- date and clock, place and coordinates when an
+invitation session provides them, stream format, Wi-Fi mode,
+spectators, relay host, temperature. No speech transcription is
+attempted on the board: decoding and recognising the operator
+audio would need a model and CPU the live stream needs more, so
+the sidecar stays a context loop, written once at segment close
+for a few kilobytes.
 """
 import http.client
 import json
@@ -35,7 +45,7 @@ def log(*a):
 
 def load_config():
     cfg = {"enabled": True, "quota_gb": 0, "max_videos": 50,
-           "segment_sec": 120}
+           "segment_sec": 120, "subtitles": False}
     try:
         with open(CONFIG) as f:
             cfg.update(json.load(f))
@@ -81,6 +91,7 @@ def enforce_quota(cfg):
         old = vids.pop(0)
         try:
             os.unlink(os.path.join(MEDIA, old[2]))
+            _unlink_sidecar(old[2])
             log("fifo count: removed", old[2])
         except OSError:
             pass
@@ -92,6 +103,7 @@ def enforce_quota(cfg):
         old = vids.pop(0)
         try:
             os.unlink(os.path.join(MEDIA, old[2]))
+            _unlink_sidecar(old[2])
             total -= old[1]
             log("fifo quota: removed", old[2])
         except OSError:
@@ -124,6 +136,188 @@ def demo_active():
         active = True
     _demo_cache.update(ts=now, active=active)
     return active
+
+
+def _unlink_sidecar(video_name):
+    """Le .srt suit sa video, y compris en rotation FIFO."""
+    if video_name.endswith(".mp4"):
+        try:
+            os.unlink(os.path.join(MEDIA, video_name[:-4] + ".srt"))
+        except OSError:
+            pass
+
+
+def _json_file(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _stream_context():
+    """Format du flux et spectateurs, lus une fois au depart.
+
+    Lecture locale bornee de l'API du moteur ; tout echec rend
+    un contexte vide, le sous-titre dira simplement moins.
+    """
+    out = {"codec": "", "audio": "", "viewers": None}
+    try:
+        conn = http.client.HTTPConnection(*GO2RTC, timeout=2)
+        conn.request("GET", "/api/streams")
+        data = json.loads(conn.getresponse().read() or b"{}")
+        conn.close()
+    except Exception:
+        return out
+    stream = data.get(CONF["DV_STREAM_NAME"]) or {}
+    consumers = stream.get("consumers") or []
+    out["viewers"] = sum(
+        1 for c in consumers
+        if "webrtc" in str(c.get("format_name", "")))
+    producers = stream.get("producers") or []
+    if producers:
+        for recv in producers[0].get("receivers") or []:
+            codec = recv.get("codec") or {}
+            name = str(codec.get("codec_name", "")).upper()
+            if codec.get("width") and codec.get("height"):
+                out["codec"] = "%s %sx%s" % (
+                    name or "video", codec["width"], codec["height"])
+            elif name and not out["audio"]:
+                out["audio"] = name
+    return out
+
+
+def subtitle_context(name, started):
+    """Contexte du segment, sans adresse, SSID ni identifiant.
+
+    Lieu et coordonnees ne viennent que d'une session
+    d'invitation encore active, ou l'operateur les a lui-meme
+    places ; sinon le sous-titre dit qu'ils ne sont pas
+    renseignes plutot que d'inventer une position.
+    """
+    state = _json_file(CONF["DV_RUN_DIR"] + "/state.json")
+    social = _json_file(CONF["DV_SOCIAL_FILE"])
+    if not social.get("id") or social.get("expires", 0) <= started:
+        social = {}
+    relay = _json_file(CONF["DV_RUN_DIR"] + "/relay-state.json")
+    temp = None
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp") as f:
+            temp = round(int(f.read().strip()) / 1000.0, 1)
+    except Exception:
+        pass
+    ctx = {
+        "name": name,
+        "started": started,
+        "mode": state.get("mode") or "",
+        "ap_clients": state.get("ap_clients"),
+        "place": str(social.get("place_name") or "").strip(),
+        "pseudo": str(social.get("pseudo") or "").strip(),
+        "lat": social.get("lat"),
+        "lon": social.get("lon"),
+        "relay_state": str(relay.get("state") or ""),
+        "relay_host": str(relay.get("host") or ""),
+        "temp_c": temp,
+    }
+    ctx.update(_stream_context())
+    return ctx
+
+
+def _srt_time(seconds):
+    seconds = max(0.0, float(seconds))
+    whole = int(seconds)
+    return "%02d:%02d:%02d,%03d" % (
+        whole // 3600, (whole // 60) % 60, whole % 60,
+        int(round((seconds - whole) * 1000)) % 1000)
+
+
+def _subtitle_pages(ctx, elapsed, duration, written):
+    """Pages teletext en boucle, deux lignes par page."""
+    started = ctx["started"]
+    clock = time.strftime("%H:%M:%S", time.localtime(started + elapsed))
+    date = time.strftime("%d/%m/%Y", time.localtime(started))
+    begin = time.strftime("%H:%M:%S", time.localtime(started))
+    pages = [
+        ("droneviewer — %s" % date,
+         "Heure %s · début %s" % (clock, begin)),
+    ]
+    if ctx.get("place") or ctx.get("pseudo"):
+        pages.append((
+            ctx.get("place") or "Session de vol",
+            ("avec %s" % ctx["pseudo"]) if ctx.get("pseudo")
+            else "lieu de la session"))
+    try:
+        lat = float(ctx["lat"])
+        lon = float(ctx["lon"])
+        pages.append(("Coordonnées du lieu",
+                      "%.6f, %.6f" % (lat, lon)))
+    except (TypeError, ValueError, KeyError):
+        pages.append(("Coordonnées du lieu",
+                      "non renseignées pour ce segment"))
+    flux = ctx.get("codec") or "format non relevé"
+    if ctx.get("audio"):
+        flux += " · audio " + ctx["audio"]
+    debit = ""
+    if duration > 0 and written > 0:
+        debit = "débit moyen %.1f Mbit/s" % (
+            written * 8.0 / duration / 1e6)
+    pages.append(("Flux enregistré : " + flux,
+                  debit or "segment %s" % ctx["name"]))
+    modes = {"client": "Wi-Fi cliente", "ap": "point d'accès",
+             "ap_client": "point d'accès + cliente"}
+    mode = modes.get(ctx.get("mode"), "mode Wi-Fi inconnu")
+    if isinstance(ctx.get("ap_clients"), int):
+        mode += " · %d spectateur(s) AP" % ctx["ap_clients"]
+    elif ctx.get("viewers") is not None:
+        mode += " · %d spectateur(s)" % ctx["viewers"]
+    pages.append((mode, "segment %s" % ctx["name"]))
+    if ctx.get("relay_host"):
+        pages.append(("Relais RTMP : " + ctx["relay_host"],
+                      ctx.get("relay_state") or "état inconnu"))
+    if ctx.get("temp_c") is not None:
+        pages.append(("Carte : %.1f °C au départ" % ctx["temp_c"],
+                      "enregistrement sans transcodage"))
+    return pages
+
+
+def build_srt(ctx, duration, written):
+    """Sous-titre .srt complet, une page toutes les 4 secondes."""
+    duration = max(1.0, float(duration))
+    cues = []
+    index = 1
+    elapsed = 0.0
+    while elapsed < duration:
+        pages = _subtitle_pages(ctx, elapsed, duration, written)
+        page = pages[(index - 1) % len(pages)]
+        end = min(duration, elapsed + 4.0)
+        cues.append("%d\n%s --> %s\n%s\n%s\n" % (
+            index, _srt_time(elapsed), _srt_time(end),
+            page[0], page[1]))
+        index += 1
+        elapsed = end
+    return "\n".join(cues)
+
+
+def write_subtitles(video_path, ctx, duration, written):
+    """Ecrit le .srt a cote de la video, atomiquement."""
+    srt_path = video_path[:-4] + ".srt"
+    tmp = srt_path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(build_srt(ctx, duration, written))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, srt_path)
+        log("subtitles", os.path.basename(srt_path))
+        return True
+    except OSError as e:
+        log("subtitles error", type(e).__name__)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
 
 
 def cleanup_orphan_parts(max_age_sec=None):
@@ -200,6 +394,10 @@ def record_segment(cfg):
     part = os.path.join(MEDIA, name[:-4] + ".part.mp4")
     final = os.path.join(MEDIA, name)
     cleanup_orphan_parts(max_age_sec=seg + 180)
+    started = time.time()
+    started_mono = time.monotonic()
+    sub_ctx = (subtitle_context(name, started)
+               if cfg.get("subtitles") else None)
     conn = http.client.HTTPConnection(*GO2RTC, timeout=seg + 30)
     state = {"written": 0, "error": None, "reserve": False}
     stop = threading.Event()
@@ -297,6 +495,9 @@ def record_segment(cfg):
         except OSError:
             pass
         log("recorded", name, written, "bytes")
+        if sub_ctx is not None:
+            write_subtitles(final, sub_ctx,
+                            time.monotonic() - started_mono, written)
         enforce_quota(cfg)
         return True
     try:
