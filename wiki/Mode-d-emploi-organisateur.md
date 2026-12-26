@@ -141,6 +141,10 @@ flux, débit, spectateurs, mode Wi-Fi, Internet Gateway, enregistreur,
 relais. Un globe indique l'accès Internet, avec la température météo quand
 elle est connue.
 
+![Administration pendant un flux de test, Now playing](images/admin-now-playing.jpg)
+
+*Administration pendant un flux de test généré ; adresses et nom du réseau client masqués.*
+
 La barre de statut, plaquée en haut de l'écran, se déplie au doigt pour libeller processeur, mémoire, charge, carte SD, diffusion, Bluetooth, Wi-Fi et batterie. ON AIR n'y paraît que pendant un flux ou une démo ; la batterie reste « non mesurée » tant qu'aucune jauge ni calibration ne la mesure.
 
 ![Barre de statut dépliée pendant un flux de test](images/barre-statut-depliee.jpg)
@@ -160,6 +164,16 @@ y donne l'adresse du flux **DrVr** — droneviewer, côté masque VR —
 adresse à utiliser, l'ancien chemin n'est plus accepté. Une pastille sur le bouton
 Système signale des commits en attente, sans polluer l'onglet Direct ;
 le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouverture de l'administration, ce compteur est actualisé en sous-requête après l'affichage de la page, afin de ne pas ralentir son ouverture. Les trois sous-onglets de Système tiennent sur une seule ligne : l'icône circuit intégré vert ouvre le panneau principal, suivie d'**Analytics** et de **Debug**. Le sous-onglet **Analytics** intègre le tableau de bord de diagnostic : CPU, température, réseau, débit WebRTC et sessions. La page publique `/media` présente les mêmes vidéos en cartes, en lecture et téléchargement seulement.
+
+![Galerie de l’administration, segment de test avec sous-titres](images/galerie-admin.jpg)
+
+*Galerie de l’administration : lecture, téléchargement de la vidéo et de ses sous-titres .srt, suppression du segment fermé.*
+
+L’onglet **Météo** réunit les restrictions de vol à vérifier sur la source officielle et l’indice K planétaire, qui signale une précision GPS possiblement dégradée à partir de 5.
+
+![Indice K planétaire dans l’onglet Météo](images/meteo-indice-k.jpg)
+
+*Indice K dans l’onglet Météo ; capture recadrée sans carte ni position.*
 
 L'onglet **Wiki** est la documentation embarquée, lisible hors ligne : les modes d'emploi d'abord, un toucher sur un bouton amène directement au contenu de la page, et le bouton « ↑ Menu wiki » en bas d'écran ramène aux boutons.
 
@@ -439,6 +453,10 @@ dépannage.
 
 ![Page analytics de dépannage avec courbes système, réseau, clients et sessions, données simulées](images/analytics.png)
 *Analytics de dépannage : CPU, température, réseau, débit WebRTC et sessions sur une même timeline, données simulées.*
+
+![Analytics pendant un test de charge réel](images/analytics-reel.jpg)
+
+*Analytics pendant un test de charge : processeur et température, puis débit réseau, avec les périodes de flux actif en vert.*
 
 ## Internet Gateway
 
