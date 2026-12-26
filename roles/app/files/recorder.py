@@ -15,10 +15,11 @@ same-name .srt sidecar looping the context known on the board,
 teletext style -- date and clock, place and coordinates when an
 invitation session provides them, stream format, Wi-Fi mode,
 spectators, relay host, temperature. No speech transcription is
-attempted on the board: decoding and recognising the operator
-audio would need a model and CPU the live stream needs more, so
-the sidecar stays a context loop, written once at segment close
-for a few kilobytes.
+attempted on the board. If the operator also allows it, volunteer
+spectator browsers transcribe the stream audio track (never their
+microphone) and send final phrases back in bounded batches; all
+transcriptions merge, deduplicated, into this same single .srt,
+with context pages filling the silences.
 """
 import http.client
 import json
@@ -30,6 +31,7 @@ import threading
 import time
 
 import dvconfig
+import transcription
 
 CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
 
@@ -281,16 +283,50 @@ def _subtitle_pages(ctx, elapsed, duration, written):
     return pages
 
 
-def build_srt(ctx, duration, written):
-    """Sous-titre .srt complet, une page toutes les 4 secondes."""
+def build_srt(ctx, duration, written, spoken=None):
+    """Sous-titre .srt unique : phrases transcrites par les
+    navigateurs spectateurs volontaires a leur instant, pages
+    de contexte teletext toutes les 4 secondes dans les
+    silences. Sans transcription, boucle de contexte seule."""
     duration = max(1.0, float(duration))
+    started = ctx["started"]
+    timeline = []
+    for cue in spoken or []:
+        begin = max(0.0, cue["start"] - started)
+        finish = min(duration, cue["end"] - started)
+        if finish > begin:
+            timeline.append((begin, finish, cue["text"], None))
+    timeline.sort()
+    # Pas de chevauchement : une phrase qui commence pendant la
+    # precedente attend sa fin, sans depasser le segment.
+    merged = []
+    for begin, finish, text, _ in timeline:
+        if merged and begin < merged[-1][1]:
+            begin = merged[-1][1]
+            finish = max(finish, min(duration, begin + 1.0))
+        if begin < duration and finish > begin:
+            merged.append((begin, min(duration, finish), text, None))
     cues = []
     index = 1
     elapsed = 0.0
+    page_no = 0
+    pos = 0
     while elapsed < duration:
+        if pos < len(merged) and merged[pos][0] <= elapsed + 0.01:
+            begin, finish, text, _ = merged[pos]
+            pos += 1
+            cues.append("%d\n%s --> %s\n%s\n" % (
+                index, _srt_time(elapsed), _srt_time(finish), text))
+            index += 1
+            elapsed = finish
+            continue
+        next_spoken = merged[pos][0] if pos < len(merged) else duration
+        end = min(duration, elapsed + 4.0, next_spoken)
+        if end <= elapsed:
+            end = min(duration, elapsed + 0.5)
         pages = _subtitle_pages(ctx, elapsed, duration, written)
-        page = pages[(index - 1) % len(pages)]
-        end = min(duration, elapsed + 4.0)
+        page = pages[page_no % len(pages)]
+        page_no += 1
         cues.append("%d\n%s --> %s\n%s\n%s\n" % (
             index, _srt_time(elapsed), _srt_time(end),
             page[0], page[1]))
@@ -305,7 +341,9 @@ def write_subtitles(video_path, ctx, duration, written):
     tmp = srt_path + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            f.write(build_srt(ctx, duration, written))
+            spoken = transcription.cues_between(
+                ctx["started"], ctx["started"] + duration)
+            f.write(build_srt(ctx, duration, written, spoken))
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, srt_path)

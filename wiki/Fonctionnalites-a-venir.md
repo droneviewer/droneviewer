@@ -344,10 +344,34 @@ adresse, aucun SSID et aucun identifiant n'y figurent.
 La transcription des conversations captées par le micro du
 téléphone n'est pas tentée sur la carte : décoder l'audio et le
 reconnaître demanderait un modèle et un processeur que le direct
-utilise mieux, sur une carte de 512 Mio sans transcodage. Le
-sous-titre reste donc un contexte en boucle, écrit une fois à la
-fermeture du segment pour quelques kilo-octets. Il suit sa vidéo
-en suppression et en rotation FIFO.
+utilise mieux, sur une carte de 512 Mio sans transcodage. Elle
+peut en revanche être déportée chez un spectateur volontaire,
+si l'opérateur coche l'autorisation dans Enregistrement SD.
+
+Le spectateur compatible voit alors une icône document et micro
+dans le portail. En la touchant, il consent explicitement ; son
+navigateur reçoit la piste audio du flux WebRTC et la donne à
+`SpeechRecognition.start(piste)`. Ce n'est jamais son propre
+microphone. Les phrases finales reviennent à la carte par lots
+bornés, comme les journaux debug ; plusieurs spectateurs peuvent
+transcrire, leurs phrases sont dédupliquées et fusionnées dans
+l'unique `.srt` du segment, le contexte télétexte remplissant
+les silences. Aucun identifiant spectateur n'est conservé.
+
+Limites réelles : transcrire une piste plutôt que le micro
+demande Chrome ou Edge 135 ou plus, en contexte sécurisé HTTPS ;
+Safari sait transcrire son micro mais ignore la piste fournie,
+il est donc exclu pour ne jamais écouter le spectateur à son
+insu. La reconnaissance locale sur l'appareil
+(`processLocally`, Chrome bureau 139 ou plus, pack de langue
+français installé avec l'accord du spectateur) est demandée en
+premier ; à défaut, notamment sur Chrome Android, l'audio du
+flux part chez le service du fournisseur du navigateur et exige
+internet, ce qui est dit avant de commencer. En point d'accès
+sans internet, seule la reconnaissance locale déjà installée
+peut fonctionner. Sans volontaire, le sous-titre reste le
+contexte en boucle. Il suit sa vidéo en suppression et en
+rotation FIFO.
 
 La barre de statut affiche aussi l'occupation de la carte SD en
 pourcentage, icône dossier et base de données, verte sous 80 %,

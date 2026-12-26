@@ -4030,11 +4030,12 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
 <label><input type="checkbox" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres (.srt) de contexte avec chaque segment</label><br>
+<label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même .srt</label><br>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
 <button>Enregistrer les réglages</button></form>
-<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement. Les sous-titres font défiler en boucle date, heure, lieu et coordonnées de la session d'invitation si elle est active, format du flux et mode Wi-Fi ; ils se téléchargent avec la vidéo dans la galerie.</p>
+<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement. Les sous-titres font défiler en boucle date, heure, lieu et coordonnées de la session d'invitation si elle est active, format du flux et mode Wi-Fi ; ils se téléchargent avec la vidéo dans la galerie. Transcription navigateur : jamais le micro du spectateur, seulement la piste audio du flux ; le spectateur consent en touchant l'icône, l'audio peut partir chez le fournisseur du navigateur sauf reconnaissance locale disponible, et les phrases reviennent fusionnées dans l'unique .srt.</p>
 </details>
 <details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
@@ -5719,6 +5720,9 @@ class Handler(BaseHTTPRequestHandler):
             rec_checked=" checked" if rec.get("enabled", True) else "",
             rec_subtitles_checked=(" checked"
                                    if rec.get("subtitles") else ""),
+            rec_transcription_checked=(
+                " checked" if rec.get("transcription_browser")
+                else ""),
             rec_quota=rec.get("quota_gb", 0),
             rec_max=rec.get("max_videos", 50),
             rec_seg=rec.get("segment_sec", 120),
@@ -6035,6 +6039,8 @@ class Handler(BaseHTTPRequestHandler):
             save(RECORDING, {
                 "enabled": get("enabled") == "1",
                 "subtitles": get("subtitles") == "1",
+                "transcription_browser":
+                    get("transcription_browser") == "1",
                 "quota_gb": quota,
                 "max_videos": max(1, int(get("max_videos") or 50)),
                 "segment_sec": max(15, min(300,

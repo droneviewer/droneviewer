@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Transcription navigateur spectateur vers l'unique .srt."""
+import json
+import os
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, "roles/app/files")
+import recorder
+import transcription
+
+portal = open("roles/app/files/portal/index.html", encoding="utf-8").read()
+assert "rec.start(transcribeTrack)" in portal
+assert "getUserMedia" not in portal
+assert 'addTransceiver("audio"' in portal
+assert "CriOS" in portal and ">= 135" in portal
+assert "isSecureContext" in portal
+assert "processLocally" in portal and "SR.available" in portal
+assert "Votre microphone n'est pas utilisé" in portal
+assert "/api/transcription/logs" in portal
+assert 'id="btnTranscribe"' in portal
+admin = open("roles/app/files/admin.py", encoding="utf-8").read()
+assert 'name="transcription_browser"' in admin
+for path in ("scripts/install.sh", "roles/app/tasks/main.yml",
+             "roles/app/files/updater.py"):
+    assert "transcription.py" in open(path, encoding="utf-8").read(), path
+
+with tempfile.TemporaryDirectory() as tmp:
+    transcription.STORE = os.path.join(tmp, "cues.jsonl")
+    transcription.RECORDING = os.path.join(tmp, "recording.json")
+    now = time.time()
+    event = {"start_ms": int((now - 5) * 1000),
+             "end_ms": int((now - 2) * 1000),
+             "text": "  On   décolle  --> maintenant "}
+    code, _ = transcription.append_batch([event], now=now)
+    assert code == 403
+    with open(transcription.RECORDING, "w") as f:
+        json.dump({"enabled": True, "subtitles": True,
+                   "transcription_browser": True}, f)
+    code, result = transcription.append_batch([event], now=now)
+    assert code == 200 and result["accepted"] == 1
+    code, _ = transcription.append_batch([dict(event)], now=now)
+    assert code == 200
+    cues = transcription.cues_between(now - 60, now + 60)
+    assert len(cues) == 1, cues
+    assert cues[0]["text"] == "On décolle -> maintenant"
+    bad = dict(event, start_ms=int((now - 7200) * 1000),
+               end_ms=int((now - 7190) * 1000))
+    code, result = transcription.append_batch([bad], now=now)
+    assert code == 200 and result["accepted"] == 0
+    code, _ = transcription.append_batch([event] * 21, now=now)
+    assert code == 400
+
+started = time.mktime((2026, 12, 26, 9, 0, 0, 0, 0, -1))
+ctx = {"name": "drone-test.mp4", "started": started, "mode": "ap",
+       "ap_clients": 1, "place": "", "pseudo": "", "lat": None,
+       "lon": None, "relay_state": "", "relay_host": "",
+       "temp_c": None, "codec": "H264 1280x720", "audio": "AAC",
+       "viewers": 1}
+spoken = [{"start": started + 10, "end": started + 14,
+           "text": "On décolle maintenant"}]
+srt = recorder.build_srt(ctx, 30, 1000, spoken)
+assert "00:00:10,000 --> 00:00:14,000\nOn décolle maintenant" in srt
+assert "droneviewer — 26/12/2026" in srt
+assert srt.count("-->") >= 5
+assert "On décolle" not in recorder.build_srt(ctx, 30, 1000)
+print("transcription OK")

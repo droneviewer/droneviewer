@@ -28,6 +28,7 @@ import debugjournal
 import dvconfig
 import request_origin
 import statusbar
+import transcription
 
 CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
 ROOT = CONF["DV_PORTAL_DIR"]
@@ -1411,6 +1412,41 @@ class Handler(BaseHTTPRequestHandler):
             result["board"] = debug_public_state()["board"]
         self._send(code, json.dumps(result), "application/json")
 
+    def _transcription_logs(self):
+        """Phrases finales des navigateurs spectateurs volontaires.
+
+        Meme forme que les journaux debug : lots JSON bornes,
+        meme origine seulement. Le texte part dans l'unique .srt
+        du segment ; aucun identifiant spectateur n'est garde.
+        """
+        ctype = self.headers.get("Content-Type", "").split(";", 1)[0]
+        if ctype.strip().lower() != "application/json":
+            self._send(415, "", "text/plain")
+            return
+        site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if site in ("cross-site", "same-site"):
+            self._send(403, "", "text/plain")
+            return
+        origin = self.headers.get("Origin", "").strip()
+        if origin:
+            parsed = urllib.parse.urlparse(origin)
+            if parsed.netloc.lower() != \
+                    self.headers.get("Host", "").strip().lower():
+                self._send(403, "", "text/plain")
+                return
+        raw = self._read_body(transcription.MAX_BYTES)
+        if raw is None:
+            return
+        try:
+            data = json.loads(raw or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError
+        except Exception:
+            self._send(400, "", "text/plain")
+            return
+        code, result = transcription.append_batch(data.get("events"))
+        self._send(code, json.dumps(result), "application/json")
+
     def do_POST(self):
         path = self.path.split("?")[0]
         if path == "/admin" or path.startswith("/admin/"):
@@ -1430,6 +1466,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/debug/logs":
             self._debug_logs()
+            return
+        if path == "/api/transcription/logs":
+            self._transcription_logs()
             return
         if path != "/api/analytics":
             self._send(404, "", "text/plain")
@@ -1530,6 +1569,8 @@ class Handler(BaseHTTPRequestHandler):
                 "https_url": https_url,
                 "cert_mode": certmode.mode(),
                 "debug": debug_public_state(board),
+                "transcription_allowed": transcription.allowed(),
+                "server_time_ms": int(time.time() * 1000),
                 "https_port": certmode.https_port(),
                 "public_config": {
                     k: CONF[k] for k in (
