@@ -58,7 +58,7 @@ mais chaque spectateur doit décoder une image plus grande. Le
 **720P est donc le réglage recommandé**, avec le débit le plus bas
 qui reste agréable à regarder.
 
-Le parcours dans DJI Fly est le suivant :
+Le parcours dans DJI Fly™ est le suivant :
 
 1. Dans **Transmission**, ouvrir **Plateformes de diffusion en direct**.
 
@@ -451,3 +451,7 @@ spectateurs, le flux local n'est pas touché. Ce téléphone qui
 partage passe aussi loin devant dans le choix de la récupération
 par Bluetooth. Connexion automatique au partage Bluetooth non
 validée à ce jour : association et activation restent manuelles.
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

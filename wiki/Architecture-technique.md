@@ -1,7 +1,7 @@
 # Architecture technique
 
 ```text
-DJI Fly ──RTMP/H.264──▶ go2rtc ──WebRTC──▶ navigateurs des spectateurs
+DJI Fly™ ──RTMP/H.264──▶ go2rtc ──WebRTC──▶ navigateurs des spectateurs
                            │
                            ├─ enregistrement MP4 sur SD (sans transcodage)
                            └─ relais RTMP sortant optionnel
@@ -86,3 +86,7 @@ par une mise à jour. Aucun secret dans ce fichier.
 - Le test en conditions réelles de vol reste la validation décisive :
   portée radio, thermique au soleil, comportement du téléphone pilote sans
   Internet et latence perçue ne se déduisent pas d’un banc d’essai.
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

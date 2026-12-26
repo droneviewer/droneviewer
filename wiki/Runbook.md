@@ -17,9 +17,13 @@ l'action débloque.
 | 9 | Compte Google du projet pour Forms et Sheets, synchro Apps Script vers le serveur | Formulaire de retour et capitalisation des sessions | 1 (adresse de contact) | 11 |
 | 10 | Certificat HTTPS du domaine déposé sur la carte, renouvelé via internet | GPS météo dans l'admin, admin en HTTPS propre | 5 | Fin des contournements HTTPS temporaires |
 | 11 | Page de progression de la communauté, agrégée et sans données personnelles | Montrer la croissance en nombre et géographiquement | 8, 9, historique de sessions | Communication du projet |
-| 12 | Tests terrain : AP + Internet Gateway, vrai flux DJI, bouton Mise à jour, APK Android | Valider ce que la simulation ne peut pas prouver | Carte et téléphone pilote | 6, 7 |
+| 12 | Tests terrain : AP + Internet Gateway, vrai flux DJI™, bouton Mise à jour, APK Android | Valider ce que la simulation ne peut pas prouver | Carte et téléphone pilote | 6, 7 |
 
 En continu, dès la première action : accès de l'assistant par
 le sas chez le propriétaire, journal des actions daté, aucune
 action irréversible sans accord explicite. Voir
 [Gestion déléguée](Gestion-deleguee).
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

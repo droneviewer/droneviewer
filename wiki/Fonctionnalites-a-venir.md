@@ -237,7 +237,7 @@ carte peut relayer ce flux vers une plateforme internet. C'est ce
 relais sortant qui utilise l'adresse du serveur et la clé de
 diffusion de la plateforme.
 
-L'administration présente, comme les plateformes et DJI Fly, deux
+L'administration présente, comme les plateformes et DJI Fly™, deux
 champs distincts :
 
 1. adresse du serveur RTMP ou RTMPS, non secrète ;
@@ -464,3 +464,7 @@ fonctionnalités à venir, selon le sujet.
 4. Champs séparés adresse et clé du relais : livrés, test non
    public seulement si l'opérateur le souhaite.
 5. Décision séparée sur une éventuelle clé du flux entrant.
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

@@ -29,7 +29,7 @@ Page publique du projet : https://droneviewer.alwaysdata.net/
 ## Respect du matériel et des garanties
 
 droneviewer a été pensé dans le plus strict respect de l'intégrité du
-drone, de l'application DJI et du téléphone du pilote, afin de maintenir
+drone, de l'application DJI™ et du téléphone du pilote, afin de maintenir
 leurs garanties respectives. La solution n'est **absolument pas
 intrusive** : aucune modification du drone, aucun firmware alternatif,
 aucune application modifiée, aucun root, aucun contournement.
@@ -240,3 +240,7 @@ Si vous le reprenez, forkez-le et menez votre version comme vous
 l'entendez, sans attendre d'approbation de qui que ce soit.
 
 *This project is documented in French. Machine translation works well: [Google Translate](https://translate.google.com/) · [DeepL](https://www.deepl.com/translator).*
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

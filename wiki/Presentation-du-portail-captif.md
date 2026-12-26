@@ -8,7 +8,7 @@ accompagnants, sur place, sans rien installer sur leur téléphone.
 1. La carte émet son propre Wi-Fi ouvert, `droneviewer`, sans mot de
    passe. Les spectateurs s'y connectent comme à n'importe quel réseau.
 2. Le téléphone du pilote envoie la vidéo du drone au boîtier, en RTMP
-   depuis DJI Fly.
+   depuis DJI Fly™.
 3. La page d'accueil du portail captif s'ouvre sur la vidéo plein écran.
    Un bouton bascule en vue double SBS pour un masque type Cardboard.
 
@@ -51,3 +51,7 @@ Le flux H.264 du drone n'est jamais réencodé sur la carte : il est
 réemballé et redistribué tel quel en WebRTC, pour une latence minimale
 sur un matériel très modeste. Le détail :
 [Architecture technique](Architecture-technique).
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

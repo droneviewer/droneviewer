@@ -11,7 +11,7 @@ SSID et mot de passe générés), pas de bascule AP/client, pas de
 LED, pas de bouton physique, pas d'Internet Gateway radio.
 
 Ce qui reste, le cœur : hotspot local Android, serveur vidéo
-go2rtc embarqué (RTMP 1935 en entrée DJI Fly, WebRTC en sortie),
+go2rtc embarqué (RTMP 1935 en entrée DJI Fly™, WebRTC en sortie),
 page spectateur servie en HTTP sur le hotspot, vidéo plein écran
 et mode SBS Cardboard dans le navigateur des accompagnants.
 
@@ -21,3 +21,7 @@ le mot de passe affichés aux accompagnants, connecter le
 téléphone pilote au hotspot, pousser le flux DJI Fly en RTMP
 720P vers l'URL affichée, les accompagnants ouvrent l'adresse du
 portail affichée.
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

@@ -6,6 +6,8 @@ Une version n'est publiée (tag + release GitHub) qu'après test sur la
 carte de référence, plusieurs jours et itérations, dans les contextes
 d'usage réels — voir le processus de release dans le wiki.
 
+*DJI™ et DJI Fly™ sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*
+
 ## [Non publié]
 
 ### Corrigé

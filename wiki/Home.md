@@ -17,7 +17,7 @@ choix assumé, une volonté de ne pas les obliger à installer quoi que ce
 soit. Le navigateur de leur téléphone suffit.
 
 droneviewer a été pensé dans le plus strict respect de l'intégrité du
-drone, de l'application DJI et du téléphone du pilote, afin de maintenir
+drone, de l'application DJI™ et du téléphone du pilote, afin de maintenir
 leurs garanties respectives. La solution n'est absolument pas intrusive :
 aucune modification du drone, aucun firmware alternatif, aucune
 application modifiée, aucun root, aucun contournement. Seules les
@@ -43,3 +43,7 @@ RTMP personnalisée prévue par l'application du constructeur.
   [Gestion déléguée](Gestion-deleguee) · [Sécurité](Securite) ·
   [Clé SSH de l'opérateur](Cle-SSH-operateur) ·
   [Certificat HTTPS](Certificat-HTTPS)
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

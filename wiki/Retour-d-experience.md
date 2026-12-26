@@ -16,7 +16,7 @@ ni réseaux personnels, ni secrets.
   à un spectateur qui arrive en cours de flux, grâce à son cache d’images
   clés. MediaMTX est une alternative crédible, mais il a refusé en WebRTC
   un flux H.264 contenant des B-frames pendant les simulations. Au premier
-  test DJI réel, il ne démarrait même pas : chiffrement HTTP local laissé
+  test DJI™ réel, il ne démarrait même pas : chiffrement HTTP local laissé
   implicite, il cherchait `auto.crt` dans le répertoire courant protégé
   par systemd. La configuration rendue désactive donc explicitement ce
   chiffrement local pour API, RTSP, RTMP, HLS et WebRTC, et le portail
@@ -318,3 +318,7 @@ matériel, OS, architecture retenue, mesures, pièges nouveaux, réglages
 validés. Le projet n’a ni support ni maintenance ; sa seule dynamique
 possible est celle des retours d’expérience de celles et ceux qui le
 reproduisent.
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*

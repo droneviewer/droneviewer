@@ -1,6 +1,6 @@
 # droneviewer — reproduction par Ansible
 
-Reconstruit droneviewer (portail captif vidéo DJI : AP Wi-Fi ouvert, bascule client/Internet Gateway, RTMP vers WebRTC sans transcodage, SBS, admin, enregistrement SD, relais RTMP, démo, analytics, DLNA, Bluetooth, Avahi) sur une petite carte Linux type Banana Pi M2 Zero (Armbian), et plus largement Debian armhf/arm64/amd64 et dérivés.
+Reconstruit droneviewer (portail captif vidéo DJI™ : AP Wi-Fi ouvert, bascule client/Internet Gateway, RTMP vers WebRTC sans transcodage, SBS, admin, enregistrement SD, relais RTMP, démo, analytics, DLNA, Bluetooth, Avahi) sur une petite carte Linux type Banana Pi M2 Zero (Armbian), et plus largement Debian armhf/arm64/amd64 et dérivés.
 
 > Présentation du projet : [Accueil du wiki](Home) · Retour d’expérience : [Retour d'expérience](Retour-d-experience) · Installation sans Ansible : le script `scripts/install.sh` du dépôt principal
 
@@ -58,3 +58,7 @@ Voir `group_vars/all.example.yml` commenté : utilisateur, interface Wi-Fi, SSID
 
 ## Licence
 Code sous licence MIT, documentation sous CC BY 4.0 (voir `LICENSE` et `LICENSE-docs.md` dans le dépôt principal).
+
+---
+
+*DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*
