@@ -145,7 +145,7 @@ elle est connue.
 
 *Administration pendant un flux de test généré ; adresses et nom du réseau client masqués.*
 
-La barre de statut, plaquée en haut de l'écran, se déplie au doigt pour libeller processeur, mémoire, charge, carte SD, diffusion, Bluetooth, Wi-Fi et batterie. ON AIR n'y paraît que pendant un flux ou une démo ; la batterie reste « non mesurée » tant qu'aucune jauge ni calibration ne la mesure.
+La barre de statut, plaquée en haut de l'écran, se déplie au doigt pour libeller processeur, mémoire, charge, carte SD, diffusion, Bluetooth, Wi-Fi et batterie. La tuile Wi-Fi dépliée nomme le SSID auquel la carte est cliente et le SSID du point d'accès qu'elle émet, selon le mode en cours. ON AIR n'y paraît que pendant un flux ou une démo ; la batterie reste « non mesurée » tant qu'aucune jauge ni calibration ne la mesure.
 
 ![Barre de statut dépliée pendant un flux de test](images/barre-statut-depliee.jpg)
 

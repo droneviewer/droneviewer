@@ -2123,7 +2123,7 @@ detail('dvDetailOnAir',d.on_air?
 (d.on_air_detail||'Flux en cours'):'Aucun flux en cours');
 detail('dvDetailBt',bt.detail||(bt.active?'Actif':'Inactif'));
 detail('dvDetailWifi',pct(wifi.percent)+
-(wifi.detail?' — '+wifi.detail:''));
+((wifi.detail_expanded||wifi.detail)?' — '+(wifi.detail_expanded||wifi.detail):''));
 detail('dvDetailBattery',bat.measured?pct(bat.percent):
 'Non mesurée pour le moment');
 level('dvStatusCpu',lowGood(d.cpu_percent,60,85));

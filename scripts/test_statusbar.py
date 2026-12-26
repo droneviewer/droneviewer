@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert first["collected_at"] == second["collected_at"]
     assert set(first) >= {"cpu_percent", "ram_percent", "load1",
                           "on_air", "bluetooth", "wifi", "battery"}
-    assert "ssid" not in str(first).lower()
+    assert set(first["wifi"]) >= {"client_ssid", "ap_ssid",
+                                  "detail_expanded"}
     try:
         statusbar.save_settings(True, 5, "persistent", 8)
     except ValueError:
@@ -70,6 +71,42 @@ finally:
     statusbar._hci_snapshot = saved_hci
     statusbar._bluetooth_rssi = saved_rssi
 assert "_state" not in str(statusbar.payload().get("bluetooth", {}))
+
+# SSID seulement dans le detail deplie, selon le mode et
+# seulement pour un lien client reellement attache.
+wifi = statusbar._wifi({"mode": "ap_client", "ap_clients": 3,
+                        "ap_ssid": "droneviewer",
+                        "uplink": {"kind": "client",
+                                   "ssid": "box-maison",
+                                   "attached": True}})
+assert wifi["client_ssid"] == "box-maison"
+assert wifi["ap_ssid"] == "droneviewer"
+assert "cliente de « box-maison »" in wifi["detail_expanded"]
+assert "point d'accès « droneviewer »" in wifi["detail_expanded"]
+assert "box-maison" not in wifi["detail"]
+wifi = statusbar._wifi({"mode": "client", "ap_ssid": "droneviewer",
+                        "uplink": {"kind": "client",
+                                   "ssid": "box-maison",
+                                   "attached": True}})
+assert wifi["client_ssid"] == "box-maison"
+assert wifi["ap_ssid"] is None
+wifi = statusbar._wifi({"mode": "ap", "ap_clients": 1,
+                        "ap_ssid": "droneviewer",
+                        "uplink": {"kind": "ig", "ssid": "hotspot",
+                                   "attached": True}})
+assert wifi["client_ssid"] == "hotspot"
+assert "Internet Gateway cliente de « hotspot »" in \
+    wifi["detail_expanded"]
+wifi = statusbar._wifi({"mode": "ap_client", "ap_clients": 0,
+                        "ap_ssid": "droneviewer",
+                        "uplink": {"kind": "client",
+                                   "ssid": "box-maison",
+                                   "attached": False}})
+assert wifi["client_ssid"] is None
+assert "cliente en recherche" in wifi["detail_expanded"]
+assert "wifi.detail_expanded" in statusbar.script("status.json")
+assert "wifi.detail_expanded" in open(
+    "roles/app/files/portal/index.html").read()
 
 admin = open("roles/app/files/admin.py").read()
 portal = open("roles/app/files/portal.py").read()

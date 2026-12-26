@@ -2,8 +2,11 @@
 """Barre de statut sobre, partagee portail et administration.
 
 Collecte volontairement pauvre : /proc, /sys, compteurs HCI du
-noyau et etat volatile deja publie par le gestionnaire. Aucun
-SSID, aucune adresse ni aucun nom Bluetooth ne sortent : si un
+noyau et etat volatile deja publie par le gestionnaire. Les
+SSID Wi-Fi ne sortent que dans le detail deplie, pour dire a
+quel reseau la carte est cliente et quel point d'acces elle
+emet selon le mode ; aucune adresse ni aucun nom Bluetooth
+ne sortent : si un
 appareil est lie, seul son RSSI agrege est lu, sans scan. Le
 resultat est mis en cache et partage par tous les navigateurs ; le temps reel est
 borne a deux secondes et reste deconseille dans l'administration.
@@ -273,10 +276,36 @@ def _ram_percent():
                           / mem["MemTotal"]), 0)
 
 
+def _clean_ssid(value):
+    """SSID affichable, borne et sans caractere de controle."""
+    if not isinstance(value, str):
+        return None
+    value = "".join(ch for ch in value.strip()
+                    if ch.isprintable())[:32].strip()
+    return value or None
+
+
 def _wifi(board):
-    """Qualite approximative, jamais de SSID ni d'adresse."""
+    """Qualite approximative et SSID du detail deplie.
+
+    Le SSID client n'est donne que si le lien client (ou
+    l'Internet Gateway en point d'acces seul) est attache ;
+    le SSID du point d'acces seulement quand il est emis.
+    Aucune adresse ne sort.
+    """
     mode = board.get("mode")
     clients = board.get("ap_clients")
+    uplink = board.get("uplink")
+    if not isinstance(uplink, dict):
+        uplink = {}
+    client_ssid = None
+    if uplink.get("attached") and (
+            (mode in ("client", "ap_client")
+             and uplink.get("kind") == "client")
+            or (mode == "ap" and uplink.get("kind") == "ig")):
+        client_ssid = _clean_ssid(uplink.get("ssid"))
+    ap_ssid = (_clean_ssid(board.get("ap_ssid"))
+               if mode in ("ap", "ap_client") else None)
     signal = None
     quality = None
     for line in _read("/proc/net/wireless").splitlines():
@@ -303,8 +332,19 @@ def _wifi(board):
         detail += ", %d spectateur(s)" % clients
     if signal is not None and -100 < signal < 0:
         detail += ", signal %.0f dBm" % signal
+    expanded = [detail]
+    if client_ssid:
+        expanded.append("%s de « %s »" % (
+            "Internet Gateway cliente"
+            if mode == "ap" else "cliente", client_ssid))
+    elif mode in ("client", "ap_client"):
+        expanded.append("cliente en recherche")
+    if ap_ssid:
+        expanded.append("point d'accès « %s »" % ap_ssid)
     return {"percent": percent, "mode": mode, "clients": clients,
-            "detail": detail}
+            "client_ssid": client_ssid, "ap_ssid": ap_ssid,
+            "detail": detail,
+            "detail_expanded": ", ".join(expanded)}
 
 
 def _parse_hci_devinfo(raw):
@@ -717,7 +757,7 @@ detail('dvDetailOnAir',d.on_air?
 (d.on_air_detail||'Flux en cours'):'Aucun flux en cours');
 detail('dvDetailBt',bt.detail||(bt.active?'Actif':'Inactif'));
 detail('dvDetailWifi',pct(wifi.percent)+
-(wifi.detail?' — '+wifi.detail:''));
+((wifi.detail_expanded||wifi.detail)?' — '+(wifi.detail_expanded||wifi.detail):''));
 detail('dvDetailBattery',bat.measured?pct(bat.percent):
 'Non mesurée pour le moment');
 level('dvStatusCpu',lowGood(d.cpu_percent,60,85));
