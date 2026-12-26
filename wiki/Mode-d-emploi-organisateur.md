@@ -141,6 +141,10 @@ flux, débit, spectateurs, mode Wi-Fi, Internet Gateway, enregistreur,
 relais. Un globe indique l'accès Internet, avec la température météo quand
 elle est connue.
 
+La barre de statut, plaquée en haut de l'écran, se déplie au doigt pour libeller processeur, mémoire, charge, carte SD, diffusion, Bluetooth, Wi-Fi et batterie. ON AIR n'y paraît que pendant un flux ou une démo ; la batterie reste « non mesurée » tant qu'aucune jauge ni calibration ne la mesure.
+
+![Barre de statut dépliée pendant un flux de test](images/barre-statut-depliee.jpg)
+
 Six onglets : **Direct**, **Météo**, **Social**, **News**, **Wiki**,
 **Système**. Direct, le premier, ne contient que le cœur —
 streaming, multimédia, portail : Now playing, relais,
@@ -238,6 +242,10 @@ par `/admin` sur le portail. Le choix persiste et survit aux mises à
 jour ; le service admin redémarre quelques secondes à l'enregistrement.
 
 Sous-onglet « Debug », onglet Système : l'enregistrement n'est jamais démarré par défaut, seulement à la demande de l'administrateur. Choisissez la verbosité à côté du bouton, puis **Démarrer l'enregistrement**. Le portail spectateur affiche seulement « Debug en cours », sans bouton à toucher ni copier-coller : chaque navigateur envoie automatiquement ses événements à la carte par petits lots Ajax. En parallèle, la carte enregistre sur la même horloge les journaux des services droneviewer, les avertissements système et des instantanés réseau, Bluetooth et système. **Marquer l'instant T** pose un repère commun ; la vue peut ensuite être filtrée par source, niveau ou recherche, ou limitée autour de T. **Arrêter l'enregistrement** termine la session ; le journal se lit, s'actualise, se télécharge en NDJSON ou en texte, ou s'efface dans le même sous-onglet. La verbosité peut aussi être appliquée pendant l'enregistrement.
+
+![Portail spectateur pendant un flux de test, avec Debug en cours et ON AIR](images/portail-flux-test-debug.jpg)
+
+*Côté spectateur, pendant un flux de test généré : seul l'indicateur « Debug en cours » paraît, sans bouton à toucher.*
 
 - **Essentiel** : navigateurs (page, carte, démo, connexion vidéo, piste, lecture, erreurs), erreurs et avertissements des services et du système, instantanés toutes les 30 secondes.
 - **Détaillé** : ajoute transitions WebRTC/ICE, événements vidéo fins, SBS/plein écran, statistiques média toutes les 15 secondes, journaux d'information des services et instantanés au même rythme.

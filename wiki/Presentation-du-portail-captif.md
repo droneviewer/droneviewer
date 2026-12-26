@@ -19,6 +19,10 @@ assumé, le navigateur de leur téléphone suffit.
 
 ![Vue SBS pour masque type Cardboard](images/sbs.png)
 
+![Vue SBS pendant un flux de test généré avec les personnages du projet](images/sbs-flux-test.jpg)
+
+*Capture d'un flux de test généré, pas d'un vol réel : la même image est centrée pour les deux yeux.*
+
 ## Ce que voit le spectateur
 
 - La vidéo en direct, plein écran, dès la connexion au Wi-Fi.

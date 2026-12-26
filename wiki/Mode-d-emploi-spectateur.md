@@ -37,6 +37,14 @@ aucun mot de passe Wi-Fi.
    visite à l'autre. Lentille − ne rallume jamais une correction
    éteinte. Un glisser manuel déplace la cible et prend la main
    sur les capteurs jusqu'à la sortie du masque.
+![Vidéo plein écran pendant un flux de test généré](images/portail-flux-test-salon.jpg)
+
+*Le direct plein écran, ici pendant un flux de test généré avec les personnages du projet. La barre du haut donne l'état de la carte et ON AIR pendant la diffusion ; les icônes du bas ouvrent le plein écran, le masque SBS, la transcription quand elle est autorisée et compatible, et la galerie.*
+
+![Menu du masque SBS avec correction lentille](images/sbs-menu-lentille.jpg)
+
+*Dans le masque, le menu est fixe dans chaque œil : plein écran, correction lentille, sortie du masque et vidéos enregistrées.*
+
 5. Si le bouton ne bascule pas, tapez à la main l'adresse indiquée sur la
    page d'accueil : `http://192.168.4.1/` en mode point d'accès, ou
    `droneviewer.local`.
