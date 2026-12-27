@@ -346,8 +346,10 @@ Sous-onglet « Debug », onglet Système : l'enregistrement n'est jamais démarr
 Le réseau n'est jamais capturé en paquets : seuls le mode, le canal, le signal, le nombre de stations, l'état Bluetooth et les nombres d'appareils connectés ou appairés, les compteurs d'interface et un résumé des sockets sont relevés, sans nom ni adresse Bluetooth. Le journal vit dans une petite base SQLite éphémère en mémoire volatile, jamais sur la carte SD. Plafonds durs : 4 Mio, 20 000 événements, 1 200 événements par minute toutes sources, arrêt automatique après 30 minutes, conservation limitée après arrêt, rotation des événements anciens, effacement au nouveau départ ou au redémarrage. Le collecteur tourne en priorité basse, avec des lectures courtes et mesurées, pour ne pas perturber le flux. Il ne contient ni adresse IP, ni adresse MAC, ni SSID, ni nom Bluetooth, ni mot de passe, ni jeton, ni SDP, ni candidat ICE, ni nom de fichier de démo, ni nom d'écran Cast. Au démarrage, seule une minute de contexte des journaux système et services est reprise ; les événements navigateurs antérieurs ne sont pas transmis.
 
 Dans la même rubrique, sous-section repliée « Se déconnecter de
-l'admin », bouton « Déconnecter de l'admin » : le navigateur redemande
-le mot de passe, annulez la demande pour rester déconnecté.
+l'admin », bouton « Déconnecter de l'admin » : retour immédiat au portail
+public, et le mot de passe est redemandé au prochain retour
+dans l'administration. Le même bouton est aussi dans le bloc
+« Système — redémarrage / arrêt ».
 
 Mot de passe oublié : rien à préparer à l'avance. En terrain,
 depuis la partie publique du portail, bouton « Organisateur » en

@@ -27,8 +27,12 @@ admin.debug_info_html = lambda: ""
 # Sous-section repliee, libelles exacts demandes.
 assert "<details class=\"card subcard\"><summary>Se déconnecter de l'admin</summary>" \
     in admin.PAGE
-assert "<button>Déconnecter de l'admin</button>" in admin.PAGE
-assert 'action="/logout"' in admin.PAGE
+assert admin.PAGE.count("<button>Déconnecter de l'admin</button>") == 2
+assert admin.PAGE.count('action="/logout"') == 2
+# Copie du bouton dans le bloc redemarrage / arret.
+power = admin.PAGE.split('id="systeme"', 1)[1].split("</details>", 1)[0]
+assert 'action="/logout"' in power
+assert "<button>Déconnecter de l'admin</button>" in power
 
 server = admin.ThreadingHTTPServer(("127.0.0.1", 0), admin.Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()

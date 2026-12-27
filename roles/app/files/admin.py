@@ -4388,7 +4388,9 @@ Exposer aussi l'admin sur le port {admin_port}</label>
 <form method="post" action="/power">
 <button name="action" value="reboot" onclick="return confirm('Redémarrer la carte ? Tout sera interrompu, flux compris.')">Redémarrer</button>
 <button name="action" value="poweroff" onclick="return confirm('Éteindre la carte ? Il faudra la rallumer à la main.')">Éteindre</button>
-</form></details>
+</form>
+<form method="post" action="/logout">
+<button>Déconnecter de l'admin</button></form></details>
 </div>
 <div id="sub-systeme-analytics" class="subpanel" hidden>
 <h2 id="analytics">Analytics <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Architecture-technique&quot;);return false">Wiki</a></h2>
