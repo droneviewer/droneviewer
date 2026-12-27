@@ -130,11 +130,12 @@ Le prototype de référence sait notamment :
   un spectateur volontaire peut y contribuer en direct par la
   transcription de la parole captée autour du pilote, souvenir
   collectif de la session, encore en balbutiements best efforts ;
-  l’opérateur peut aussi cocher une analyse d’image locale des
-  segments fermés, sans spectateur et en priorité basse, qui ajoute
+  l’opérateur peut aussi cocher une post-production image locale :
+  quand la carte est libre ou à charge constante, sans spectateur et
+  en priorité basse, elle analyse les vidéos de la galerie et ajoute
   aux sous-titres les objets reconnus sur la carte (personne, vélo,
-  voiture, chat, chien…) avec un modèle léger au choix dans une liste
-  déroulante ; maison et château, absents des classes du modèle, ne
+  voiture, chat, chien…), avec des modèles légers séparés pour un
+  direct rapide et pour la post-production ; maison et château, absents des classes du modèle, ne
   sont pas détectés ;
   lorsque l’application de vol envoie une bande son, elle est conservée dans
   l’enregistrement : lors du premier essai réel, c’était celle captée par le

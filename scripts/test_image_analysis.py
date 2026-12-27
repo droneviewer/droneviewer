@@ -2,6 +2,8 @@
 """Analyse image : modèles, fusion temporelle, WebVTT, admin."""
 import os
 import sys
+import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
                                 "roles", "app", "files"))
@@ -14,6 +16,37 @@ for model in ia.MODELS.values():
     assert model["label"] and model["side"] in (320, 416)
     assert len(model["sha256"]) == 64 and model["size"] > 0
 assert ia.DEFAULT_MODEL == "picodet-s-320"
+# Tri par usage : seul XS 320 est assez léger pour un direct rapide ;
+# les modèles 416 et S 320 sont réservés à la post-production.
+assert set(ia.LIVE_MODELS) == {"picodet-xs-320"}
+assert set(ia.POSTPRODUCTION_MODELS) == set(ia.MODELS)
+assert ia.DEFAULT_LIVE_MODEL == "picodet-xs-320"
+assert ia.DEFAULT_POSTPRODUCTION_MODEL == "picodet-s-320"
+assert "direct rapide" in ia.MODELS["picodet-xs-320"]["label"]
+assert "post-production" in ia.MODELS["picodet-s-416"]["label"]
+# Charge constante : petits écarts acceptés, saut refusé.
+assert ia.constant_load([(0, 0.4), (10, 0.6), (20, 0.5)])
+assert not ia.constant_load([(0, 0.4), (10, 0.5), (20, 1.8)])
+# File de galerie : ancienne vidéo sans .vtt incluse, récente et
+# déjà traitée exclues.
+with tempfile.TemporaryDirectory() as tmp:
+    old_media = ia.MEDIA
+    ia.MEDIA = tmp
+    try:
+        old = os.path.join(tmp, "ancien.mp4")
+        recent = os.path.join(tmp, "recent.mp4")
+        open(old, "wb").write(b"video")
+        open(recent, "wb").write(b"video")
+        past = time.time() - 3600
+        os.utime(old, (past, past))
+        cfg = {"image_postproduction_model": "picodet-s-320"}
+        pending = ia.pending_videos(cfg, {"done": {}, "attempts": {}})
+        assert [name for _when, name, _key in pending] == ["ancien.mp4"]
+        key = pending[0][2]
+        assert ia.pending_videos(
+            cfg, {"done": {key: {}}, "attempts": {}}) == []
+    finally:
+        ia.MEDIA = old_media
 # Maison et château absents de COCO : aucune classe inventée.
 assert "maison" not in " ".join(ia.CLASSES.values())
 assert "château" not in " ".join(ia.CLASSES.values())
@@ -56,9 +89,12 @@ assert again.count("[image : un chien]") == 1
 admin = open(os.path.join(os.path.dirname(__file__), "..", "roles",
                           "app", "files", "admin.py"),
              encoding="utf-8").read()
-for needle in ('name="image_analysis"', 'name="image_model"',
-               "{rec_image_model_options}", "{rec_image_status}",
-               "_image_model_choice", "_image_analysis_since"):
+for needle in ('name="image_postproduction"',
+               'name="image_live_model"',
+               'name="image_postproduction_model"',
+               "{rec_image_live_model_options}",
+               "{rec_image_postproduction_model_options}",
+               "{rec_image_status}", "_image_model_choice"):
     assert needle in admin, needle
 
 # Service séparé en priorité basse, paquets et installation cohérents.

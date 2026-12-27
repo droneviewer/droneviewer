@@ -4164,9 +4164,10 @@ if(e.persisted)location.reload();}});</script>
 <label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Enregistrer le flux en tâche de fond</label><br>
 <label><input type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres WebVTT (.vtt) de contexte avec chaque segment</label><br>
 <label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même fichier WebVTT</label><br>
-<label><input type="checkbox" id="recording-image-analysis" name="image_analysis" value="1"{rec_image_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Analyser l'image des segments fermés sur la carte (personne, vélo, voiture, chat, chien…) et l'ajouter aux sous-titres, sans spectateur seulement</label><br>
-<label>Modèle d'analyse <select name="image_model">{rec_image_model_options}</select></label><br>
-<p>Analyse image : <b>{rec_image_status}</b></p>
+<label><input type="checkbox" id="recording-image-postproduction" name="image_postproduction" value="1"{rec_image_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Post-production image : analyser les vidéos de la galerie quand la carte est libre ou à charge constante, et enrichir leurs sous-titres</label><br>
+<label>Modèle direct rapide <select name="image_live_model">{rec_image_live_model_options}</select></label><br>
+<label>Modèle post-production <select name="image_postproduction_model">{rec_image_postproduction_model_options}</select></label><br>
+<p>Post-production image : <b>{rec_image_status}</b></p>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
@@ -4782,33 +4783,24 @@ def gallery_page_html():
             "</script></body></html>")
 
 
-def _image_model_choice(value):
+def _image_model_choice(value, usage):
     try:
         import image_analysis
-        if value in image_analysis.MODELS:
+        models = (image_analysis.LIVE_MODELS if usage == "live"
+                  else image_analysis.POSTPRODUCTION_MODELS)
+        if value in models:
             return value
-        return image_analysis.DEFAULT_MODEL
+        return (image_analysis.DEFAULT_LIVE_MODEL if usage == "live"
+                else image_analysis.DEFAULT_POSTPRODUCTION_MODEL)
     except Exception:
-        return "picodet-s-320"
+        return "picodet-xs-320" if usage == "live" else "picodet-s-320"
 
 
-def _image_analysis_since(enabled):
-    # Activer ne lance pas l'analyse de tout l'historique : seuls les
-    # segments fermés après l'activation entrent en file.
-    try:
-        with open(RECORDING) as f:
-            old = json.load(f)
-    except Exception:
-        old = {}
-    if enabled and not old.get("image_analysis"):
-        return int(time.time())
-    return old.get("image_analysis_since") or 0
-
-
-def _image_model_options(selected):
+def _image_model_options(selected, usage):
     try:
         import image_analysis
-        models = image_analysis.MODELS
+        models = (image_analysis.LIVE_MODELS if usage == "live"
+                  else image_analysis.POSTPRODUCTION_MODELS)
     except Exception:
         models = {}
     options = []
@@ -5946,9 +5938,13 @@ class Handler(BaseHTTPRequestHandler):
                 " checked" if rec.get("transcription_browser")
                 else ""),
             rec_image_checked=(
-                " checked" if rec.get("image_analysis") else ""),
-            rec_image_model_options=_image_model_options(
-                rec.get("image_model")),
+                " checked" if rec.get("image_postproduction",
+                                      rec.get("image_analysis")) else ""),
+            rec_image_live_model_options=_image_model_options(
+                rec.get("image_live_model"), "live"),
+            rec_image_postproduction_model_options=_image_model_options(
+                rec.get("image_postproduction_model",
+                        rec.get("image_model")), "postproduction"),
             rec_image_status=_image_analysis_status(),
             rec_quota=rec.get("quota_gb", 0),
             rec_max=rec.get("max_videos", 50),
@@ -6272,11 +6268,15 @@ class Handler(BaseHTTPRequestHandler):
                               or get("subtitles") == "1"),
                 "transcription_browser":
                     get("transcription_browser") == "1",
-                "image_analysis": get("image_analysis") == "1",
+                "image_analysis": get("image_postproduction") == "1",
+                "image_postproduction":
+                    get("image_postproduction") == "1",
+                "image_live_model": _image_model_choice(
+                    get("image_live_model"), "live"),
+                "image_postproduction_model": _image_model_choice(
+                    get("image_postproduction_model"), "postproduction"),
                 "image_model": _image_model_choice(
-                    get("image_model")),
-                "image_analysis_since": _image_analysis_since(
-                    get("image_analysis") == "1"),
+                    get("image_postproduction_model"), "postproduction"),
                 "quota_gb": quota,
                 "max_videos": max(1, int(get("max_videos") or 50)),
                 "segment_sec": max(15, min(300,

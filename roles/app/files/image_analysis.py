@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Analyse d'image locale des segments enregistrés.
+"""Analyse d'image locale et post-production des vidéos.
 
-Post-traitement seulement : un segment fermé, aucun spectateur sur le
-direct, température et charge basses, service en priorité basse. Le
-direct n'est jamais analysé et l'analyse s'arrête dès qu'un spectateur
-arrive ; elle reprendra plus tard, elle n'est pas urgente.
+La post-production traite la file des vidéos de la galerie quand la
+carte est libre ou à charge constante, sans spectateur sur le direct,
+en priorité basse. Elle s'arrête dès qu'un spectateur arrive ou que
+la charge devient variable ; elle reprendra plus tard, elle n'est pas
+urgente. Le modèle rapide du direct est seulement retenu et réglable
+ici : aucun service d'analyse du direct ne tourne encore.
 
 Modèles PP-PicoDet officiels PaddlePaddle/PaddleDetection (Apache-2.0),
 téléchargés une fois depuis la source officielle, empreinte SHA-256
@@ -41,28 +43,32 @@ STRONG = 0.75
 
 MODELS = {
     "picodet-xs-320": {
-        "label": "PP-PicoDet-XS 320 — le plus léger, objets nets",
+        "label": "PP-PicoDet-XS 320 — direct rapide, objets nets",
+        "usage": ("live", "postproduction"),
         "side": 320, "interval": 4,
         "file": "picodet_xs_320_lcnet_postprocessed.onnx",
         "size": 2871062,
         "sha256": "3b8e7687122d70b1615734827b19f28e24cde83cb59b4d27845a3566da4b8510",
     },
     "picodet-s-320": {
-        "label": "PP-PicoDet-S 320 — équilibré, recommandé",
+        "label": "PP-PicoDet-S 320 — post-production équilibrée, recommandée",
+        "usage": ("postproduction",),
         "side": 320, "interval": 4,
         "file": "picodet_s_320_lcnet_postprocessed.onnx",
         "size": 4792914,
         "sha256": "09fc88131be8ad224f13739a5cf8fc838600d76a77539af7f0400fa90506c5f3",
     },
     "picodet-xs-416": {
-        "label": "PP-PicoDet-XS 416 — petits sujets, léger",
+        "label": "PP-PicoDet-XS 416 — post-production, petits sujets",
+        "usage": ("postproduction",),
         "side": 416, "interval": 6,
         "file": "picodet_xs_416_lcnet_postprocessed.onnx",
         "size": 2888740,
         "sha256": "4fcf5f88f1d72a3b07f9b365c359c4b9624aa57f4e68b789110bcdf9ff29f408",
     },
     "picodet-s-416": {
-        "label": "PP-PicoDet-S 416 — le plus précis, plus lent",
+        "label": "PP-PicoDet-S 416 — post-production précise, plus lente",
+        "usage": ("postproduction",),
         "side": 416, "interval": 8,
         "file": "picodet_s_416_lcnet_postprocessed.onnx",
         "size": 4810592,
@@ -70,7 +76,13 @@ MODELS = {
     },
 }
 MODEL_BASE = CONF["DV_IMAGE_MODEL_BASE_URL"]
-DEFAULT_MODEL = "picodet-s-320"
+DEFAULT_LIVE_MODEL = "picodet-xs-320"
+DEFAULT_POSTPRODUCTION_MODEL = "picodet-s-320"
+DEFAULT_MODEL = DEFAULT_POSTPRODUCTION_MODEL
+LIVE_MODELS = {key: value for key, value in MODELS.items()
+               if "live" in value["usage"]}
+POSTPRODUCTION_MODELS = {key: value for key, value in MODELS.items()
+                         if "postproduction" in value["usage"]}
 
 # Classes COCO utiles au récit d'un vol, en français. Le mobilier et
 # les petits objets d'intérieur sont volontairement exclus : vus du
@@ -94,8 +106,19 @@ def load_config():
             cfg = json.load(f)
     except Exception:
         pass
-    if cfg.get("image_model") not in MODELS:
-        cfg["image_model"] = DEFAULT_MODEL
+    # Migration : l'ancien réglage des segments fermés devient la
+    # post-production de toute la galerie.
+    if "image_postproduction" not in cfg:
+        cfg["image_postproduction"] = bool(cfg.get("image_analysis"))
+    if cfg.get("image_live_model") not in LIVE_MODELS:
+        cfg["image_live_model"] = DEFAULT_LIVE_MODEL
+    if cfg.get("image_postproduction_model") not in POSTPRODUCTION_MODELS:
+        old = cfg.get("image_model")
+        cfg["image_postproduction_model"] = (
+            old if old in POSTPRODUCTION_MODELS
+            else DEFAULT_POSTPRODUCTION_MODEL)
+    cfg["image_model"] = cfg["image_postproduction_model"]
+    cfg["image_analysis"] = bool(cfg["image_postproduction"])
     return cfg
 
 
@@ -105,10 +128,11 @@ def load_state():
             state = json.load(f)
         if isinstance(state, dict):
             state.setdefault("done", {})
+            state.setdefault("attempts", {})
             return state
     except Exception:
         pass
-    return {"done": {}, "status": "en attente"}
+    return {"done": {}, "attempts": {}, "status": "en attente"}
 
 
 def save_state(state):
@@ -155,24 +179,56 @@ def spectators():
     return count
 
 
-def idle_reason():
-    """Chaîne vide si l'analyse peut tourner, sinon la raison d'attendre."""
+_LOAD_SAMPLES = []
+
+
+def constant_load(samples, max_range=0.75):
+    """Charge constante si les derniers relevés restent proches."""
+    recent = [value for _when, value in samples[-4:]]
+    return len(recent) < 3 or max(recent) - min(recent) <= max_range
+
+
+def _record_load(load):
+    now = time.monotonic()
+    if not _LOAD_SAMPLES or now - _LOAD_SAMPLES[-1][0] >= 10:
+        _LOAD_SAMPLES.append((now, load))
+        del _LOAD_SAMPLES[:-8]
+
+
+def idle_reason(for_start=True):
+    """Chaîne vide si la post-production peut tourner, sinon la raison.
+
+    Au démarrage, la carte doit être libre ou à charge constante.
+    Pendant une vidéo, notre propre service ajoute environ un cœur :
+    le plafond est donc relevé, mais une charge devenue variable ou
+    un spectateur arrête le travail.
+    """
     cfg = load_config()
-    if not cfg.get("image_analysis"):
-        return "analyse désactivée"
+    if not cfg.get("image_postproduction"):
+        return "post-production désactivée"
     temp = temperature()
     if temp is not None and temp >= MAX_TEMP_C:
         return "carte chaude (%.0f °C)" % temp
-    try:
-        if os.getloadavg()[0] >= MAX_LOAD:
-            return "carte occupée"
-    except OSError:
-        pass
     count = spectators()
     if count is None:
         return "état du direct incertain"
     if count > 0:
         return "%d spectateur(s) sur le direct" % count
+    try:
+        load = os.getloadavg()[0]
+    except OSError:
+        return ""
+    _record_load(load)
+    if for_start:
+        if load >= MAX_LOAD:
+            return "carte occupée"
+        if not constant_load(_LOAD_SAMPLES):
+            return "charge variable"
+    else:
+        if load >= MAX_LOAD + 1.5:
+            return "carte occupée"
+        if not constant_load(_LOAD_SAMPLES, max_range=1.25):
+            return "charge variable"
     return ""
 
 
@@ -216,33 +272,40 @@ def ensure_model(model_id):
 
 
 def pending_videos(cfg, state):
-    """Segments fermés à analyser, plus ancien d'abord, file bornée."""
-    since = float(cfg.get("image_analysis_since") or 0)
+    """File de post-production : vidéos de la galerie, plus anciennes
+    d'abord, y compris anciennes, importées et sans sous-titres.
+
+    Une vidéo déjà traitée avec le même modèle, la même taille et la
+    même date ne revient pas en file. Changer de modèle relance donc
+    l'enrichissement. Les fichiers très récents attendent une minute,
+    le temps qu'un enregistrement ou un import soit bien fermé.
+    """
+    model_id = cfg.get("image_postproduction_model") or cfg["image_model"]
     out = []
     try:
         names = os.listdir(MEDIA)
     except OSError:
         return out
+    now = time.time()
     for name in sorted(names):
         if not name.endswith(".mp4") or name.endswith(".part.mp4") \
                 or name.startswith("demo-"):
             continue
         path = os.path.join(MEDIA, name)
-        vtt = path[:-4] + ".vtt"
-        if not os.path.isfile(vtt):
-            continue
         try:
             st = os.stat(path)
         except OSError:
             continue
-        if since and st.st_mtime < since:
+        if now - st.st_mtime < 60:
             continue
-        key = "%s|%s|%d|%d" % (name, cfg["image_model"],
+        key = "%s|%s|%d|%d" % (name, model_id,
                                int(st.st_mtime), st.st_size)
         if key in state["done"]:
             continue
+        if int(state.get("attempts", {}).get(key, 0)) >= 3:
+            continue
         out.append((st.st_mtime, name, key))
-    return sorted(out)[:10]
+    return sorted(out)[:200]
 
 
 def fuse(samples, interval):
@@ -374,7 +437,9 @@ def analyse_video(name, cfg, force=False):
     Lève InterruptedError si un spectateur arrive ou si la carte
     chauffe : le segment reste en file, rien n'est écrit.
     """
-    model = MODELS[cfg["image_model"]]
+    model_id = (cfg.get("image_postproduction_model")
+                or cfg["image_model"])
+    model = MODELS[model_id]
     side = model["side"]
     interval = model["interval"]
     video = os.path.join(MEDIA, name)
@@ -383,7 +448,7 @@ def analyse_video(name, cfg, force=False):
         raise RuntimeError("ffmpeg absent sur la carte")
     if not os.path.isfile(DETECTOR):
         raise RuntimeError("détecteur absent sur la carte")
-    model_path = ensure_model(cfg["image_model"])
+    model_path = ensure_model(model_id)
     frame_bytes = side * side * 3
     # Images clés seulement : le flux DJI en émet chaque seconde, donc
     # échantillonner ne décode pas toute la vidéo.
@@ -404,7 +469,7 @@ def analyse_video(name, cfg, force=False):
         index = 0
         while True:
             if not force:
-                reason = idle_reason()
+                reason = idle_reason(for_start=False)
                 if reason:
                     raise InterruptedError(reason)
             frame = extract.stdout.read(frame_bytes)
@@ -437,8 +502,12 @@ def analyse_video(name, cfg, force=False):
             except Exception:
                 pass
     cues = fuse(samples, interval)
-    with open(vtt_path, encoding="utf-8") as f:
-        merged = merge_image_cues(f.read(), cues)
+    try:
+        with open(vtt_path, encoding="utf-8") as f:
+            existing = f.read()
+    except OSError:
+        existing = "WEBVTT\n\n"
+    merged = merge_image_cues(existing, cues)
     tmp = vtt_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(merged)
@@ -453,6 +522,7 @@ def main(argv):
     if len(argv) == 3 and argv[1] == "--video":
         cfg = load_config()
         cfg["image_analysis"] = True
+        cfg["image_postproduction"] = True
         print(analyse_video(os.path.basename(argv[2]), cfg, force=True))
         return 0
     state = load_state()
@@ -467,6 +537,7 @@ def main(argv):
             time.sleep(15)
             continue
         pending = pending_videos(cfg, state)
+        state["queue"] = len(pending)
         if not pending:
             if state.get("status") != "à jour":
                 state["status"] = "à jour"
@@ -474,7 +545,8 @@ def main(argv):
             time.sleep(15)
             continue
         _, name, key = pending[0]
-        state["status"] = "analyse de %s" % name
+        state["status"] = ("post-production : %s (%d en file)"
+                           % (name, len(pending)))
         save_state(state)
         try:
             count = analyse_video(name, cfg)
@@ -485,14 +557,19 @@ def main(argv):
             continue
         except Exception as e:
             log("échec", name, type(e).__name__, e)
-            state["done"][key] = {"error": type(e).__name__,
-                                  "at": int(time.time())}
-            state["status"] = "échec sur %s" % name
+            attempts = int(state["attempts"].get(key, 0)) + 1
+            state["attempts"][key] = attempts
+            if attempts >= 3:
+                state["done"][key] = {"error": type(e).__name__,
+                                      "at": int(time.time())}
+            state["status"] = ("échec sur %s, essai %d/3"
+                               % (name, attempts))
             save_state(state)
-            time.sleep(30)
+            time.sleep(60)
             continue
+        state["attempts"].pop(key, None)
         state["done"][key] = {"cues": count, "at": int(time.time()),
-                              "model": cfg["image_model"]}
+                              "model": cfg["image_postproduction_model"]}
         # File bornée : oublier les segments disparus de la galerie.
         if len(state["done"]) > 200:
             for old in sorted(state["done"])[:-200]:
