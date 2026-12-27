@@ -23,9 +23,12 @@ assert (places["width"], places["height"]) == (224, 224)
 assert places["usage"] == ("postproduction",)
 assert "scènes" in places["label"]
 assert ia.DEFAULT_MODEL == "picodet-s-320"
-# Tri par usage : seul XS 320 est assez léger pour un direct rapide ;
-# les modèles 416 et S 320 sont réservés à la post-production.
-assert set(ia.LIVE_MODELS) == {"picodet-xs-320"}
+# Tri par usage : les PP-PicoDet légers et rapides sont proposés en
+# live ; S 416 et Places365, plus lents, restent en post-production.
+assert set(ia.LIVE_MODELS) == {"picodet-xs-320", "picodet-s-320",
+                               "picodet-xs-416"}
+assert "picodet-s-416" not in ia.LIVE_MODELS
+assert "places365-resnet18" not in ia.LIVE_MODELS
 assert set(ia.POSTPRODUCTION_MODELS) == set(ia.MODELS)
 assert ia.DEFAULT_LIVE_MODEL == "picodet-xs-320"
 assert ia.DEFAULT_POSTPRODUCTION_MODEL == "picodet-s-320"
@@ -101,6 +104,35 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not summary["treated"]
         assert first["model_id"] in {
             task["model_id"] for task in ia.pending_tasks(cfg, state)}
+    finally:
+        ia.MEDIA = old_media
+
+# Modèles cochés : la file et la clôture de cycle ne portent que
+# sur la sélection ; sans choix, tous les modèles passent.
+assert ia.selected_postproduction_models({}) == list(ia.MODELS)
+assert ia.selected_postproduction_models(
+    {"image_postproduction_models": []}) == list(ia.MODELS)
+assert ia.selected_postproduction_models(
+    {"image_postproduction_models": ["places365-resnet18",
+                                     "picodet-xs-320", "inconnu"]}) == [
+    "picodet-xs-320", "places365-resnet18"]
+with tempfile.TemporaryDirectory() as tmp:
+    old_media = ia.MEDIA
+    ia.MEDIA = tmp
+    try:
+        path = os.path.join(tmp, "selection.mp4")
+        open(path, "wb").write(b"video")
+        past = time.time() - 3600
+        os.utime(path, (past, past))
+        cfg = {"image_postproduction_models": ["picodet-s-320"]}
+        state = {"version": 2, "videos": {}}
+        tasks = ia.pending_tasks(cfg, state)
+        assert [task["model_id"] for task in tasks] == ["picodet-s-320"]
+        ia.ensure_current_cycle(state, tasks[0], "hash-stable")
+        summary = ia.record_task_success(
+            state, tasks[0], "hash-stable",
+            selected_models=cfg["image_postproduction_models"])
+        assert summary["cycle"] == 1 and summary["unchanged_cycles"] == 1
     finally:
         ia.MEDIA = old_media
 
@@ -251,6 +283,9 @@ assert "en direct et en post-production" not in recording_block
 assert 'name="image_live_model"' in recording_block
 assert "{rec_image_live_model_options}" in recording_block
 assert 'name="image_live_model"' not in post_block
+assert 'name="image_postproduction_models"' in admin
+assert "{post_image_model_checkboxes}" in post_block
+assert "Modèles live concernés" in recording_block
 assert 'name="image_live_enabled"' not in post_block
 recording_handler = admin.split('elif path == "/recording":', 1)[1].split(
     'elif path == "/image-postproduction":', 1)[0]

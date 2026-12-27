@@ -182,7 +182,7 @@ les sous-titres, y compris avec les modèles les plus lents et les
 plus consommateurs. Dès qu’une activité apparaît, elle se suspend ;
 l’accès à l’administration reste prioritaire et préservé. Elle passe sur toutes les vidéos de la
 galerie, anciennes et importées comprises, y compris celles sans
-sous-titres, avec tous les modèles et toutes leurs déclinaisons.
+sous-titres, avec les modèles cochés dans le bloc, tous cochés par défaut.
 Uniquement quand la carte n’a aucune activité, par exemple la nuit,
 sans flux, spectateur, portail, administration ni surchauffe, un service en
 priorité basse échantillonne quelques images de chaque vidéo et y
@@ -201,7 +201,7 @@ reprend qu'après le délai de silence réglé dans le bloc. Toute activité la 
 les images déjà échantillonnées.
 
 Le travail avance par cycles complets : un cycle, pour une vidéo,
-c'est le passage de chaque modèle et déclinaison. Le cycle suivant
+c'est le passage de chaque modèle coché. Le cycle suivant
 échantillonne les images à d'autres instants, entre ceux du cycle
 précédent, pour regarder ce qui avait pu passer entre deux images.
 Après le nombre réglé de cycles complets consécutifs sans aucun
@@ -221,15 +221,17 @@ ne concerne que le **live** : elle utilise un modèle léger et
 rapide pendant le vol, en priorité moindre que les spectateurs, et
 dépose ses mentions dans la même file que la transcription
 spectateur. La liste des modèles live concernés est dans ce même
-bloc ; aujourd'hui, seul **PP-PicoDet-XS 320**, le plus léger, y est
-retenu. Cette case ne commande pas la post-production, qui garde
-son bloc et son réglage propres. En post-production,
-tous passent à chaque cycle : **XS 320** le plus léger, **S 320**
-l'équilibré, **XS 416** pour les petits sujets et **S 416** le plus
-précis mais plus lent, plus **Places365 ResNet18** pour les scènes
-du paysage, le plus lent des cinq : environ quatre secondes par
-image mesurées sur la carte en priorité basse, donc réservé à la
-post-production. Quand un nouveau modèle rejoint le catalogue, les
+bloc : **PP-PicoDet-XS 320** le plus léger, **S 320** l'équilibré
+et **XS 416** pour les petits sujets. Cette case ne commande pas
+la post-production, qui garde son bloc et son réglage propres.
+Dans ce bloc, les modèles des cycles se cochent un par un, tous
+cochés par défaut : les trois modèles live ci-dessus, plus
+**S 416** le plus précis mais plus lent et **Places365 ResNet18**
+pour les scènes du paysage, le plus lent des cinq : environ quatre
+secondes par image mesurées sur la carte en priorité basse, donc
+réservés à la post-production. Un cycle ne fait passer que les
+modèles cochés ; décocher tous les modèles conserve la sélection
+précédente. Quand un nouveau modèle rejoint le catalogue, les
 vidéos déjà traitées repassent un cycle pour ce modèle seul, sans
 refaire les anciens.
 Les modèles PP-PicoDet officiels PaddlePaddle/PaddleDetection

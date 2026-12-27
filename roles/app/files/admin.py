@@ -4186,7 +4186,7 @@ if(e.persisted)location.reload();}});</script>
 <label><input class="recording-option" type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres de contexte avec chaque segment</label><br>
 <label><input class="recording-option" type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur</label><br>
 <label><input class="recording-option" type="checkbox" name="image_ai_enrichment" value="1"{rec_ai_checked}> Enrichissement live des sous-titres par IA locale, modèle léger et rapide, priorité moindre que les spectateurs</label><br>
-<label>Modèle live concerné <select class="recording-option" name="image_live_model">{rec_image_live_model_options}</select></label><br>
+<label>Modèles live concernés <select class="recording-option" name="image_live_model">{rec_image_live_model_options}</select></label><br>
 <label>Vidéos max (FIFO) <input class="recording-option" name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input class="recording-option" name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
 <button>Enregistrer les réglages</button></form><script>(function(){{var r=document.getElementById("recording-enabled");document.querySelectorAll(".recording-option").forEach(function(e){{e.disabled=!r.checked}});}})();</script>
@@ -4194,9 +4194,10 @@ if(e.persisted)location.reload();}});</script>
 </details>
 <details class="card" style="order:{ord_post}"><summary id="postproduction">Post-production image <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <p>État : <b>{post_image_status}</b></p>
-<p>Le temps sans activité remplace la veille : tous les modèles, même les plus lents, enrichissent les sous-titres. Toute activité suspend l’analyse ; l’administration reste prioritaire.</p>
+<p>Le temps sans activité remplace la veille : les modèles cochés, même les plus lents, enrichissent les sous-titres. Toute activité suspend l’analyse ; l’administration reste prioritaire.</p>
 <form method="post" action="/image-postproduction">
-<label><input type="checkbox" name="image_postproduction" value="1"{post_image_checked}> Analyser toutes les vidéos, tous les modèles, par cycles</label><br>
+<label><input type="checkbox" name="image_postproduction" value="1"{post_image_checked}> Analyser toutes les vidéos par cycles</label><br>
+<fieldset class="plain-fieldset"><legend>Modèles des cycles</legend>{post_image_model_checkboxes}</fieldset>
 <label>Cycles sans changement avant « traitée » <input name="image_unchanged_cycles" type="number" min="1" max="12" value="{post_unchanged_cycles}"></label><br>
 <label>Échantillonnage <select name="image_sample_scale"><option value="2"{post_sample_light}>Léger — une image deux fois moins souvent</option><option value="1"{post_sample_normal}>Normal</option><option value="0.5"{post_sample_fine}>Fin — une image deux fois plus souvent</option></select></label><br>
 <label>Silence complet avant reprise (secondes) <input name="image_admin_quiet_sec" type="number" min="5" max="300" value="{post_admin_quiet_sec}"></label><br>
@@ -4855,6 +4856,32 @@ def _image_model_options(selected, usage):
     return "".join(options)
 
 
+def _image_model_checkboxes(selected):
+    try:
+        import image_analysis
+        models = image_analysis.POSTPRODUCTION_MODELS
+    except Exception:
+        models = {}
+    boxes = []
+    for model_id, model in models.items():
+        mark = " checked" if model_id in selected else ""
+        boxes.append(
+            '<label><input type="checkbox" '
+            'name="image_postproduction_models" value="%s"%s> %s</label><br>'
+            % (html.escape(model_id, quote=True), mark,
+               html.escape(model["label"])))
+    return "".join(boxes)
+
+
+def _selected_post_models(rec):
+    try:
+        import image_analysis
+        return image_analysis.selected_postproduction_models(rec)
+    except Exception:
+        return ["picodet-xs-320", "picodet-s-320", "picodet-xs-416",
+                "picodet-s-416", "places365-resnet18"]
+
+
 def _image_settings(rec):
     """Réglages post-production normalisés pour l'affichage."""
     def bounded(name, default, low, high, cast=float):
@@ -4869,6 +4896,7 @@ def _image_settings(rec):
         "live_enabled": bool(rec.get("image_live_enabled", True)),
         "live_model": _image_model_choice(
             rec.get("image_live_model"), "live"),
+        "post_models": _selected_post_models(rec),
         "unchanged_cycles": bounded(
             "image_unchanged_cycles", 4, 1, 12, int),
         "admin_quiet_sec": bounded(
@@ -6035,6 +6063,8 @@ class Handler(BaseHTTPRequestHandler):
                 " checked" if rec.get("transcription_browser")
                 else ""),
             post_image_checked=" checked" if post["enabled"] else "",
+            post_image_model_checkboxes=_image_model_checkboxes(
+                post["post_models"]),
             post_image_status=_image_analysis_status(),
             post_unchanged_cycles=post["unchanged_cycles"],
             post_sample_light=(" selected"
@@ -6403,16 +6433,23 @@ class Handler(BaseHTTPRequestHandler):
                         value = default
                     return max(low, min(high, value))
                 enabled = get("image_postproduction") == "1"
+                selected = _selected_post_models({
+                    "image_postproduction_models":
+                        form.get("image_postproduction_models", [])})
+                if not form.get("image_postproduction_models"):
+                    # Aucune case cochée : garder la sélection
+                    # précédente plutôt que des cycles sans modèle.
+                    selected = _selected_post_models(cfg)
+                    self._flash_ok = False
+                    self._flash_msg = ("Cochez au moins un modèle "
+                                       "de cycle ; sélection "
+                                       "précédente conservée.")
                 cfg.update({
                     "image_analysis": enabled,
                     "image_postproduction": enabled,
-                    # Tous les modèles passent à chaque cycle.
-                    "image_postproduction_models": [
-                        "picodet-xs-320", "picodet-s-320",
-                        "picodet-xs-416", "picodet-s-416",
-                        "places365-resnet18"],
-                    "image_postproduction_model": "picodet-s-320",
-                    "image_model": "picodet-s-320",
+                    "image_postproduction_models": selected,
+                    "image_postproduction_model": selected[0],
+                    "image_model": selected[0],
                     "image_unchanged_cycles": bounded(
                         "image_unchanged_cycles", 4, 1, 12, int),
                     "image_sample_scale": bounded(
@@ -6426,7 +6463,9 @@ class Handler(BaseHTTPRequestHandler):
                     "image_pause_on_spectator": True,
                 })
                 save(RECORDING, cfg, 0o644)
-                self._flash_msg = "Réglages de post-production enregistrés."
+                if self._flash_ok:
+                    self._flash_msg = \
+                        "Réglages de post-production enregistrés."
         elif path == "/relay":
             silent = get("silent_audio") == "1"
             if get("action") == "clear":

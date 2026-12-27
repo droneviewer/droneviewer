@@ -69,16 +69,16 @@ MODELS = {
         "sha256": "3b8e7687122d70b1615734827b19f28e24cde83cb59b4d27845a3566da4b8510",
     },
     "picodet-s-320": {
-        "label": "PP-PicoDet-S 320 — post-production, équilibrée",
-        "usage": ("postproduction",),
+        "label": "PP-PicoDet-S 320 — live équilibré, post-production",
+        "usage": ("live", "postproduction"),
         "side": 320, "interval": 4,
         "file": "picodet_s_320_lcnet_postprocessed.onnx",
         "size": 4792914,
         "sha256": "09fc88131be8ad224f13739a5cf8fc838600d76a77539af7f0400fa90506c5f3",
     },
     "picodet-xs-416": {
-        "label": "PP-PicoDet-XS 416 — post-production, petits sujets",
-        "usage": ("postproduction",),
+        "label": "PP-PicoDet-XS 416 — live petits sujets, post-production",
+        "usage": ("live", "postproduction"),
         "side": 416, "interval": 6,
         "file": "picodet_xs_416_lcnet_postprocessed.onnx",
         "size": 2888740,
@@ -122,6 +122,20 @@ LIVE_MODELS = {key: value for key, value in MODELS.items()
                if "live" in value["usage"]}
 POSTPRODUCTION_MODELS = {key: value for key, value in MODELS.items()
                          if "postproduction" in value["usage"]}
+
+
+def selected_postproduction_models(cfg=None):
+    """Modèles cochés pour les cycles, dans l'ordre du catalogue.
+
+    Sans choix enregistré, ou avec un choix vide ou inconnu, tous
+    les modèles passent : c'est le comportement historique.
+    """
+    wanted = (cfg or {}).get("image_postproduction_models")
+    if not isinstance(wanted, (list, tuple, set)):
+        return list(POSTPRODUCTION_MODELS)
+    selected = [model_id for model_id in POSTPRODUCTION_MODELS
+                if model_id in wanted]
+    return selected or list(POSTPRODUCTION_MODELS)
 
 # Classes COCO utiles au récit d'un vol, en français. Le mobilier et
 # les petits objets d'intérieur sont volontairement exclus : vus du
@@ -199,6 +213,8 @@ def load_config():
             else DEFAULT_POSTPRODUCTION_MODEL)
     cfg["image_model"] = cfg["image_postproduction_model"]
     cfg["image_analysis"] = bool(cfg["image_postproduction"])
+    cfg["image_postproduction_models"] = \
+        selected_postproduction_models(cfg)
     # Réglages du bloc Post-production, bornés ici pour qu'une
     # valeur aberrante ne puisse ni monopoliser la carte ni
     # empêcher définitivement le travail de fond.
@@ -553,18 +569,17 @@ def gallery_videos(state=None):
 
 
 def pending_tasks(cfg, state):
-    """Tâches de post-production : toutes les vidéos, tous les modèles.
+    """Tâches de post-production : toutes les vidéos, modèles cochés.
 
     Un cycle complet, pour une vidéo, c'est le passage de chaque
-    modèle et déclinaison de POSTPRODUCTION_MODELS. Les tâches sont
+    modèle coché dans le bloc Post-production. Les tâches sont
     ordonnées par cycle croissant, puis par ancienneté de la vidéo,
     puis par modèle : une nouvelle vidéo entre au cycle 1 pendant
     qu'une ancienne peut déjà être au cycle 3. Une vidéo traitée,
     après quatre cycles complets sans changement, ne revient plus.
     """
-    del cfg  # Tous les modèles passent ; aucun choix ne filtre la file.
     tasks = []
-    model_ids = list(POSTPRODUCTION_MODELS)
+    model_ids = selected_postproduction_models(cfg)
     for mtime, name, identity, stat in gallery_videos(state):
         entry = _video_state(state, identity, name, stat)
         if entry.get("treated"):
@@ -625,8 +640,9 @@ def ensure_current_cycle(state, task, baseline_hash):
 
 
 def _finish_cycle_if_complete(entry, current, current_hash,
-                              unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT):
-    """Clôt le cycle si tous les modèles sont passés ou en échec net.
+                              unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT,
+                              selected_models=None):
+    """Clôt le cycle si les modèles cochés sont passés ou en échec net.
 
     Rend None si le cycle continue, sinon un résumé. Le compteur de
     cycles sans changement ne monte que si les sous-titres sont
@@ -636,7 +652,8 @@ def _finish_cycle_if_complete(entry, current, current_hash,
     """
     settled = set(current.get("models_done") or []) \
         | set((current.get("failed") or {}).keys())
-    if settled != set(POSTPRODUCTION_MODELS):
+    selected = set(selected_models or POSTPRODUCTION_MODELS)
+    if not selected.issubset(settled):
         return None
     changed = current_hash != current.get("baseline_hash")
     failed = bool(current.get("failed"))
@@ -663,17 +680,20 @@ def _finish_cycle_if_complete(entry, current, current_hash,
 
 
 def record_task_success(state, task, current_hash,
-                        unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT):
+                        unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT,
+                        selected_models=None):
     entry, current = ensure_current_cycle(state, task, current_hash)
     if task["model_id"] not in current["models_done"]:
         current["models_done"].append(task["model_id"])
     current["attempts"].pop(task["model_id"], None)
     return _finish_cycle_if_complete(
-        entry, current, current_hash, unchanged_cycles)
+        entry, current, current_hash, unchanged_cycles,
+        selected_models)
 
 
 def record_task_failure(state, task, error_name, current_hash,
-                        unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT):
+                        unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT,
+                        selected_models=None):
     """Trois essais par modèle et par cycle, puis échec du cycle.
 
     Le modèle en échec ne bloque pas les autres : le cycle se clôt,
@@ -687,7 +707,8 @@ def record_task_failure(state, task, error_name, current_hash,
     if attempts >= 3:
         current["failed"][task["model_id"]] = error_name
         summary = _finish_cycle_if_complete(
-            entry, current, current_hash, unchanged_cycles)
+            entry, current, current_hash, unchanged_cycles,
+            selected_models)
     return attempts, summary
 
 def fuse(samples, interval, class_labels=None, strong=STRONG):
@@ -1288,7 +1309,8 @@ def main(argv):
             current_hash = subtitle_hash(read_subtitles(task["name"]))
             attempts, summary = record_task_failure(
                 state, task, type(e).__name__, current_hash,
-                cfg["image_unchanged_cycles"])
+                cfg["image_unchanged_cycles"],
+                cfg["image_postproduction_models"])
             if summary:
                 log(task["name"], "cycle", summary["cycle"],
                     "clôt avec échec, compteur sans changement",
@@ -1300,7 +1322,8 @@ def main(argv):
             time.sleep(60)
             continue
         summary = record_task_success(
-            state, task, result["hash"], cfg["image_unchanged_cycles"])
+            state, task, result["hash"], cfg["image_unchanged_cycles"],
+            cfg["image_postproduction_models"])
         if summary:
             log(task["name"], "cycle", summary["cycle"], "complet,",
                 "sous-titres modifiés" if summary["changed"]
