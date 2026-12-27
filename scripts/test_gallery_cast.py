@@ -7,6 +7,7 @@ import tempfile
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "roles", "app", "files"))
+import gallery  # noqa: E402
 import media_hls  # noqa: E402
 import portal  # noqa: E402
 
@@ -91,16 +92,25 @@ def test_cast_load_announces_fmp4():
     assert '"hlsSegmentFormat": "FMP4"' in source
     assert '"hlsVideoSegmentFormat": "FMP4"' in source
     assert 'stream_type="BUFFERED"' in source
-    # Bouton Cast natif du lecteur prefere restaure, PiP conserve.
+    # Bouton Cast natif du lecteur : PiP conserve, et surtout
+    # Chrome ne decouvre la route distante que si la page arme
+    # watchAvailability pour chaque lecteur.
     assert "disableRemotePlayback" not in source
     assert "disablePictureInPicture" not in source
-    assert "preload='metadata'" in source
+    assert "watchAvailability" in gallery.SCRIPT
+    assert "loadedmetadata" in gallery.SCRIPT
+    # Dans Chrome, la source reste le MP4 castable ; le HLS VOD
+    # est reserve a Safari et aux navigateurs iOS.
+    assert "iPhone|iPad|iPod" in gallery.SCRIPT
+    assert "data-hls='/media/hls/%s'" in open(os.path.join(
+        ROOT, "roles", "app", "files", "gallery.py")).read()
     admin_source = open(os.path.join(
         ROOT, "roles", "app", "files", "admin.py")).read()
-    assert "preload='none'" in admin_source
-    assert "data-src='/media/file/%s'" in admin_source
-    assert "IntersectionObserver" in admin_source
-    assert ".gallery-actions .cast-gallery" in admin_source
+    # Une seule galerie partagee : public et admin ne derivent plus.
+    assert "gallery.cards_html(self.MEDIA_DIR)" in source
+    assert "gallery.cards_html(MEDIA, admin=True)" in admin_source
+    assert "preload='none'" not in admin_source
+    assert "IntersectionObserver" not in gallery.SCRIPT
     assert "disableRemotePlayback" not in admin_source
     assert "disablePictureInPicture" not in admin_source
     index = open(os.path.join(

@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Galerie vidéo partagée par le portail public et l'administration.
+
+Une seule source pour les cartes, leur style et leur lecteur : les deux
+galeries ne peuvent plus dériver. L'administration ajoute seulement la
+suppression. Le lecteur garde les contrôles natifs du navigateur, PiP et
+Cast compris ; l'envoi par la carte reste un repli.
+"""
+import html
+import os
+import time
+import urllib.parse
+
+
+CSS = (
+    ".dv-gallery-grid{display:grid;grid-template-columns:"
+    "repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:1rem;"
+    "list-style:none;padding:0;margin:1rem 0}"
+    ".dv-gallery-card{background:#121c26;border:1px solid #22344a;"
+    "border-radius:1rem;overflow:hidden;"
+    "box-shadow:0 10px 28px rgba(0,0,0,.32)}"
+    ".dv-gallery-card video{display:block;width:100%;"
+    "aspect-ratio:16/9;object-fit:cover;background:#000}"
+    ".dv-gallery-meta{padding:.8rem .9rem 1rem}"
+    ".dv-gallery-meta b{display:block;overflow-wrap:anywhere;"
+    "line-height:1.35}"
+    ".dv-gallery-meta span{display:block;color:#9fb6c9;"
+    "font-size:.92rem;margin:.3rem 0 .7rem}"
+    ".dv-gallery-actions{display:flex;gap:.5rem;flex-wrap:wrap;"
+    "align-items:center}"
+    ".dv-gallery-actions a,.dv-gallery-actions button{"
+    "display:inline-flex;align-items:center;justify-content:center;"
+    "min-height:2.75rem;padding:.55rem .95rem;border-radius:999px;"
+    "font:inherit;font-weight:700;text-decoration:none;margin:0}"
+    ".dv-gallery-actions a{background:#1f8fff;color:#fff}"
+    ".dv-gallery-actions .cast-gallery{background:#1f8fff;color:#fff;"
+    "border:0;cursor:pointer}"
+    ".dv-gallery-actions .gallery-delete{background:transparent;"
+    "color:#fca5a5;border:1px solid #7f2d2d;cursor:pointer}"
+    ".dv-gallery-actions .cast-state{display:block;flex-basis:100%;"
+    "margin-top:.5rem;color:#9fb6c9}"
+    ".dv-gallery-actions .cast-choice{margin:.3rem .3rem 0 0;"
+    "padding:.5rem .8rem;border:1px solid #2c4258;"
+    "background:#1c2a38;color:#eef4f9;cursor:pointer}"
+    ".dv-gallery-empty{background:#0b0f14;border:1px dashed #2c4258;"
+    "border-radius:1rem;padding:1rem;color:#c9d6e2}"
+)
+
+
+SCRIPT = """<script>
+(function(){
+  // Administration directe sur son port : l'API Cast vit sur le
+  // portail, meme nom d'hote sans port. Via le portail ou en
+  // public, meme origine.
+  var castBase = location.pathname.indexOf('/admin') === 0 ||
+      !location.port || location.port === '80' ||
+      location.port === '443'
+    ? '' : location.protocol + '//' + location.hostname;
+
+  // Cast natif du lecteur : Chrome n'affiche son bouton que s'il
+  // connait une route distante pour cette source. L'ecoute de
+  // disponibilite ne demarre pas toute seule : sans cet appel a
+  // watchAvailability, le menu du lecteur reste sans Cast, meme
+  // avec une TV sur le reseau. On l'arme donc pour chaque video,
+  // des la source posee et quand les metadonnees arrivent.
+  function watchRemote(v){
+    if (!v || v.dataset.remoteWatch || !v.remote ||
+        !v.remote.watchAvailability) return;
+    v.dataset.remoteWatch = "1";
+    try {
+      var watching = v.remote.watchAvailability(function(){});
+      if (watching && watching.catch)
+        watching.catch(function(){
+          delete v.dataset.remoteWatch;
+        });
+    } catch (e) {
+      delete v.dataset.remoteWatch;
+    }
+  }
+
+  document.querySelectorAll("video[data-hls]").forEach(function(v){
+    // HLS VOD seulement la ou le navigateur le lit nativement
+    // sans autre choix (Safari et navigateurs iOS). Dans Chrome,
+    // on garde la source MP4 : c'est elle que le Cast natif sait
+    // envoyer au recepteur, et la lecture par tranches demarre
+    // deja avant d'avoir recu tout le fichier.
+    var apple = /(iPhone|iPad|iPod)/.test(navigator.userAgent) ||
+      /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+    if (apple &&
+        v.canPlayType("application/vnd.apple.mpegurl"))
+      v.src = v.dataset.hls;
+    watchRemote(v);
+    v.addEventListener("loadedmetadata", function(){
+      watchRemote(v);
+    });
+  });
+
+  // Repli : envoi par la carte, si le recepteur ne sait pas
+  // ouvrir l'adresse du navigateur (administration authentifiee,
+  // HTTPS auto-signe).
+  async function send(name, device, state){
+    state.textContent = "Envoi vers " + device.name + "…";
+    var resp = await fetch(castBase + "/api/cast/send", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({id:device.id, name:name})});
+    var data = await resp.json().catch(function(){return {};});
+    if (!resp.ok)
+      throw new Error(data.error || "Envoi impossible.");
+    state.textContent = "Vidéo sur " + data.name + ".";
+  }
+  document.querySelectorAll(".cast-gallery").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      var state = btn.parentElement.querySelector(".cast-state");
+      btn.disabled = true;
+      try {
+        state.textContent = "Recherche d'un écran…";
+        var resp = await fetch(
+          castBase + "/api/cast/devices?refresh=1");
+        var data = await resp.json().catch(function(){return {};});
+        var devices = data.devices || [];
+        if (!devices.length)
+          throw new Error(
+            "Aucune TV trouvée sur le réseau maison.");
+        if (devices.length === 1) {
+          await send(btn.dataset.name, devices[0], state);
+        } else {
+          state.textContent = "Choisissez l'écran : ";
+          devices.forEach(function(device){
+            var choice = document.createElement("button");
+            choice.type = "button";
+            choice.className = "cast-choice";
+            choice.textContent = device.name;
+            choice.addEventListener("click", async function(){
+              try {
+                await send(btn.dataset.name, device, state);
+              } catch(e) { state.textContent = e.message; }
+            });
+            state.appendChild(choice);
+          });
+        }
+      } catch(e) { state.textContent = e.message; }
+      btn.disabled = false;
+    });
+  });
+})();
+</script>"""
+
+
+def entries(media_dir):
+    """Segments fermés de la galerie, plus récents d'abord."""
+    try:
+        names = sorted(os.listdir(media_dir), reverse=True)
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        if not name.endswith(".mp4") or name.endswith(".part.mp4"):
+            continue
+        try:
+            found.append(
+                (name, os.stat(os.path.join(media_dir, name))))
+        except OSError:
+            continue
+    return found
+
+
+def cards_html(media_dir, admin=False):
+    """Cartes galerie, identiques en public et en administration.
+
+    Même lecteur, même première image, même démarrage progressif.
+    Seule différence : l'administration peut supprimer.
+    """
+    rows = ""
+    for name, st in entries(media_dir):
+        quoted = urllib.parse.quote(name)
+        date = time.strftime(
+            "%d/%m/%Y %H:%M", time.localtime(st.st_mtime))
+        vtt = name[:-4] + ".vtt"
+        has_vtt = os.path.isfile(os.path.join(media_dir, vtt))
+        track = (
+            "<track kind='subtitles' srclang='fr' "
+            "label='Français' default "
+            "src='/media/file/%s'>" % urllib.parse.quote(vtt)
+            if has_vtt else "")
+        subtitle_link = (
+            "<a href='/media/download/%s'>Sous-titres (.vtt)</a>"
+            % urllib.parse.quote(vtt) if has_vtt else "")
+        delete = ""
+        if admin:
+            delete = (
+                "<form method='post' action='/media/delete' "
+                "onsubmit=\"return confirm("
+                "'Supprimer cette vidéo ?')\">"
+                "<input type='hidden' name='name' value='%s'>"
+                "<input type='hidden' name='_sub' value='galerie'>"
+                "<button class='gallery-delete'>"
+                "Supprimer</button></form>"
+                % html.escape(name, quote=True))
+        rows += (
+            "<li class='dv-gallery-card'>"
+            "<video controls preload='metadata' playsinline "
+            "data-hls='/media/hls/%s' "
+            "src='/media/file/%s'>%s</video>"
+            "<div class='dv-gallery-meta'><b>%s</b>"
+            "<span>%s · %.1f Mio</span>"
+            "<div class='dv-gallery-actions'>"
+            "<a href='/media/download/%s'>Télécharger</a>"
+            "<button type='button' class='cast-gallery' "
+            "data-name='%s'>Envoyer à la TV</button>"
+            "%s%s"
+            "<span class='cast-state' aria-live='polite'></span>"
+            "</div></div></li>"
+            % (quoted, quoted, track, html.escape(name), date,
+               st.st_size / 1048576, quoted,
+               html.escape(name, quote=True), subtitle_link, delete))
+    if not rows:
+        return ("<p class='dv-gallery-empty'>Aucune vidéo "
+                "enregistrée pour le moment.</p>" + SCRIPT)
+    return ("<ul class='dv-gallery-grid'>" + rows + "</ul>"
+            + SCRIPT)

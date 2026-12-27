@@ -31,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import certmode
 import debugjournal
 import media_hls
+import gallery
 import dvconfig
 import relay as dvrelay
 import request_origin
@@ -3772,31 +3773,9 @@ border-color:#1f8fff;box-shadow:0 4px 14px rgba(31,143,255,.28)}}
 .chip-icon{{width:1.6rem;height:1.6rem;vertical-align:-.42rem}}
 .subpanel{{display:flex;flex-direction:column;min-width:0}}
 .subpanel[hidden]{{display:none!important}}
-.gallery-grid{{display:grid;grid-template-columns:
-repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:1rem;
-list-style:none;padding:0;margin:1rem 0}}
-.gallery-card{{background:#121c26;border:1px solid #22344a;
-border-radius:1rem;overflow:hidden;box-shadow:0 10px 28px rgba(0,0,0,.32)}}
-.gallery-card video{{display:block;width:100%;aspect-ratio:16/9;
-object-fit:cover;background:#000}}
-.gallery-meta{{padding:.8rem .9rem 1rem}}
-.gallery-meta b{{display:block;overflow-wrap:anywhere;line-height:1.35}}
-.gallery-meta span{{display:block;color:#9fb6c9;font-size:.92rem;
-margin:.3rem 0 .7rem}}
-.gallery-actions{{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}}
-.gallery-actions a,.gallery-actions button{{display:inline-flex;
-align-items:center;justify-content:center;min-height:2.75rem;
-padding:.55rem .95rem;border-radius:999px;font-weight:700;
-text-decoration:none;margin:0}}
-.gallery-actions a{{background:#1f8fff;color:#fff}}
-.gallery-actions .cast-gallery{{background:#1f8fff;color:#fff;
-border:0;cursor:pointer;font:inherit}}
-.gallery-actions .gallery-delete{{background:transparent;color:#fca5a5;
-border:1px solid #7f2d2d;cursor:pointer;font:inherit}}
-.gallery-actions .cast-state{{display:block;flex-basis:100%;
-margin-top:.5rem;color:#9fb6c9}}
-.gallery-empty{{background:#0b0f14;border:1px dashed #2c4258;
-border-radius:1rem;padding:1rem;color:#c9d6e2}}
+{gallery_css}
+#sub-direct-galerie{{width:min(72rem,calc(100vw - 2rem));
+margin-left:50%;transform:translateX(-50%)}}
 #analytics-frame{{width:100%;height:min(78vh,52rem);border:1px solid #22344a;
 border-radius:1rem;background:#0f1419}}
 .debug-card{{background:#121c26;border:1px solid #22344a;border-radius:.8rem;padding:.75rem .9rem;margin:.6rem 0}}
@@ -4699,73 +4678,10 @@ window.addEventListener("hashchange",openAnchor);openAnchor();
 </body></html>"""
 
 
-GALLERY_SCRIPT = '<script>\n(function(){\n  var castBase = location.pathname.indexOf(\'/admin\') === 0 || !location.port || location.port === \'80\' || location.port === \'443\' ? \'\' : location.protocol + \'//\' + location.hostname;\n  // La galerie admin nait dans un panneau masque : charger\n  // toutes les videos des l\'ouverture de l\'admin les fait se\n  // disputer le reseau et le navigateur differe leur premiere\n  // image. Chaque carte visible active donc son lecteur, comme\n  // sur la galerie publique affichee d\'emblee. HLS VOD quand le\n  // navigateur le lit nativement, sinon MP4 progressif borne.\n  function activate(v){\n    if (!v || v.dataset.ready) return;\n    v.dataset.ready = "1";\n    var src = v.dataset.src || v.getAttribute("src");\n    if (v.dataset.hls &&\n        v.canPlayType("application/vnd.apple.mpegurl"))\n      src = v.dataset.hls;\n    if (!src) return;\n    v.preload = "metadata";\n    if (v.getAttribute("src") !== src) v.src = src;\n    v.load();\n  }\n  document.querySelectorAll("video[data-hls]").forEach(function(v){\n    if (!v.closest(".gallery-card")) activate(v);\n  });\n  var cards = document.querySelectorAll(\n    ".gallery-card video[data-src]");\n  cards.forEach(function(v){\n    v.addEventListener("pointerdown", function(){ activate(v); });\n    v.addEventListener("click", function(){ activate(v); });\n  });\n  if ("IntersectionObserver" in window) {\n    var observer = new IntersectionObserver(function(entries){\n      entries.forEach(function(entry){\n        if (entry.isIntersecting) {\n          activate(entry.target);\n          observer.unobserve(entry.target);\n        }\n      });\n    }, {rootMargin:"200px 0px", threshold:0.01});\n    cards.forEach(function(v){ observer.observe(v); });\n  } else {\n    cards.forEach(activate);\n  }\n  // Bouton Cast natif du lecteur conserve, PiP compris.\n  // Envoi TV par la carte en repli si le recepteur ne sait\n  // pas ouvrir l\'adresse du navigateur (admin, HTTPS).\n  async function send(name, device, state){\n    state.textContent = "Envoi vers " + device.name + "…";\n    var resp = await fetch(castBase + "/api/cast/send", {method:"POST",\n      headers:{"Content-Type":"application/json"},\n      body:JSON.stringify({id:device.id, name:name})});\n    var data = await resp.json().catch(function(){return {};});\n    if (!resp.ok) throw new Error(data.error || "Envoi impossible.");\n    state.textContent = "Vidéo sur " + data.name + ".";\n  }\n  document.querySelectorAll(".cast-gallery").forEach(function(btn){\n    btn.addEventListener("click", async function(){\n      var state = btn.parentElement.querySelector(".cast-state");\n      btn.disabled = true;\n      try {\n        state.textContent = "Recherche d\'un écran…";\n        var resp = await fetch(castBase + "/api/cast/devices?refresh=1");\n        var data = await resp.json().catch(function(){return {};});\n        var devices = data.devices || [];\n        if (!devices.length)\n          throw new Error("Aucune TV trouvée sur le réseau maison.");\n        if (devices.length === 1) {\n          await send(btn.dataset.name, devices[0], state);\n        } else {\n          state.textContent = "Choisissez l\'écran : ";\n          devices.forEach(function(device){\n            var choice = document.createElement("button");\n            choice.className = "cast-choice";\n            choice.textContent = device.name;\n            choice.addEventListener("click", async function(){\n              try { await send(btn.dataset.name, device, state); }\n              catch(e) { state.textContent = e.message; }\n            });\n            state.appendChild(choice);\n          });\n        }\n      } catch(e) { state.textContent = e.message; }\n      btn.disabled = false;\n    });\n  });\n})();\n</script>'
-
-
-def media_entries():
-    """Segments fermes de la galerie, plus recents d'abord."""
-    try:
-        names = sorted(os.listdir(MEDIA), reverse=True)
-    except OSError:
-        return []
-    entries = []
-    for name in names:
-        if not name.endswith(".mp4") or name.endswith(".part.mp4"):
-            continue
-        fp = os.path.join(MEDIA, name)
-        try:
-            st = os.stat(fp)
-        except OSError:
-            continue
-        entries.append((name, st))
-    return entries
-
-
 def gallery_cards_html():
-    """Cartes galerie partagees par le sous-onglet Direct et /media."""
-    rows = ""
-    for name, st in media_entries():
-        quoted = urllib.parse.quote(name)
-        date = time.strftime("%d/%m/%Y %H:%M",
-                             time.localtime(st.st_mtime))
-        vtt = name[:-4] + ".vtt"
-        has_vtt = os.path.isfile(os.path.join(MEDIA, vtt))
-        track = ("<track kind='subtitles' srclang='fr' "
-                 "label='Français' default "
-                 "src='/media/file/%s'>"
-                 % urllib.parse.quote(vtt) if has_vtt else "")
-        srt_link = (
-            "<a href='/media/download/%s'>Sous-titres (.vtt)</a>"
-            % urllib.parse.quote(vtt) if has_vtt else "")
-        rows += (
-            "<li class='gallery-card'>"
-            "<video controls preload='none' playsinline "
-            "data-hls='/media/hls/%s' "
-            "data-src='/media/file/%s'>%s</video>"
-            "<div class='gallery-meta'><b>%s</b>"
-            "<span>%s · %.1f Mio</span>"
-            "<div class='gallery-actions'>"
-            "<a href='/media/download/%s'>Télécharger</a>"
-            "<button type='button' class='cast-gallery' "
-            "data-name='%s'>Envoyer à la TV</button>"
-            "<span class='cast-state' aria-live='polite'></span>"
-            "%s"
-            "<form method='post' action='/media/delete' "
-            "onsubmit=\"return confirm('Supprimer cette vidéo ?')\">"
-            "<input type='hidden' name='name' value='%s'>"
-            "<input type='hidden' name='_sub' value='galerie'>"
-            "<button class='gallery-delete'>"
-            "Supprimer</button></form>"
-            "</div></div></li>"
-            % (quoted, quoted, track, html.escape(name), date,
-               st.st_size / 1048576, quoted,
-               html.escape(name, quote=True), srt_link,
-               html.escape(name, quote=True)))
-    if not rows:
-        return ("<p class='gallery-empty'>Aucune vidéo enregistrée "
-                "pour le moment.</p>")
-    return ("<ul class='gallery-grid'>" + rows + "</ul>"
-            + GALLERY_SCRIPT)
+    """Galerie admin : exactement la galerie publique, plus la
+    suppression. Meme composant partage (gallery.py)."""
+    return gallery.cards_html(MEDIA, admin=True)
 
 
 def gallery_page_html():
@@ -4786,32 +4702,7 @@ def gallery_page_html():
             "min-height:2.75rem;padding:.55rem .95rem;border-radius:999px;"
             "background:#1c2a38;border:1px solid #2c4258;color:#eef4f9;"
             "font-weight:700;text-decoration:none}"
-            ".gallery-grid{display:grid;grid-template-columns:"
-            "repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:1rem;"
-            "list-style:none;padding:0;margin:1rem 0}"
-            ".gallery-card{background:#121c26;border:1px solid #22344a;"
-            "border-radius:1rem;overflow:hidden;"
-            "box-shadow:0 10px 28px rgba(0,0,0,.32)}"
-            ".gallery-card video{display:block;width:100%;"
-            "aspect-ratio:16/9;object-fit:cover;background:#000}"
-            ".gallery-meta{padding:.8rem .9rem 1rem}"
-            ".gallery-meta b{display:block;overflow-wrap:anywhere}"
-            ".gallery-meta span{display:block;color:#9fb6c9;"
-            "font-size:.92rem;margin:.3rem 0 .7rem}"
-            ".gallery-actions{display:flex;gap:.5rem;flex-wrap:wrap}"
-            ".gallery-actions a,.gallery-actions button{display:inline-flex;"
-            "align-items:center;justify-content:center;min-height:2.75rem;"
-            "padding:.55rem .95rem;border-radius:999px;font:inherit;"
-            "font-weight:700;text-decoration:none;cursor:pointer}"
-            ".gallery-actions a{background:#1f8fff;color:#fff}"
-            ".gallery-actions .cast-gallery{background:#1f8fff;color:#fff;"
-            "border:0}.gallery-actions .gallery-delete{"
-            "background:transparent;color:#fca5a5;"
-            "border:1px solid #7f2d2d}"
-            ".gallery-actions .cast-state{display:block;"
-            "flex-basis:100%;margin-top:.5rem;color:#9fb6c9}"
-            ".gallery-empty{background:#121c26;border:1px dashed #2c4258;"
-            "border-radius:1rem;padding:1rem;color:#c9d6e2}"
+            + gallery.CSS +
             "#dvtoast{position:fixed;left:50%;transform:translateX(-50%);"
             "bottom:1rem;z-index:50;padding:.7rem 1rem;border-radius:.8rem;"
             "font-weight:700;color:#fff;background:#15803d;"
@@ -5738,7 +5629,7 @@ class Handler(BaseHTTPRequestHandler):
                               os.path.isfile(os.path.join(
                                   MEDIA, name[:-4] + ".vtt"))
                               else "")
-                           + "</video>" + GALLERY_SCRIPT +
+                           + "</video>" + gallery.SCRIPT +
                            "</body></html>")
                 return
             self._send_file(
@@ -5957,6 +5848,7 @@ class Handler(BaseHTTPRequestHandler):
             status_display_persistent=(" selected" if status_settings["display"] == "persistent" else ""),
             status_display_auto=(" selected" if status_settings["display"] == "auto" else ""),
             status_hide_after=status_settings["hide_after_sec"],
+            gallery_css=gallery.CSS,
             gallery_html=gallery_cards_html(),
             svc_dlna_rows=svc_dlna_rows,
             svc_sys_rows=svc_sys_rows,

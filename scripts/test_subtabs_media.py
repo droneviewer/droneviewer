@@ -8,6 +8,7 @@ import tempfile
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "roles", "app", "files"))
 import admin  # noqa: E402
+import gallery  # noqa: E402
 
 
 def test_subtabs():
@@ -78,22 +79,30 @@ def test_gallery():
                 with open(os.path.join(tmp, name), "wb") as f:
                     f.write(b"x" * 2048)
             cards = admin.gallery_cards_html()
-            assert "gallery-grid" in cards
+            public = gallery.cards_html(tmp)
+            assert "dv-gallery-grid" in cards
             assert "drone-20261224-160606.mp4" in cards
             assert ".part.mp4" not in cards
             assert "Télécharger" in cards and "Supprimer" in cards
+            assert "Supprimer" not in public
             assert "name='_sub' value='galerie'" in cards
-            # Meme agrément que la galerie publique : la carte
-            # admin nait masquee, donc son lecteur ne charge la
-            # premiere image que lorsqu'elle devient visible.
-            assert "preload='none'" in cards
-            assert "data-src='/media/file/" in cards
-            assert " src='/media/file/" not in cards
-            assert "IntersectionObserver" in cards
-            assert 'rootMargin:"200px 0px"' in cards
-            assert "v.preload = \"metadata\"" in cards
+            # Exactement la galerie publique : meme lecteur, meme
+            # premiere image, meme demarrage, sans activation
+            # differee carte par carte.
+            assert "preload='metadata'" in cards
+            assert "preload='none'" not in cards
+            assert " src='/media/file/" in cards
+            assert "data-src='/media/file/" not in cards
+            assert "IntersectionObserver" not in cards
+            assert "watchAvailability" in cards
             assert "class='cast-gallery'" in cards
             assert "class='gallery-delete'" in cards
+            # Hors suppression, les cartes sont identiques.
+            import re
+            stripped = re.sub(
+                r"<form method='post' action='/media/delete'.*?</form>",
+                "", cards)
+            assert stripped == public
             page = admin.gallery_page_html()
             assert "background:#0b0f14" in page
             assert "Admin · Direct · Galerie" in page
@@ -105,7 +114,7 @@ def test_portal_and_analytics_styles():
     portal = open(os.path.join(
         ROOT, "roles", "app", "files", "portal.py")).read()
     for needle in ("Vidéos enregistrées", "background:#0b0f14",
-                   "class='download'", "Retour au direct",
+                   "gallery.cards_html", "Retour au direct",
                    "data-src=\"/analytics"):
         assert needle in portal, needle
     analytics = open(os.path.join(

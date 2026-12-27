@@ -25,6 +25,7 @@ import time
 
 import certmode
 import debugjournal
+import gallery
 import media_hls
 import dvconfig
 import request_origin
@@ -726,7 +727,6 @@ class HttpsServer(DualStackHTTPServer):
             self.shutdown_request(tls)
 
 
-GALLERY_SCRIPT = '<script>\n(function(){\n  // HLS VOD quand le navigateur le lit nativement : demarrage\n  // sur les premiers segments, sans parcourir tout le MP4\n  // fragmente. Sinon le MP4 progressif par tranches reste.\n  document.querySelectorAll("video[data-hls]").forEach(function(v){\n    if (v.canPlayType("application/vnd.apple.mpegurl"))\n      v.src = v.dataset.hls;\n  });\n  // Bouton Cast natif du lecteur conserve, PiP compris.\n  // Envoi TV par la carte en repli si le recepteur ne sait\n  // pas ouvrir l\'adresse du navigateur (admin, HTTPS).\n  async function send(name, device, state){\n    state.textContent = "Envoi vers " + device.name + "…";\n    var resp = await fetch("/api/cast/send", {method:"POST",\n      headers:{"Content-Type":"application/json"},\n      body:JSON.stringify({id:device.id, name:name})});\n    var data = await resp.json().catch(function(){return {};});\n    if (!resp.ok) throw new Error(data.error || "Envoi impossible.");\n    state.textContent = "Vidéo sur " + data.name + ".";\n  }\n  document.querySelectorAll(".cast-gallery").forEach(function(btn){\n    btn.addEventListener("click", async function(){\n      var state = btn.parentElement.querySelector(".cast-state");\n      btn.disabled = true;\n      try {\n        state.textContent = "Recherche d\'un écran…";\n        var resp = await fetch("/api/cast/devices?refresh=1");\n        var data = await resp.json().catch(function(){return {};});\n        var devices = data.devices || [];\n        if (!devices.length)\n          throw new Error("Aucune TV trouvée sur le réseau maison.");\n        if (devices.length === 1) {\n          await send(btn.dataset.name, devices[0], state);\n        } else {\n          state.textContent = "Choisissez l\'écran : ";\n          devices.forEach(function(device){\n            var choice = document.createElement("button");\n            choice.className = "cast-choice";\n            choice.textContent = device.name;\n            choice.addEventListener("click", async function(){\n              try { await send(btn.dataset.name, device, state); }\n              catch(e) { state.textContent = e.message; }\n            });\n            state.appendChild(choice);\n          });\n        }\n      } catch(e) { state.textContent = e.message; }\n      btn.disabled = false;\n    });\n  });\n})();\n</script>'
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1334,10 +1334,10 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/cast/"):
             self._proxy_cast_hls(head_only=True)
             return
-        if path == "/media/file":
-            query = urllib.parse.parse_qs(
-                urllib.parse.urlparse(self.path).query)
-            self._media_file(query, head_only=True)
+        if path == "/media/file" or path.startswith("/media/file/") \
+                or path.startswith("/media/download/"):
+            self._media_file(self._media_query(path),
+                             head_only=True)
             return
         if path == "/":
             path = "/index.html"
@@ -1442,57 +1442,27 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, "WEBVTT\n\n" + "\n".join(cues),
                    "text/vtt; charset=utf-8")
 
+    def _media_query(self, path):
+        """Nom du media, en requete ou en chemin.
+
+        Le chemin garde l'extension (.mp4, .vtt) : le recepteur
+        Cast natif du navigateur reconnait le format a l'adresse,
+        sans dependre du seul en-tete de reponse.
+        """
+        query = urllib.parse.parse_qs(
+            urllib.parse.urlparse(self.path).query)
+        for prefix in ("/media/file/", "/media/download/",
+                       "/media/hls/"):
+            if path.startswith(prefix):
+                query["name"] = [urllib.parse.unquote(
+                    path[len(prefix):])]
+                if prefix == "/media/download/":
+                    query["dl"] = ["1"]
+                break
+        return query
+
     def _media_list(self):
-        """Page media publique : meme style sombre et cartes que
-        la galerie admin, sans action de suppression."""
-        try:
-            names = sorted((n for n in os.listdir(self.MEDIA_DIR)
-                            if n.endswith(".mp4")
-                            and not n.endswith(".part.mp4")), reverse=True)
-        except OSError:
-            names = []
-        rows = ""
-        for n in names:
-            fp = os.path.join(self.MEDIA_DIR, n)
-            try:
-                st = os.stat(fp)
-                size = st.st_size
-                date = time.strftime("%d/%m/%Y %H:%M",
-                                     time.localtime(st.st_mtime))
-            except OSError:
-                size = 0
-                date = ""
-            q = urllib.parse.quote(n)
-            vtt = n[:-4] + ".vtt"
-            track = ("<track kind='subtitles' srclang='fr' "
-                     "label='Français' default "
-                     "src='/media/file?name=%s'>"
-                     % urllib.parse.quote(vtt)
-                     if os.path.isfile(os.path.join(
-                         self.MEDIA_DIR, vtt)) else "")
-            sub_link = ("<a class='download' "
-                        "href='/media/file?name=%s&dl=1'>"
-                        "Sous-titres (.vtt)</a>"
-                        % urllib.parse.quote(vtt) if track else "")
-            rows += ("<li class='card'><video controls "
-                     "preload='metadata' playsinline "
-                     ""
-                     "data-hls='/media/hls?name=%s' "
-                     "src='/media/file?name=%s'>%s</video>"
-                     "<div class='meta'><b>%s</b>"
-                     "<span>%s%s%.1f Mio</span>"
-                     "<a class='download' "
-                     "href='/media/file?name=%s&dl=1'>Télécharger</a> "
-                     "<button class='download cast-gallery' "
-                     "data-name='%s'>Envoyer à la TV</button>"
-                     "<span class='cast-state' aria-live='polite'>"
-                     "</span> %s</div></li>"
-                     % (q, q, track, html_mod.escape(n), date,
-                        " · " if date else "", size / 1048576, q,
-                        html_mod.escape(n, quote=True), sub_link))
-        if not rows:
-            rows = ("<li class='empty'>Aucune vidéo enregistrée "
-                    "pour le moment.</li>")
+        """Page media publique : galerie partagee avec l'admin."""
         self._send(200, "<!doctype html><html lang='fr'><head>"
                         "<meta charset='utf-8'><meta name='viewport' "
                         "content='width=device-width,initial-scale=1'>"
@@ -1511,41 +1481,16 @@ class Handler(BaseHTTPRequestHandler):
                         "background:#1c2a38;border:1px solid #2c4258;"
                         "color:#eef4f9;font-weight:700;text-decoration:none}"
                         ".intro{color:#c9d6e2;margin:.4rem 0 0}"
-                        "ul{display:grid;grid-template-columns:"
-                        "repeat(auto-fill,minmax(min(100%,17rem),1fr));"
-                        "gap:1rem;list-style:none;padding:0;margin:1rem 0}"
-                        ".card{background:#121c26;border:1px solid #22344a;"
-                        "border-radius:1rem;overflow:hidden;"
-                        "box-shadow:0 10px 28px rgba(0,0,0,.32)}"
-                        ".card video{display:block;width:100%;"
-                        "aspect-ratio:16/9;object-fit:cover;background:#000}"
-                        ".meta{padding:.8rem .9rem 1rem}"
-                        ".meta b{display:block;overflow-wrap:anywhere}"
-                        ".meta span{display:block;color:#9fb6c9;"
-                        "font-size:.92rem;margin:.3rem 0 .7rem}"
-                        ".download{display:inline-flex;align-items:center;"
-                        "justify-content:center;min-height:2.75rem;"
-                        "padding:.55rem .95rem;border-radius:999px;"
-                        "background:#1f8fff;color:#fff;font-weight:700;"
-                        "text-decoration:none}"
-                        ".empty{background:#121c26;border:1px dashed #2c4258;"
-                        "border-radius:1rem;padding:1rem;color:#c9d6e2}"
-                        + ".cast-gallery{border:0;cursor:pointer;"
-                        "font:inherit}.cast-state{display:block;"
-                        "margin-top:.5rem;color:#9fb6c9}"
-                        ".cast-choice{margin:.3rem .3rem 0 0;"
-                        "padding:.5rem .8rem;border-radius:999px;"
-                        "border:1px solid #2c4258;background:#1c2a38;"
-                        "color:#eef4f9;cursor:pointer}"
-                        + statusbar.CSS +
+                        + gallery.CSS + statusbar.CSS +
                         "</style></head><body>" + statusbar.HTML +
                         "<header>"
                         "<h1>🎞️ Vidéos enregistrées</h1>"
                         "<a class='back' href='/'>← Retour au direct</a>"
                         "</header><p class='intro'>Segments fermés, "
-                        "plus récents d'abord.</p><ul>" + rows +
-                        "</ul>" + statusbar.script("/api/status.json") +
-                        GALLERY_SCRIPT + "</body></html>")
+                        "plus récents d'abord.</p>"
+                        + gallery.cards_html(self.MEDIA_DIR) +
+                        statusbar.script("/api/status.json") +
+                        "</body></html>")
 
     def _media_hls(self, query):
         name = os.path.basename(query.get("name", [""])[0])
@@ -1556,7 +1501,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, "introuvable", "text/plain")
             return
         text = media_hls.playlist(
-            full, "/media/file?name=" + urllib.parse.quote(name))
+            full, "/media/file/" + urllib.parse.quote(name))
         if text is None:
             self._send(404, "pas de HLS pour ce fichier",
                        "text/plain")
@@ -1759,13 +1704,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/subtitles/live.vtt":
             self._live_subtitles()
             return
-        if path == "/media/hls":
-            self._media_hls(urllib.parse.parse_qs(
-                urllib.parse.urlparse(self.path).query))
+        if path == "/media/hls" or path.startswith("/media/hls/"):
+            self._media_hls(self._media_query(path))
             return
-        if path == "/media/file":
-            self._media_file(urllib.parse.parse_qs(
-                urllib.parse.urlparse(self.path).query))
+        if path == "/media/file" or path.startswith("/media/file/") \
+                or path.startswith("/media/download/"):
+            self._media_file(self._media_query(path))
             return
         if path in PROBES:
             # Android/iOS captive-portal mini-browsers render the full

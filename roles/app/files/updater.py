@@ -79,6 +79,7 @@ ADMIN_ASSETS = PREFIX + "/usr/local/share/droneviewer/admin"
 SBIN = PREFIX + "/usr/local/sbin"
 BACKUP_ROOT = PREFIX + "/var/lib/droneviewer"
 APP_FILES = ["dvconfig.py", "certmode.py", "debugjournal.py", "statusbar.py", "transcription.py", "request_origin.py",
+             "gallery.py", "media_hls.py",
              "manager.py", "button.py", "bt_agent.py", "admin.py",
              "portal.py", "recorder.py", "relay.py", "demo.py",
              "analytics.py", "dlna.py", "silence_aac.py",
