@@ -115,7 +115,7 @@ def test_cast_load_announces_fmp4():
         ROOT, "roles", "app", "files", "admin.py")).read()
     # Une seule galerie partagee : public et admin ne derivent plus.
     assert "gallery.cards_html(self.MEDIA_DIR)" in source
-    assert "gallery.cards_html(MEDIA, admin=True)" in admin_source
+    assert "progress=_gallery_postproduction_progress()" in admin_source
     assert "preload='none'" not in admin_source
     assert "IntersectionObserver" not in gallery.SCRIPT
     assert "disableRemotePlayback" not in admin_source

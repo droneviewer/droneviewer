@@ -136,6 +136,39 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         ia.MEDIA = old_media
 
+# Complétude galerie admin : vers l'état traitée, modèles du
+# cycle en cours compris, 100 % seulement quand traitée.
+with tempfile.TemporaryDirectory() as tmp:
+    path = os.path.join(tmp, "progression.mp4")
+    open(path, "wb").write(b"video")
+    stat = os.stat(path)
+    identity = ia.video_identity("progression.mp4", stat)
+    cfg = {"image_unchanged_cycles": 4}
+    progress = ia.postproduction_progress(
+        "progression.mp4", stat, cfg, {"videos": {}})
+    assert progress["percent"] == 0, progress
+    assert "cycle 1" in progress["label"]
+    assert "0/5 modèles" in progress["label"]
+    state = {"videos": {identity: {
+        "cycles_completed": 2, "unchanged_cycles": 1,
+        "treated": False,
+        "current": {"cycle": 3,
+                    "models_done": ["picodet-xs-320",
+                                    "picodet-s-320"],
+                    "failed": {}}}}}
+    progress = ia.postproduction_progress(
+        "progression.mp4", stat, cfg, state)
+    assert progress["percent"] == 35, progress
+    assert "cycle 3" in progress["label"]
+    assert "2/5 modèles" in progress["label"]
+    assert "1/4 cycles sans changement" in progress["label"]
+    state["videos"][identity].update({
+        "treated": True, "unchanged_cycles": 4, "current": None})
+    progress = ia.postproduction_progress(
+        "progression.mp4", stat, cfg, state)
+    assert progress["percent"] == 100, progress
+    assert "traitée" in progress["label"]
+
 # Maison et château absents de COCO, présents en scènes Places365.
 assert "maison" not in " ".join(ia.CLASSES.values())
 assert "château" not in " ".join(ia.CLASSES.values())

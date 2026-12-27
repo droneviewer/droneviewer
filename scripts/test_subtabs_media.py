@@ -113,6 +113,10 @@ def test_gallery():
             assert ".part.mp4" not in cards
             assert "Télécharger" in cards and "Supprimer" in cards
             assert "Supprimer" not in public
+            assert "Post-production des sous-titres" in cards
+            assert "class='dv-post-progress'" in cards
+            assert "<progress max='100'" in cards
+            assert "Post-production des sous-titres" not in public
             assert "name='_sub' value='galerie'" in cards
             # Exactement la galerie publique : meme lecteur, meme
             # premiere image, meme demarrage, sans activation
@@ -125,11 +129,15 @@ def test_gallery():
             assert "watchAvailability" in cards
             assert "class='cast-gallery'" in cards
             assert "class='gallery-delete'" in cards
-            # Hors suppression, les cartes sont identiques.
+            # Hors suppression et indicateur admin, les cartes sont
+            # identiques.
             import re
             stripped = re.sub(
                 r"<form method='post' action='/media/delete'.*?</form>",
                 "", cards)
+            stripped = re.sub(
+                r"<div class='dv-post-progress'>.*?</div>",
+                "", stripped)
             assert stripped == public
             page = admin.gallery_page_html()
             assert "background:#0b0f14" in page

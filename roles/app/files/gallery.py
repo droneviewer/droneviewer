@@ -26,6 +26,10 @@ CSS = (
     "line-height:1.35}"
     ".dv-gallery-meta span{display:block;color:#9fb6c9;"
     "font-size:.92rem;margin:.3rem 0 .7rem}"
+    ".dv-post-progress{margin:.2rem 0 .8rem;color:#c9d6e2;"
+    "font-size:.9rem}"
+    ".dv-post-progress progress{display:block;width:100%;"
+    "height:.55rem;margin-top:.35rem;accent-color:#22c55e}"
     ".dv-gallery-actions{display:flex;gap:.5rem;flex-wrap:wrap;"
     "align-items:center}"
     ".dv-gallery-actions a,.dv-gallery-actions button{"
@@ -163,11 +167,13 @@ def entries(media_dir):
     return found
 
 
-def cards_html(media_dir, admin=False):
+def cards_html(media_dir, admin=False, progress=None):
     """Cartes galerie, identiques en public et en administration.
 
     Même lecteur, même première image, même démarrage progressif.
-    Seule différence : l'administration peut supprimer.
+    L'administration ajoute seulement la suppression et, quand
+    l'état est fourni, la complétude de la post-production des
+    sous-titres de chaque vidéo.
     """
     rows = ""
     for name, st in entries(media_dir):
@@ -184,6 +190,18 @@ def cards_html(media_dir, admin=False):
         subtitle_link = (
             "<a href='/media/download/%s'>Sous-titres (.vtt)</a>"
             % urllib.parse.quote(vtt) if has_vtt else "")
+        progress_html = ""
+        if admin and progress is not None:
+            item = progress.get(name) or {}
+            percent = max(0, min(100, int(item.get("percent", 0))))
+            label = item.get("label") or (
+                "Post-production des sous-titres : en attente")
+            progress_html = (
+                "<div class='dv-post-progress'>%s"
+                "<progress max='100' value='%d' "
+                "aria-label='%s'></progress></div>"
+                % (html.escape(label), percent,
+                   html.escape(label, quote=True)))
         delete = ""
         if admin:
             delete = (
@@ -201,7 +219,7 @@ def cards_html(media_dir, admin=False):
             "data-hls='/media/hls/%s.m3u8' "
             "src='/media/file/%s'>%s</video>"
             "<div class='dv-gallery-meta'><b>%s</b>"
-            "<span>%s · %.1f Mio</span>"
+            "<span>%s · %.1f Mio</span>%s"
             "<div class='dv-gallery-actions'>"
             "<a href='/media/download/%s'>Télécharger</a>"
             "<button type='button' class='cast-gallery' "
@@ -210,7 +228,7 @@ def cards_html(media_dir, admin=False):
             "<span class='cast-state' aria-live='polite'></span>"
             "</div></div></li>"
             % (quoted, quoted, track, html.escape(name), date,
-               st.st_size / 1048576, quoted,
+               st.st_size / 1048576, progress_html, quoted,
                html.escape(name, quote=True), subtitle_link, delete))
     if not rows:
         return ("<p class='dv-gallery-empty'>Aucune vidéo "

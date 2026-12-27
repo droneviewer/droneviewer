@@ -568,6 +568,60 @@ def gallery_videos(state=None):
     return sorted(out)
 
 
+def postproduction_progress(name, stat, cfg=None, state=None):
+    """Complétude d'une vidéo vers l'état « traitée ».
+
+    Le pourcentage avance avec les cycles complets sans changement
+    et, dans le cycle en cours, avec les modèles cochés déjà
+    terminés. Un cycle qui enrichit encore les sous-titres remet
+    le compteur sans changement à zéro : le pourcentage peut donc
+    reculer, c'est le signe que l'enrichissement progresse encore.
+    Seule une vidéo traitée affiche 100 %.
+    """
+    cfg = cfg or {}
+    try:
+        target = int(cfg.get("image_unchanged_cycles",
+                             UNCHANGED_CYCLES_TO_TREAT))
+    except (TypeError, ValueError):
+        target = UNCHANGED_CYCLES_TO_TREAT
+    target = max(1, min(12, target))
+    selected = selected_postproduction_models(cfg)
+    entry = {}
+    if isinstance(state, dict):
+        candidate = (state.get("videos") or {}).get(
+            video_identity(name, stat))
+        if isinstance(candidate, dict):
+            entry = candidate
+    unchanged = max(0, int(entry.get("unchanged_cycles", 0) or 0))
+    completed = max(0, int(entry.get("cycles_completed", 0) or 0))
+    if entry.get("treated"):
+        return {
+            "percent": 100,
+            "label": ("Post-production des sous-titres : traitée "
+                      "· 100 %% · %d/%d cycles sans changement"
+                      % (min(unchanged, target), target)),
+        }
+    cycle = completed + 1
+    current = entry.get("current") or {}
+    settled = set()
+    if isinstance(current, dict) and int(current.get("cycle", 0) or 0) == cycle:
+        settled.update(current.get("models_done") or [])
+        settled.update((current.get("failed") or {}).keys())
+    done = len([model_id for model_id in selected
+                if model_id in settled])
+    fraction = (min(unchanged, target) +
+                (done / len(selected) if selected else 0)) / target
+    percent = min(99, int(round(100 * fraction)))
+    return {
+        "percent": percent,
+        "label": ("Post-production des sous-titres : %d %% · "
+                  "cycle %d · %d/%d modèles · %d/%d cycles "
+                  "sans changement"
+                  % (percent, cycle, done, len(selected),
+                     min(unchanged, target), target)),
+    }
+
+
 def pending_tasks(cfg, state):
     """Tâches de post-production : toutes les vidéos, modèles cochés.
 

@@ -211,7 +211,12 @@ suivants. Si un cycle modifie les sous-titres, le
 compteur repart à zéro. Une nouvelle vidéo entre au premier cycle,
 même si les anciennes en sont déjà plus loin. L'état des cycles est
 conservé sur la carte, donc un arrêt brutal ne fait pas repartir le
-travail de zéro. Le bloc règle aussi la finesse
+travail de zéro. Dans la galerie de l'administration, chaque vidéo
+porte son indicateur de complétude : pourcentage vers l'état
+traitée, cycle en cours, modèles terminés dans ce cycle et cycles
+sans changement. Seule une vidéo traitée affiche 100 % ; si un
+cycle enrichit encore les sous-titres, le pourcentage peut reculer.
+Le bloc règle aussi la finesse
 d'échantillonnage, le silence complet avant reprise, la température
 et la charge externe maximales, et permet de
 relancer tous les cycles, y compris les vidéos traitées.

@@ -4755,10 +4755,32 @@ window.addEventListener("hashchange",openAnchor);openAnchor();
 </body></html>"""
 
 
+def _gallery_postproduction_progress():
+    """Complétude post-production de chaque vidéo de la galerie."""
+    progress = {}
+    try:
+        import image_analysis
+        rec = load(RECORDING, {})
+        state = image_analysis.load_state()
+        for name, stat in gallery.entries(MEDIA):
+            progress[name] = image_analysis.postproduction_progress(
+                name, stat, rec, state)
+    except Exception:
+        for name, _stat in gallery.entries(MEDIA):
+            progress[name] = {
+                "percent": 0,
+                "label": ("Post-production des sous-titres : "
+                          "état indisponible"),
+            }
+    return progress
+
+
 def gallery_cards_html():
-    """Galerie admin : exactement la galerie publique, plus la
-    suppression. Meme composant partage (gallery.py)."""
-    return gallery.cards_html(MEDIA, admin=True)
+    """Galerie admin : galerie publique, plus suppression et
+    complétude de la post-production. Meme composant partage."""
+    return gallery.cards_html(
+        MEDIA, admin=True,
+        progress=_gallery_postproduction_progress())
 
 
 def gallery_page_html():
