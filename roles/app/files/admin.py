@@ -2122,6 +2122,85 @@ def _local_ipv4():
     return m.group(1) if m else ""
 
 
+
+def network_addresses_html(state=None, addr_output=None):
+    """Toutes les adresses IP actuellement portées par la carte.
+
+    Une seule liste, un seul lien HTTP par adresse, sans déclinaison
+    HTTPS ni /admin. Les interfaces sont nommées par leur rôle :
+    point d'accès, cliente Wi-Fi, Internet Gateway, Bluetooth,
+    USB, Ethernet, VPN, puis toute autre interface présente.
+    La boucle locale est exclue : elle ne sert pas depuis un autre
+    appareil. Une même adresse portée par plusieurs rôles n'apparaît
+    qu'une fois, avec ses rôles réunis.
+    """
+    state = load(CONF["DV_RUN_DIR"] + "/state.json", {}) \
+        if state is None else state
+    if addr_output is None:
+        try:
+            addr_output = subprocess.run(
+                ["ip", "-o", "addr", "show", "scope", "global"],
+                capture_output=True, text=True, timeout=5).stdout
+        except Exception:
+            addr_output = ""
+    ig = state.get("ig") or {}
+    found = {}
+    order = {"Point d’accès": 0, "Cliente Wi-Fi": 1,
+             "Internet Gateway": 2, "Bluetooth": 3, "USB": 4,
+             "Ethernet": 5, "VPN": 6}
+    for line in addr_output.splitlines():
+        m = re.match(r"\d+:\s+(\S+)\s+(inet6?)\s+([0-9a-fA-F:.]+)/",
+                     line.strip())
+        if not m:
+            continue
+        iface, family, address = m.groups()
+        iface = iface.split("@")[0]
+        if iface == "lo" or address.startswith("127.") \
+                or address == "::1":
+            continue
+        if iface == CONF.get("DV_AP_IFACE", "wlan0ap"):
+            label = "Point d’accès"
+        elif iface == CONF.get("DV_WIFI_IFACE", "wlan0"):
+            label = ("Internet Gateway"
+                     if ig.get("attached") and ig.get("ip") == address
+                     else "Cliente Wi-Fi")
+        elif re.match(r"bnep\d+$", iface):
+            label = "Bluetooth"
+        elif re.match(r"(usb|rndis)\d*$", iface):
+            label = "USB"
+        elif re.match(r"(eth|en)\w*$", iface):
+            label = "Ethernet"
+        elif iface.startswith(("tailscale", "wg", "tun", "tap")):
+            label = "VPN"
+        else:
+            label = iface
+        found.setdefault(address, [])
+        if label not in found[address]:
+            found[address].append(label)
+    # L'Internet Gateway peut être connue de l'état avant que son
+    # adresse ressorte de la lecture des interfaces ; l'ajouter si
+    # elle est réellement attachée, sans inventer les autres rôles.
+    if ig.get("attached") and ig.get("ip"):
+        labels = found.setdefault(str(ig["ip"]), [])
+        if "Internet Gateway" not in labels:
+            labels.append("Internet Gateway")
+    if not found:
+        return "<p>Aucune adresse réseau disponible.</p>"
+    rows = []
+    for address, labels in sorted(
+            found.items(),
+            key=lambda item: (min(order.get(label, 7)
+                                  for label in item[1]),
+                              ":" in item[0], item[0])):
+        host = "[%s]" % address if ":" in address else address
+        url = "http://%s/" % host
+        rows.append(
+            '<li>%s : <a href="%s">%s</a></li>'
+            % (html.escape(" / ".join(labels)),
+               html.escape(url, quote=True), html.escape(address)))
+    return "<ul>%s</ul>" % "".join(rows)
+
+
 def recovery_addresses_html(mode=None, ip=None, bt_share=None,
                             expose_port=None):
     """Bloc Adresses partagé par le fichier de test et le fichier
@@ -2151,7 +2230,7 @@ def recovery_addresses_html(mode=None, ip=None, bt_share=None,
                           "http://%s:%d/" % (host, admin_port)))
 
     if mode in ("ap", "ap_client"):
-        mode_label = ("Point d'accès + client" if mode == "ap_client"
+        mode_label = ("Point d’accès + client" if mode == "ap_client"
                       else "AP (point d'accès)")
         host = CONF["DV_AP_IP"]
         links.append(("Portail", CONF["DV_PORTAL_AP_URL"]))
@@ -4021,11 +4100,11 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <details class="card" style="order:{ord_mode}"><summary id="mode">Mode Wi-Fi <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/toggle" onsubmit="return confirm('Appliquer ce mode Wi-Fi ? Un changement de canal peut couper brièvement les spectateurs.')">
 <label><input type="radio" name="wifi_mode" value="client"{wifi_client_checked}> Client</label><br>
-<label><input type="radio" name="wifi_mode" value="ap"{wifi_ap_checked}> Point d'accès</label><br>
-<label><input type="radio" name="wifi_mode" value="ap_client"{wifi_ap_client_checked}> Point d'accès + client</label><br>
+<label><input type="radio" name="wifi_mode" value="ap"{wifi_ap_checked}> Point d’accès</label><br>
+<label><input type="radio" name="wifi_mode" value="ap_client"{wifi_ap_client_checked}> Point d’accès + client</label><br>
 <button>Appliquer le mode Wi-Fi</button>
 </form>
-<p>Le choix coché est le mode en cours. Point d'accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR, appui court : mode suivant du cycle client → point d'accès → point d'accès + client → client. LED : fixe en client, clignotante en point d'accès, trois éclats courts puis un long en boucle en point d'accès + client. Sans box connue attachée, l'administration recommande après un court délai de basculer en point d'accès seul, car les recherches répétées peuvent perturber les spectateurs.</p></details>
+<p>Le choix coché est le mode en cours. Point d’accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR, appui court : mode suivant du cycle client → point d'accès → point d'accès + client → client. LED : fixe en client, clignotante en point d'accès, trois éclats courts puis un long en boucle en point d'accès + client. Sans box connue attachée, l'administration recommande après un court délai de basculer en point d'accès seul, car les recherches répétées peuvent perturber les spectateurs.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
@@ -4091,6 +4170,9 @@ aria-selected="false" onclick="showSub('systeme','debug')">🐞 Debug</button>
 <p>État carte : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo :
 <b>{engine}</b> — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
+<details class="card" open style="order:-1"><summary id="reseau">Réseau <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
+{network_addresses}
+</details>
 <details class="card" style="order:0"><summary id="barre-statut">Barre de statut <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
 <form method="post" action="/status-bar">
 <label><input type="checkbox" name="enabled" value="1"{status_enabled_checked}> Afficher dans le portail et l'administration</label>
@@ -5754,6 +5836,7 @@ class Handler(BaseHTTPRequestHandler):
                                      quote=True),
                          html.escape(called_links["admin"]))),
             ip=html.escape(str(state.get("ip", "?"))),
+            network_addresses=network_addresses_html(state),
             engine=html.escape(str(cfg.get("video_engine", "go2rtc"))),
             sel_go2rtc=(" selected" if cfg.get("video_engine", "go2rtc") != "mediamtx" else ""),
             sel_mediamtx=(" selected" if cfg.get("video_engine") == "mediamtx" else ""),

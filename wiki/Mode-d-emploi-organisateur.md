@@ -154,7 +154,7 @@ Six onglets : **Direct**, **Météo**, **Social**, **News**, **Wiki**,
 streaming, multimédia, portail : Now playing, relais,
 enregistrement, démo, mode Wi-Fi, Wi-Fi connus / Internet Gateway,
 DLNA. Son sous-onglet **Galerie** liste les vidéos enregistrées en cartes lisibles, avec lecture, téléchargement et suppression. Tout le très système vit dans l'onglet Système, à
-droite : mise à jour et retour en arrière, moteur vidéo, services
+droite : bloc **Réseau** listant en liens cliquables toutes les adresses IP disponibles de la carte, point d'accès, cliente Wi-Fi, Internet Gateway, Bluetooth, USB, Ethernet ou autre interface, mise à jour et retour en arrière, moteur vidéo, services
 techniques, accès à l'administration (port 8080, mot de
 passe, récupération), redémarrage / arrêt. La rubrique Moteur vidéo
 y donne l'adresse du flux **DrVr** — droneviewer, côté masque VR —
