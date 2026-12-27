@@ -64,6 +64,7 @@ ANALYTICS = CONF["DV_DATA_DIR"] + "/analytics.jsonl"
 DASHBOARD = CONF["DV_DASHBOARD_FILE"]
 MEDIA = CONF["DV_MEDIA_DIR"]
 RECORDING = CONF["DV_ETC_DIR"] + "/recording.json"
+ADMIN_ACTIVITY = CONF["DV_RUN_DIR"] + "/admin-activity"
 RELAY = CONF["DV_RELAY_FILE"]
 VERSION_FILE = CONF["DV_VERSION_FILE"]
 INSTALLED_COMMIT_FILE = CONF.get(
@@ -88,6 +89,25 @@ MAX_POST_BYTES = 65536  # formulaires admin, jamais de gros corps
 _admin_mac_last_record = {}
 _recovery_cancel = {"test": threading.Event(),
                     "send": threading.Event()}
+
+
+def touch_admin_activity():
+    """Signale à la post-production que l'administration travaille.
+
+    Le marqueur est touché avant la génération de la page : le
+    service d'analyse suspend alors ffmpeg et le détecteur, sans
+    attendre une montée de la charge moyenne. Droits ouverts car
+    le portail, l'administration et l'analyse tournent sous des
+    comptes différents ; le fichier ne contient aucune donnée.
+    """
+    try:
+        os.makedirs(os.path.dirname(ADMIN_ACTIVITY), exist_ok=True)
+        fd = os.open(ADMIN_ACTIVITY, os.O_CREAT | os.O_WRONLY, 0o666)
+        os.close(fd)
+        os.chmod(ADMIN_ACTIVITY, 0o666)
+        os.utime(ADMIN_ACTIVITY, None)
+    except OSError:
+        pass
 
 
 def csrf_origin_ok(origin, sec_fetch_site, expected_origin):
@@ -4164,15 +4184,27 @@ if(e.persisted)location.reload();}});</script>
 <label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Enregistrer le flux en tâche de fond</label><br>
 <label><input type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres WebVTT (.vtt) de contexte avec chaque segment</label><br>
 <label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même fichier WebVTT</label><br>
-<label><input type="checkbox" id="recording-image-postproduction" name="image_postproduction" value="1"{rec_image_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Post-production image : analyser toutes les vidéos de la galerie avec tous les modèles, par cycles, quand la carte est libre ou à charge constante, et enrichir leurs sous-titres</label><br>
-<label>Modèle direct rapide <select name="image_live_model">{rec_image_live_model_options}</select></label><br>
-<p>Post-production : tous les modèles et déclinaisons passent à chaque cycle, avec un échantillonnage différent ; une vidéo sort des cycles après 4 cycles complets sans changement de ses sous-titres.</p>
-<p>Post-production image : <b>{rec_image_status}</b></p>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
 <button>Enregistrer les réglages</button></form>
 <p>SD : {sd_gb} Go, plafond {cap_gb} Go, galerie {media_used} Go. Segment visible à sa fermeture.</p>
+</details>
+<details class="card" style="order:{ord_post}"><summary id="postproduction">Post-production image <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
+<p>État : <b>{post_image_status}</b></p>
+<form method="post" action="/image-postproduction">
+<label><input type="checkbox" name="image_postproduction" value="1"{post_image_checked}> Analyser toutes les vidéos, tous les modèles, par cycles</label><br>
+<label>Modèle direct rapide <select name="image_live_model">{post_image_live_model_options}</select></label><br>
+<label>Cycles sans changement avant « traitée » <input name="image_unchanged_cycles" type="number" min="1" max="12" value="{post_unchanged_cycles}"></label><br>
+<label>Échantillonnage <select name="image_sample_scale"><option value="2"{post_sample_light}>Léger — une image deux fois moins souvent</option><option value="1"{post_sample_normal}>Normal</option><option value="0.5"{post_sample_fine}>Fin — une image deux fois plus souvent</option></select></label><br>
+<label>Pause après administration (secondes) <input name="image_admin_quiet_sec" type="number" min="5" max="300" value="{post_admin_quiet_sec}"></label><br>
+<label>Température maximale (°C) <input name="image_max_temp_c" type="number" min="50" max="80" value="{post_max_temp_c}"></label><br>
+<label>Charge maximale au démarrage <input name="image_max_load" type="number" min="0.5" max="3.5" step="0.5" value="{post_max_load}"></label><br>
+<label><input type="checkbox" name="image_pause_on_spectator" value="1"{post_pause_spectator_checked}> Pause dès qu'un spectateur regarde le direct</label><br>
+<button>Enregistrer la post-production</button></form>
+<form method="post" action="/image-postproduction" onsubmit="return confirm('Relancer les cycles de toutes les vidéos, y compris les vidéos traitées ?')">
+<input type="hidden" name="action" value="reset">
+<button>Relancer tous les cycles</button></form>
 </details>
 <details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
@@ -4812,11 +4844,43 @@ def _image_model_options(selected, usage):
     return "".join(options)
 
 
+def _image_settings(rec):
+    """Réglages post-production normalisés pour l'affichage."""
+    def bounded(name, default, low, high, cast=float):
+        try:
+            value = cast(rec.get(name, default))
+        except (TypeError, ValueError):
+            value = default
+        return max(low, min(high, value))
+    return {
+        "enabled": bool(rec.get("image_postproduction",
+                                rec.get("image_analysis"))),
+        "live_model": _image_model_choice(
+            rec.get("image_live_model"), "live"),
+        "unchanged_cycles": bounded(
+            "image_unchanged_cycles", 4, 1, 12, int),
+        "admin_quiet_sec": bounded(
+            "image_admin_quiet_sec", 20, 5, 300, int),
+        "max_temp_c": bounded("image_max_temp_c", 70, 50, 80, int),
+        "max_load": bounded("image_max_load", 2.0, 0.5, 3.5, float),
+        "sample_scale": bounded(
+            "image_sample_scale", 1.0, 0.5, 3.0, float),
+        "pause_on_spectator": bool(
+            rec.get("image_pause_on_spectator", True)),
+    }
+
+
 def _image_analysis_status():
     try:
         import image_analysis
         state = image_analysis.load_state()
-        return html.escape(str(state.get("status") or "en attente"))
+        videos = state.get("videos") or {}
+        treated = sum(1 for entry in videos.values()
+                      if isinstance(entry, dict) and entry.get("treated"))
+        return html.escape(
+            "%s · %d tâche(s) en file · %d/%d vidéo(s) traitée(s)"
+            % (state.get("status") or "en attente",
+               int(state.get("queue") or 0), treated, len(videos)))
     except Exception:
         return "indisponible"
 
@@ -5038,6 +5102,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def handle_one_request(self):
+        touch_admin_activity()
         self._cors_sent = False
         super().handle_one_request()
 
@@ -5892,6 +5957,7 @@ class Handler(BaseHTTPRequestHandler):
         if not demo_options:
             demo_options = "<option value=''>aucune vidéo</option>"
         rec = load(RECORDING, {})
+        post = _image_settings(rec)
         relay_cfg = load(RELAY, {})
         relay_server, relay_key = dvrelay.stored_parts(relay_cfg)
         relay_st = load("/run/droneviewer/relay-state.json", {})
@@ -5937,12 +6003,23 @@ class Handler(BaseHTTPRequestHandler):
             rec_transcription_checked=(
                 " checked" if rec.get("transcription_browser")
                 else ""),
-            rec_image_checked=(
-                " checked" if rec.get("image_postproduction",
-                                      rec.get("image_analysis")) else ""),
-            rec_image_live_model_options=_image_model_options(
-                rec.get("image_live_model"), "live"),
-            rec_image_status=_image_analysis_status(),
+            post_image_checked=" checked" if post["enabled"] else "",
+            post_image_live_model_options=_image_model_options(
+                post["live_model"], "live"),
+            post_image_status=_image_analysis_status(),
+            post_unchanged_cycles=post["unchanged_cycles"],
+            post_sample_light=(" selected"
+                               if post["sample_scale"] >= 1.5 else ""),
+            post_sample_normal=(" selected"
+                                if 0.75 < post["sample_scale"] < 1.5
+                                else ""),
+            post_sample_fine=(" selected"
+                              if post["sample_scale"] <= 0.75 else ""),
+            post_admin_quiet_sec=post["admin_quiet_sec"],
+            post_max_temp_c=post["max_temp_c"],
+            post_max_load=post["max_load"],
+            post_pause_spectator_checked=(
+                " checked" if post["pause_on_spectator"] else ""),
             rec_quota=rec.get("quota_gb", 0),
             rec_max=rec.get("max_videos", 50),
             rec_seg=rec.get("segment_sec", 120),
@@ -6004,13 +6081,15 @@ class Handler(BaseHTTPRequestHandler):
             # vit dans l'onglet Systeme, ordre fixe dans le
             # gabarit ; pastille sur son bouton si des commits
             # sont en attente, compteur detaille dans Mise a jour.
-            **({"ord_relais": 1, "ord_rec": 2, "ord_mode": 3,
-                "ord_ssid": 4, "ord_dlna": 5, "ord_demo": 6,
+            **({"ord_relais": 1, "ord_rec": 2, "ord_post": 3,
+                "ord_mode": 4, "ord_ssid": 5, "ord_dlna": 6,
+                "ord_demo": 7,
                 "cert_info": cert_info_html(called_links),
                 "debug_info": debug_info_html()}
                if state.get("mode") in ("ap", "ap_client") else
-               {"ord_rec": 1, "ord_demo": 2, "ord_relais": 3,
-                "ord_dlna": 4, "ord_mode": 5, "ord_ssid": 6,
+               {"ord_rec": 1, "ord_post": 2, "ord_demo": 3,
+                "ord_relais": 4, "ord_dlna": 5, "ord_mode": 6,
+                "ord_ssid": 7,
                 "cert_info": cert_info_html(called_links),
                 "debug_info": debug_info_html()}),
             social_state=html.escape(social_state_text()),
@@ -6257,7 +6336,8 @@ class Handler(BaseHTTPRequestHandler):
                 quota = max(0.0, float(get("quota_gb") or 0))
             except ValueError:
                 quota = 0
-            save(RECORDING, {
+            cfg = load(RECORDING, {})
+            cfg.update({
                 "enabled": get("enabled") == "1",
                 # Enregistrement SD coche = sous-titres d office,
                 # meme si la case a ete decochee dans le navigateur.
@@ -6265,24 +6345,53 @@ class Handler(BaseHTTPRequestHandler):
                               or get("subtitles") == "1"),
                 "transcription_browser":
                     get("transcription_browser") == "1",
-                "image_analysis": get("image_postproduction") == "1",
-                "image_postproduction":
-                    get("image_postproduction") == "1",
-                "image_live_model": _image_model_choice(
-                    get("image_live_model"), "live"),
-                # Post-production : tous les modèles passent à
-                # chaque cycle, aucun choix ne filtre la file.
-                "image_postproduction_models": [
-                    "picodet-xs-320", "picodet-s-320",
-                    "picodet-xs-416", "picodet-s-416"],
-                "image_postproduction_model": "picodet-s-320",
-                "image_model": "picodet-s-320",
                 "quota_gb": quota,
                 "max_videos": max(1, int(get("max_videos") or 50)),
                 "segment_sec": max(15, min(300,
                                            int(get("segment_sec") or 120))),
-            }, 0o644)
+            })
+            save(RECORDING, cfg, 0o644)
             self._flash_msg = "Réglages d'enregistrement enregistrés."
+        elif path == "/image-postproduction":
+            cfg = load(RECORDING, {})
+            if get("action") == "reset":
+                cfg["image_reset_request"] = int(time.time() * 1000)
+                save(RECORDING, cfg, 0o644)
+                self._flash_msg = "Cycles de post-production relancés."
+            else:
+                def bounded(name, default, low, high, cast=float):
+                    try:
+                        value = cast(get(name) or default)
+                    except (TypeError, ValueError):
+                        value = default
+                    return max(low, min(high, value))
+                enabled = get("image_postproduction") == "1"
+                cfg.update({
+                    "image_analysis": enabled,
+                    "image_postproduction": enabled,
+                    "image_live_model": _image_model_choice(
+                        get("image_live_model"), "live"),
+                    # Tous les modèles passent à chaque cycle.
+                    "image_postproduction_models": [
+                        "picodet-xs-320", "picodet-s-320",
+                        "picodet-xs-416", "picodet-s-416"],
+                    "image_postproduction_model": "picodet-s-320",
+                    "image_model": "picodet-s-320",
+                    "image_unchanged_cycles": bounded(
+                        "image_unchanged_cycles", 4, 1, 12, int),
+                    "image_sample_scale": bounded(
+                        "image_sample_scale", 1.0, 0.5, 3.0, float),
+                    "image_admin_quiet_sec": bounded(
+                        "image_admin_quiet_sec", 20, 5, 300, int),
+                    "image_max_temp_c": bounded(
+                        "image_max_temp_c", 70, 50, 80, int),
+                    "image_max_load": bounded(
+                        "image_max_load", 2.0, 0.5, 3.5, float),
+                    "image_pause_on_spectator":
+                        get("image_pause_on_spectator") == "1",
+                })
+                save(RECORDING, cfg, 0o644)
+                self._flash_msg = "Réglages de post-production enregistrés."
         elif path == "/relay":
             silent = get("silent_audio") == "1"
             if get("action") == "clear":
@@ -6695,6 +6804,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    # Administration toujours prioritaire : cœurs réservés avec le
+    # portail, priorité relevée même si l'unité installée est
+    # ancienne. La post-production reste sur les autres cœurs.
+    try:
+        os.sched_setaffinity(0, {2, 3})
+    except (AttributeError, OSError):
+        pass
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, -5)
+    except (AttributeError, OSError):
+        pass
     sync_admin_hash_from_system()
     # Défaut openbar : écoute réseau. Case décochée dans l'admin :
     # écoute locale seulement, le portail relaie /admin vers ici.

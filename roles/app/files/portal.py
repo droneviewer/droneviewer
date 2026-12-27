@@ -35,6 +35,7 @@ import transcription
 CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
 ROOT = CONF["DV_PORTAL_DIR"]
 ANALYTICS_SOCK = CONF["DV_RUN_DIR"] + "/analytics.sock"
+ADMIN_ACTIVITY = CONF["DV_RUN_DIR"] + "/admin-activity"
 # Whitelisted beacon fields only: analytics must never carry secrets.
 MAX_PROXY_BYTES = 65536  # formulaires admin/recovery et SDP WHEP
 BEACON_FIELDS = ("sid", "ev", "screen", "viewport", "dpr", "orient",
@@ -58,6 +59,18 @@ def parse_ua(ua):
             browser = name
             break
     return os_name, browser
+def touch_admin_activity():
+    """Pause immédiate de la post-production avant le relais admin."""
+    try:
+        os.makedirs(os.path.dirname(ADMIN_ACTIVITY), exist_ok=True)
+        fd = os.open(ADMIN_ACTIVITY, os.O_CREAT | os.O_WRONLY, 0o666)
+        os.close(fd)
+        os.chmod(ADMIN_ACTIVITY, 0o666)
+        os.utime(ADMIN_ACTIVITY, None)
+    except OSError:
+        pass
+
+
 PROBES = ("/generate_204", "/gen_204", "/hotspot-detect.html",
           "/library/test/success.html", "/ncsi.txt", "/connecttest.txt",
           "/redirect", "/success.txt", "/canonical.html")
@@ -889,6 +902,7 @@ class Handler(BaseHTTPRequestHandler):
         admin HTML are rewritten under /admin. HTML borne en
         memoire, tout le reste (videos galerie) en flux chunk par
         chunk, Range transmis tel quel."""
+        touch_admin_activity()
         path = self.path
         upstream = path[len("/admin"):] or "/"
         if not upstream.startswith("/"):
@@ -899,7 +913,7 @@ class Handler(BaseHTTPRequestHandler):
         headers = self._proxy_headers()
         conn = http.client.HTTPConnection(
             "127.0.0.1", dvconfig.get_int("DV_ADMIN_PORT", 8080),
-            timeout=10)
+            timeout=30)
         try:
             conn.request(self.command, upstream, body=body,
                          headers=headers)
@@ -1783,6 +1797,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send_static(full, rel)
 
 if __name__ == "__main__":
+    try:
+        os.sched_setaffinity(0, {2, 3})
+    except (AttributeError, OSError):
+        pass
     # Portail captif HTTP toujours : c'est lui que les telephones
     # ouvrent tout seuls, jamais redirige vers HTTPS. HTTPS ecoute
     # aussi toujours, provisionne d'avance quel que soit le choix

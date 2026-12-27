@@ -147,27 +147,63 @@ assert ia.subtitle_hash(union) == ia.subtitle_hash(
     ia.merge_image_cues(union, []))
 assert ia.subtitle_hash(union) != ia.subtitle_hash(again)
 
-# Admin : case, liste déroulante et statut dans Enregistrement SD.
+# Réglages bornés du bloc dédié.
+cfg = ia.load_config()
+assert cfg["image_unchanged_cycles"] == 4
+assert cfg["image_admin_quiet_sec"] == 20
+assert cfg["image_pause_on_spectator"] is True
+# Administration récente = post-production en pause.
+with tempfile.TemporaryDirectory() as tmp:
+    old_activity = ia.ADMIN_ACTIVITY
+    ia.ADMIN_ACTIVITY = os.path.join(tmp, "admin-activity")
+    try:
+        assert ia.admin_activity_age() is None
+        open(ia.ADMIN_ACTIVITY, "w").close()
+        assert ia.admin_recent(cfg)
+        assert ia.idle_reason() in (
+            "post-production désactivée", "administration prioritaire")
+    finally:
+        ia.ADMIN_ACTIVITY = old_activity
+
+# Admin : bloc repliable dédié, réglages adaptés et statut.
 admin = open(os.path.join(os.path.dirname(__file__), "..", "roles",
                           "app", "files", "admin.py"),
              encoding="utf-8").read()
-for needle in ('name="image_postproduction"',
+for needle in ('id="postproduction">Post-production image',
+               'action="/image-postproduction"',
+               'name="image_postproduction"',
                'name="image_live_model"',
-               "{rec_image_live_model_options}",
-               "{rec_image_status}", "_image_model_choice",
-               "tous les modèles et déclinaisons passent à chaque cycle",
-               "4 cycles complets sans changement",
-               '"image_postproduction_models"'):
+               'name="image_unchanged_cycles"',
+               'name="image_sample_scale"',
+               'name="image_admin_quiet_sec"',
+               'name="image_max_temp_c"',
+               'name="image_max_load"',
+               'name="image_pause_on_spectator"',
+               'value="reset"',
+               "{post_image_live_model_options}",
+               "{post_image_status}", "_image_model_choice",
+               '"image_postproduction_models"',
+               "touch_admin_activity"):
     assert needle in admin, needle
 assert 'name="image_postproduction_model"' not in admin
+# Le bloc Enregistrement SD ne porte plus la post-production.
+recording_block = admin.split('id="enregistrement">', 1)[1].split(
+    'id="postproduction">', 1)[0]
+assert 'name="image_postproduction"' not in recording_block
+portal = open(os.path.join(os.path.dirname(__file__), "..", "roles",
+                           "app", "files", "portal.py"),
+              encoding="utf-8").read()
+assert "touch_admin_activity()" in portal
+assert "timeout=30" in portal
 
 # Service séparé en priorité basse, paquets et installation cohérents.
 unit = open(os.path.join(os.path.dirname(__file__), "..", "roles",
                          "app", "templates",
                          "droneviewer-image-analysis.service.j2"),
             encoding="utf-8").read()
-for needle in ("Nice=19", "CPUWeight=10", "IOSchedulingClass=idle",
-               "image_analysis.py"):
+for needle in ("Nice=19", "CPUWeight=1", "CPUQuota=50%",
+               "CPUAffinity=0 1", "IOWeight=1",
+               "IOSchedulingClass=idle", "image_analysis.py"):
     assert needle in unit, needle
 for rel in ("roles/base/tasks/main.yml", "scripts/install.sh",
             "roles/app/tasks/main.yml", "roles/app/files/updater.py"):
@@ -181,4 +217,9 @@ assert "libonnxruntime1.21" in open(os.path.join(
     os.path.dirname(__file__), "..", "scripts", "install.sh"),
     encoding="utf-8").read()
 
+admin_unit = open(os.path.join(
+    os.path.dirname(__file__), "..", "roles", "app", "templates",
+    "droneviewer-admin.service.j2"), encoding="utf-8").read()
+assert "Nice=-5" in admin_unit and "CPUWeight=500" in admin_unit
+assert "CPUAffinity=2 3" in admin_unit
 print("analyse image OK")

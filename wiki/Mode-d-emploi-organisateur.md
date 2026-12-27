@@ -173,8 +173,8 @@ le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouv
 
 L’enregistrement SD est décoché par défaut. Le cocher active d’office les sous-titres WebVTT pour chaque segment.
 
-La **post-production image** se coche dans le même bloc
-**Enregistrement SD**. Elle passe sur toutes les vidéos de la
+La **post-production image** a son bloc repliable dédié, juste
+après **Enregistrement SD**. Elle passe sur toutes les vidéos de la
 galerie, anciennes et importées comprises, y compris celles sans
 sous-titres, avec tous les modèles et toutes leurs déclinaisons.
 Quand la carte est libre ou à charge constante, par exemple la nuit,
@@ -185,21 +185,29 @@ bateau, banc, oiseau, chat, chien, cheval, mouton et vache. Les
 mentions retenues, par exemple « [image : un chien, une voiture] »,
 sont fusionnées dans le fichier WebVTT de la vidéo, créé s'il
 n'existait pas, sans écraser les phrases transcrites par les
-spectateurs et sans effacer ce qu'un autre modèle avait trouvé. Dès
-qu'un spectateur arrive ou que la charge devient variable, le
-travail s'arrête et reprendra plus tard.
+spectateurs et sans effacer ce qu'un autre modèle avait trouvé.
+L'administration est toujours prioritaire : dès qu'elle est
+ouverte ou utilisée, l'analyse est suspendue immédiatement et ne
+reprend qu'après le délai de silence réglé dans le bloc. Un
+spectateur sur le direct, une charge élevée ou une carte chaude
+la mettent aussi en pause ; elle reprendra plus tard sans perdre
+les images déjà échantillonnées.
 
 Le travail avance par cycles complets : un cycle, pour une vidéo,
 c'est le passage de chaque modèle et déclinaison. Le cycle suivant
 échantillonne les images à d'autres instants, entre ceux du cycle
 précédent, pour regarder ce qui avait pu passer entre deux images.
-Après quatre cycles complets consécutifs sans aucun changement des
-sous-titres, la vidéo est considérée comme traitée et ne fait plus
-partie des cycles suivants. Si un cycle modifie les sous-titres, le
+Après le nombre réglé de cycles complets consécutifs sans aucun
+changement des sous-titres, quatre par défaut, la vidéo est
+considérée comme traitée et ne fait plus partie des cycles
+suivants. Si un cycle modifie les sous-titres, le
 compteur repart à zéro. Une nouvelle vidéo entre au premier cycle,
 même si les anciennes en sont déjà plus loin. L'état des cycles est
 conservé sur la carte, donc un arrêt brutal ne fait pas repartir le
-travail de zéro.
+travail de zéro. Le bloc règle aussi la finesse
+d'échantillonnage, la pause après administration, la température
+et la charge maximales, la pause sur spectateur, et permet de
+relancer tous les cycles, y compris les vidéos traitées.
 
 Pour un direct rapide, seul **PP-PicoDet-XS 320** est retenu dans la
 liste déroulante, le plus léger ; ce réglage est préparé, mais

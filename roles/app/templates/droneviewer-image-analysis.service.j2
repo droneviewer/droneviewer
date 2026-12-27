@@ -1,7 +1,7 @@
 [Unit]
 StartLimitIntervalSec=300
 StartLimitBurst=10
-Description={{ droneviewer_user }} image analysis (closed segments, idle priority)
+Description={{ droneviewer_user }} image post-production (idle, admin always first)
 After=droneviewer-video.service
 
 [Service]
@@ -12,7 +12,10 @@ Restart=on-failure
 RestartSec=10
 User={{ droneviewer_user }}
 Nice=19
-CPUWeight=10
+CPUWeight=1
+CPUQuota=50%
+CPUAffinity=0 1
+IOWeight=1
 IOSchedulingClass=idle
 OOMScoreAdjust=800
 MemoryMax=160M

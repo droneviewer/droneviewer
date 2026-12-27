@@ -25,8 +25,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -43,6 +45,8 @@ DETECTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 GO2RTC = ("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984))
 MAX_TEMP_C = float(CONF.get("DV_IMAGE_ANALYSIS_MAX_TEMP_C", "70"))
 MAX_LOAD = float(CONF.get("DV_IMAGE_ANALYSIS_MAX_LOAD", "2"))
+ADMIN_ACTIVITY = CONF["DV_RUN_DIR"] + "/admin-activity"
+ADMIN_QUIET_SECONDS = 20
 THRESHOLD = 0.45
 STRONG = 0.75
 UNCHANGED_CYCLES_TO_TREAT = 4
@@ -125,6 +129,27 @@ def load_config():
             else DEFAULT_POSTPRODUCTION_MODEL)
     cfg["image_model"] = cfg["image_postproduction_model"]
     cfg["image_analysis"] = bool(cfg["image_postproduction"])
+    # Réglages du bloc Post-production, bornés ici pour qu'une
+    # valeur aberrante ne puisse ni monopoliser la carte ni
+    # empêcher définitivement le travail de fond.
+    def bounded(name, default, low, high, cast=float):
+        try:
+            value = cast(cfg.get(name, default))
+        except (TypeError, ValueError):
+            value = default
+        return max(low, min(high, value))
+    cfg["image_unchanged_cycles"] = bounded(
+        "image_unchanged_cycles", UNCHANGED_CYCLES_TO_TREAT, 1, 12, int)
+    cfg["image_admin_quiet_sec"] = bounded(
+        "image_admin_quiet_sec", ADMIN_QUIET_SECONDS, 5, 300, int)
+    cfg["image_max_temp_c"] = bounded(
+        "image_max_temp_c", MAX_TEMP_C, 50, 80, int)
+    cfg["image_max_load"] = bounded(
+        "image_max_load", MAX_LOAD, 0.5, 3.5, float)
+    cfg["image_sample_scale"] = bounded(
+        "image_sample_scale", 1.0, 0.5, 3.0, float)
+    cfg["image_pause_on_spectator"] = bool(
+        cfg.get("image_pause_on_spectator", True))
     return cfg
 
 
@@ -170,6 +195,26 @@ def temperature():
             return int(f.read().strip()) / 1000.0
     except Exception:
         return None
+
+
+def admin_activity_age(now=None):
+    """Secondes depuis la dernière requête d'administration.
+
+    Le portail touche ce marqueur avant de relayer /admin et
+    l'administration le touche à chaque requête directe. C'est le
+    signal explicite qui rend l'administration toujours prioritaire,
+    sans attendre que la moyenne de charge bouge.
+    """
+    try:
+        stamp = os.stat(ADMIN_ACTIVITY).st_mtime
+    except OSError:
+        return None
+    return max(0.0, (time.time() if now is None else now) - stamp)
+
+
+def admin_recent(cfg):
+    age = admin_activity_age()
+    return age is not None and age < cfg["image_admin_quiet_sec"]
 
 
 def spectators():
@@ -236,12 +281,12 @@ def idle_reason(for_start=True):
         return ""
     _record_load(load)
     if for_start:
-        if load >= MAX_LOAD:
+        if load >= cfg["image_max_load"]:
             return "carte occupée"
         if not constant_load(_LOAD_SAMPLES):
             return "charge variable"
     else:
-        if load >= MAX_LOAD + 1.5:
+        if load >= cfg["image_max_load"] + 1.0:
             return "carte occupée"
         if not constant_load(_LOAD_SAMPLES, max_range=1.25):
             return "charge variable"
@@ -436,7 +481,8 @@ def ensure_current_cycle(state, task, baseline_hash):
     return entry, current
 
 
-def _finish_cycle_if_complete(entry, current, current_hash):
+def _finish_cycle_if_complete(entry, current, current_hash,
+                              unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT):
     """Clôt le cycle si tous les modèles sont passés ou en échec net.
 
     Rend None si le cycle continue, sinon un résumé. Le compteur de
@@ -458,7 +504,7 @@ def _finish_cycle_if_complete(entry, current, current_hash):
             int(entry.get("unchanged_cycles", 0)) + 1
     entry["cycles_completed"] = int(current["cycle"])
     entry["treated"] = \
-        int(entry.get("unchanged_cycles", 0)) >= UNCHANGED_CYCLES_TO_TREAT
+        int(entry.get("unchanged_cycles", 0)) >= unchanged_cycles
     entry["last_cycle_hash"] = current_hash
     entry["last_cycle_changed"] = changed
     entry["last_cycle_failed"] = failed
@@ -473,15 +519,18 @@ def _finish_cycle_if_complete(entry, current, current_hash):
     }
 
 
-def record_task_success(state, task, current_hash):
+def record_task_success(state, task, current_hash,
+                        unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT):
     entry, current = ensure_current_cycle(state, task, current_hash)
     if task["model_id"] not in current["models_done"]:
         current["models_done"].append(task["model_id"])
     current["attempts"].pop(task["model_id"], None)
-    return _finish_cycle_if_complete(entry, current, current_hash)
+    return _finish_cycle_if_complete(
+        entry, current, current_hash, unchanged_cycles)
 
 
-def record_task_failure(state, task, error_name, current_hash):
+def record_task_failure(state, task, error_name, current_hash,
+                        unchanged_cycles=UNCHANGED_CYCLES_TO_TREAT):
     """Trois essais par modèle et par cycle, puis échec du cycle.
 
     Le modèle en échec ne bloque pas les autres : le cycle se clôt,
@@ -494,7 +543,8 @@ def record_task_failure(state, task, error_name, current_hash):
     summary = None
     if attempts >= 3:
         current["failed"][task["model_id"]] = error_name
-        summary = _finish_cycle_if_complete(entry, current, current_hash)
+        summary = _finish_cycle_if_complete(
+            entry, current, current_hash, unchanged_cycles)
     return attempts, summary
 
 def fuse(samples, interval):
@@ -680,6 +730,85 @@ def read_subtitles(name):
     except OSError:
         return "WEBVTT\n\n"
 
+class _PriorityWatchdog(threading.Thread):
+    """Suspend ffmpeg et le détecteur dès que l'admin a besoin.
+
+    SIGSTOP fige les deux processus sans perdre les images déjà
+    échantillonnées ni recommencer la tâche. La reprise exige une
+    administration silencieuse depuis le délai réglé, une carte
+    refroidie et une charge retombée. Le contrôle est fréquent,
+    mais ne lit que le marqueur d'activité, la température et la
+    charge ; l'état des spectateurs est vérifié moins souvent.
+    """
+
+    def __init__(self, cfg, processes):
+        super().__init__(daemon=True, name="image-priority")
+        self.cfg = cfg
+        self.processes = processes
+        self.stop_event = threading.Event()
+        self.paused = False
+        self.reason = ""
+        self._spectator_reason = ""
+        self._spectator_checked = 0.0
+
+    def _pause_reason(self):
+        if admin_recent(self.cfg):
+            return "administration prioritaire"
+        temp = temperature()
+        if temp is not None and temp >= self.cfg["image_max_temp_c"]:
+            return "carte chaude (%.0f °C)" % temp
+        try:
+            load = os.getloadavg()[0]
+        except OSError:
+            load = 0.0
+        if load >= self.cfg["image_max_load"] + 1.0:
+            return "carte occupée"
+        if self.cfg["image_pause_on_spectator"]:
+            now = time.monotonic()
+            if now - self._spectator_checked >= 2.0:
+                self._spectator_checked = now
+                count = spectators()
+                if count is None:
+                    self._spectator_reason = "état du direct incertain"
+                elif count > 0:
+                    self._spectator_reason = (
+                        "%d spectateur(s) sur le direct" % count)
+                else:
+                    self._spectator_reason = ""
+            if self._spectator_reason:
+                return self._spectator_reason
+        return ""
+
+    def _signal(self, sig):
+        for proc in self.processes:
+            try:
+                if proc.poll() is None:
+                    os.kill(proc.pid, sig)
+            except OSError:
+                pass
+
+    def run(self):
+        while not self.stop_event.wait(0.2):
+            reason = self._pause_reason()
+            if reason and not self.paused:
+                self._signal(signal.SIGSTOP)
+                self.paused = True
+                self.reason = reason
+                log("en pause :", reason)
+            elif not reason and self.paused:
+                self._signal(signal.SIGCONT)
+                self.paused = False
+                self.reason = ""
+                log("reprise après pause prioritaire")
+
+    def close(self):
+        self.stop_event.set()
+        if self.paused:
+            self._signal(signal.SIGCONT)
+            self.paused = False
+        self.join(timeout=2)
+
+
 def analyse_video_detailed(name, cfg, force=False, model_id=None,
                            phase=0.0):
     """Analyse une vidéo avec un modèle, à la phase du cycle.
@@ -694,7 +823,7 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
                     or cfg["image_model"])
     model = MODELS[model_id]
     side = model["side"]
-    interval = model["interval"]
+    interval = model["interval"] * cfg.get("image_sample_scale", 1.0)
     offset = interval * float(phase)
     video = os.path.join(MEDIA, name)
     vtt_path = video[:-4] + ".vtt"
@@ -711,11 +840,13 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
     filters = ""
     if offset > 0:
         filters += "trim=start=%.3f,setpts=PTS-STARTPTS," % offset
-    filters += ("fps=1/%d,scale=%d:%d:force_original_aspect_ratio=decrease,"
+    filters += ("fps=1/%.3f,scale=%d:%d:"
+                "force_original_aspect_ratio=decrease,"
                 "pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgr24"
                 % (interval, side, side, side, side))
     extract = subprocess.Popen(
-        ["ffmpeg", "-nostdin", "-v", "error", "-skip_frame", "nokey",
+        ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
+         "-filter_threads", "1", "-skip_frame", "nokey",
          "-i", video, "-vf", filters, "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     detector = subprocess.Popen(
@@ -723,13 +854,20 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, text=True)
     samples = []
+    watchdog = None if force else _PriorityWatchdog(
+        cfg, (extract, detector))
+    if watchdog is not None:
+        watchdog.start()
     try:
         index = 0
         while True:
             if not force:
-                reason = idle_reason(for_start=False)
-                if reason:
-                    raise InterruptedError(reason)
+                # L'administration, la chaleur, la charge et les
+                # spectateurs suspendent les processus via le
+                # watchdog, sans jeter les échantillons déjà pris.
+                # Seule la désactivation du réglage interrompt.
+                if not load_config().get("image_postproduction"):
+                    raise InterruptedError("post-production désactivée")
             frame = extract.stdout.read(frame_bytes)
             if len(frame) < frame_bytes:
                 break
@@ -748,6 +886,8 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
             samples.append((offset + index * interval, found))
             index += 1
     finally:
+        if watchdog is not None:
+            watchdog.close()
         for proc in (extract, detector):
             try:
                 proc.kill()
@@ -792,14 +932,16 @@ def analyse_video(name, cfg, force=False, model_id=None, phase=0.0):
         phase=phase)["cues"]
 
 
-def _status_for_tasks(tasks, state):
+def _status_for_tasks(tasks, state, cfg=None):
     if not tasks:
         treated = sum(1 for entry in state.get("videos", {}).values()
                       if entry.get("treated"))
         if treated:
             return ("à jour : %d vidéo(s) traitée(s) après %d cycles "
                     "sans changement"
-                    % (treated, UNCHANGED_CYCLES_TO_TREAT))
+                    % (treated, (cfg or {}).get(
+                        "image_unchanged_cycles",
+                        UNCHANGED_CYCLES_TO_TREAT)))
         return "à jour"
     task = tasks[0]
     return ("post-production cycle %d : %s · %s (%d tâche(s) en file)"
@@ -832,10 +974,23 @@ def main(argv):
                             model_id=model_id,
                             phase=sampling_phase(cycle)))
         return 0
+    # Cœurs 0-1 seulement : les cœurs 2-3 restent à l'administration
+    # et au portail. Les processus fils héritent de cette affinité.
+    try:
+        os.sched_setaffinity(0, {0, 1})
+    except (AttributeError, OSError):
+        pass
     state = load_state()
     log("started, media", MEDIA)
     while True:
         cfg = load_config()
+        reset_request = cfg.get("image_reset_request")
+        if reset_request and reset_request != state.get("reset_applied"):
+            state["videos"] = {}
+            state["reset_applied"] = reset_request
+            state["status"] = "cycles relancés depuis l'administration"
+            save_state(state)
+            log("cycles relancés depuis l'administration")
         reason = idle_reason()
         if reason:
             if state.get("status") != reason:
@@ -846,7 +1001,7 @@ def main(argv):
         tasks = pending_tasks(cfg, state)
         state["queue"] = len(tasks)
         if not tasks:
-            status = _status_for_tasks(tasks, state)
+            status = _status_for_tasks(tasks, state, cfg)
             if state.get("status") != status:
                 state["status"] = status
                 save_state(state)
@@ -857,7 +1012,7 @@ def main(argv):
         # toucher aux sous-titres, de façon persistante.
         baseline = subtitle_hash(read_subtitles(task["name"]))
         ensure_current_cycle(state, task, baseline)
-        state["status"] = _status_for_tasks(tasks, state)
+        state["status"] = _status_for_tasks(tasks, state, cfg)
         save_state(state)
         try:
             result = analyse_video_detailed(
@@ -873,7 +1028,8 @@ def main(argv):
                 "cycle", task["cycle"], type(e).__name__, e)
             current_hash = subtitle_hash(read_subtitles(task["name"]))
             attempts, summary = record_task_failure(
-                state, task, type(e).__name__, current_hash)
+                state, task, type(e).__name__, current_hash,
+                cfg["image_unchanged_cycles"])
             if summary:
                 log(task["name"], "cycle", summary["cycle"],
                     "clôt avec échec, compteur sans changement",
@@ -884,7 +1040,8 @@ def main(argv):
             save_state(state)
             time.sleep(60)
             continue
-        summary = record_task_success(state, task, result["hash"])
+        summary = record_task_success(
+            state, task, result["hash"], cfg["image_unchanged_cycles"])
         if summary:
             log(task["name"], "cycle", summary["cycle"], "complet,",
                 "sous-titres modifiés" if summary["changed"]
@@ -894,7 +1051,7 @@ def main(argv):
                    UNCHANGED_CYCLES_TO_TREAT),
                 "traitée, hors cycles" if summary["treated"] else "")
         state["status"] = _status_for_tasks(
-            pending_tasks(cfg, state), state)
+            pending_tasks(cfg, state), state, cfg)
         state["queue"] = len(pending_tasks(cfg, state))
         save_state(state)
 
