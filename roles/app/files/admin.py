@@ -4164,6 +4164,9 @@ if(e.persisted)location.reload();}});</script>
 <label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Enregistrer le flux en tâche de fond</label><br>
 <label><input type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres WebVTT (.vtt) de contexte avec chaque segment</label><br>
 <label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même fichier WebVTT</label><br>
+<label><input type="checkbox" id="recording-image-analysis" name="image_analysis" value="1"{rec_image_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Analyser l'image des segments fermés sur la carte (personne, vélo, voiture, chat, chien…) et l'ajouter aux sous-titres, sans spectateur seulement</label><br>
+<label>Modèle d'analyse <select name="image_model">{rec_image_model_options}</select></label><br>
+<p>Analyse image : <b>{rec_image_status}</b></p>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
@@ -4777,6 +4780,53 @@ def gallery_page_html():
             "history.replaceState(null,'',location.pathname);}"
             "})();"
             "</script></body></html>")
+
+
+def _image_model_choice(value):
+    try:
+        import image_analysis
+        if value in image_analysis.MODELS:
+            return value
+        return image_analysis.DEFAULT_MODEL
+    except Exception:
+        return "picodet-s-320"
+
+
+def _image_analysis_since(enabled):
+    # Activer ne lance pas l'analyse de tout l'historique : seuls les
+    # segments fermés après l'activation entrent en file.
+    try:
+        with open(RECORDING) as f:
+            old = json.load(f)
+    except Exception:
+        old = {}
+    if enabled and not old.get("image_analysis"):
+        return int(time.time())
+    return old.get("image_analysis_since") or 0
+
+
+def _image_model_options(selected):
+    try:
+        import image_analysis
+        models = image_analysis.MODELS
+    except Exception:
+        models = {}
+    options = []
+    for model_id, model in models.items():
+        mark = " selected" if model_id == selected else ""
+        options.append('<option value="%s"%s>%s</option>' % (
+            html.escape(model_id, quote=True), mark,
+            html.escape(model["label"])))
+    return "".join(options)
+
+
+def _image_analysis_status():
+    try:
+        import image_analysis
+        state = image_analysis.load_state()
+        return html.escape(str(state.get("status") or "en attente"))
+    except Exception:
+        return "indisponible"
 
 
 def analytics_records(hours):
@@ -5895,6 +5945,11 @@ class Handler(BaseHTTPRequestHandler):
             rec_transcription_checked=(
                 " checked" if rec.get("transcription_browser")
                 else ""),
+            rec_image_checked=(
+                " checked" if rec.get("image_analysis") else ""),
+            rec_image_model_options=_image_model_options(
+                rec.get("image_model")),
+            rec_image_status=_image_analysis_status(),
             rec_quota=rec.get("quota_gb", 0),
             rec_max=rec.get("max_videos", 50),
             rec_seg=rec.get("segment_sec", 120),
@@ -6217,6 +6272,11 @@ class Handler(BaseHTTPRequestHandler):
                               or get("subtitles") == "1"),
                 "transcription_browser":
                     get("transcription_browser") == "1",
+                "image_analysis": get("image_analysis") == "1",
+                "image_model": _image_model_choice(
+                    get("image_model")),
+                "image_analysis_since": _image_analysis_since(
+                    get("image_analysis") == "1"),
                 "quota_gb": quota,
                 "max_videos": max(1, int(get("max_videos") or 50)),
                 "segment_sec": max(15, min(300,

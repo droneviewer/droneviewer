@@ -78,7 +78,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   python3 hostapd dnsmasq wpasupplicant dhcpcd5 iw iproute2 \
-  avahi-daemon bluez python3-dbus python3-gi openssl ca-certificates curl tzdata openssh-server
+  avahi-daemon bluez python3-dbus python3-gi openssl ca-certificates curl tzdata openssh-server ffmpeg libonnxruntime1.21
 
 # ---------------------------------------------------------------- utilisateur
 if ! id "$DV_USER" >/dev/null 2>&1; then
@@ -101,7 +101,7 @@ ln -sf "/usr/share/zoneinfo/$DV_TIMEZONE" /etc/localtime
 printf '%s\n' "$DV_TIMEZONE" > /etc/timezone
 
 # ------------------------------------------------------------- code applicatif
-for f in dvconfig.py certmode.py debugjournal.py statusbar.py transcription.py request_origin.py manager.py button.py bt_agent.py admin.py portal.py recorder.py relay.py \
+for f in dvconfig.py certmode.py debugjournal.py statusbar.py transcription.py image_analysis.py image-detector-armhf request_origin.py manager.py button.py bt_agent.py admin.py portal.py recorder.py relay.py \
          demo.py analytics.py dlna.py silence_aac.py updater.py video.sh; do
   install -m 0755 "$APP_FILES/$f" "/usr/local/lib/droneviewer/$f"
 done
@@ -276,7 +276,7 @@ fi
 install -m 0755 "$TMP_BIN" /usr/local/bin/go2rtc
 
 # -------------------------------------------------------------------- systemd
-for unit in net portal admin video dlna analytics recorder relay demo hostkeys bt-agent; do
+for unit in net portal admin video dlna analytics recorder image-analysis relay demo hostkeys bt-agent; do
   render "$TEMPLATES/app/templates/droneviewer-$unit.service.j2" \
     > "/etc/systemd/system/droneviewer-$unit.service"
   check_rendered "/etc/systemd/system/droneviewer-$unit.service"
@@ -299,7 +299,7 @@ else
 fi
 
 systemctl daemon-reload
-for unit in net portal admin video analytics recorder relay hostkeys bt-agent; do
+for unit in net portal admin video analytics recorder image-analysis relay hostkeys bt-agent; do
   systemctl enable "droneviewer-$unit.service" >/dev/null
 done
 if [ "$DV_ENABLE_BUTTON" = "1" ]; then
@@ -307,7 +307,7 @@ if [ "$DV_ENABLE_BUTTON" = "1" ]; then
 fi
 
 if [ "$DV_START_SERVICES" = "1" ]; then
-  for unit in net portal admin video analytics recorder relay bt-agent; do
+  for unit in net portal admin video analytics recorder image-analysis relay bt-agent; do
     systemctl restart "droneviewer-$unit.service" || \
       echo "Service droneviewer-$unit non démarré : voir journalctl -u droneviewer-$unit" >&2
   done

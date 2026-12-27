@@ -173,6 +173,29 @@ le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouv
 
 L’enregistrement SD est décoché par défaut. Le cocher active d’office les sous-titres WebVTT pour chaque segment.
 
+L’analyse d’image se coche dans le même bloc **Enregistrement SD**.
+Elle ne touche jamais au direct : après la fermeture d’un segment,
+seulement quand aucun spectateur ne regarde, que la carte n’est pas
+chaude et qu’elle n’est pas occupée, un service en priorité basse
+échantillonne quelques images du segment et y cherche personne, vélo,
+voiture, moto, avion, bus, train, camion, bateau, banc, oiseau, chat,
+chien, cheval, mouton et vache. Les mentions retenues, par exemple
+« [image : un chien, une voiture] », sont fusionnées dans le fichier
+WebVTT du segment, sans écraser les phrases transcrites par les
+spectateurs. Dès qu’un spectateur arrive, l’analyse s’arrête et
+reprendra plus tard.
+
+La liste déroulante propose quatre modèles légers PP-PicoDet officiels
+PaddlePaddle/PaddleDetection (licence Apache-2.0), téléchargés une
+fois depuis la source officielle avec empreinte SHA-256 vérifiée, puis
+utilisés hors ligne : XS 320 le plus léger, S 320 équilibré et
+recommandé, XS 416 pour les petits sujets, S 416 le plus précis mais
+plus lent. Maison et château ne sont pas détectés : ce sont des
+scènes, absentes des classes COCO de ces modèles. Vu d’un drone, les
+petits sujets en vue plongeante peuvent aussi échapper au modèle.
+Aucune personne n’est identifiée, la mention dit seulement
+« une personne ».
+
 L’onglet **Météo** réunit les restrictions de vol à vérifier sur la source officielle et l’indice K planétaire, qui signale une précision GPS possiblement dégradée à partir de 5.
 
 ![Indice K planétaire dans l’onglet Météo](images/meteo-indice-k.jpg)

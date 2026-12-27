@@ -78,7 +78,7 @@ WIKI_DIR = PREFIX + "/usr/local/share/droneviewer/wiki"
 ADMIN_ASSETS = PREFIX + "/usr/local/share/droneviewer/admin"
 SBIN = PREFIX + "/usr/local/sbin"
 BACKUP_ROOT = PREFIX + "/var/lib/droneviewer"
-APP_FILES = ["dvconfig.py", "certmode.py", "debugjournal.py", "statusbar.py", "transcription.py", "request_origin.py",
+APP_FILES = ["dvconfig.py", "certmode.py", "debugjournal.py", "statusbar.py", "transcription.py", "image_analysis.py", "request_origin.py",
              "gallery.py", "media_hls.py",
              "manager.py", "button.py", "bt_agent.py", "admin.py",
              "portal.py", "recorder.py", "relay.py", "demo.py",
@@ -86,9 +86,11 @@ APP_FILES = ["dvconfig.py", "certmode.py", "debugjournal.py", "statusbar.py", "t
              "updater.py", "video.sh"]
 PORTAL_FILES = ["index.html", "index-minimal.html", "style.css",
                 "config.js", "header.jpg", "favicon.ico", "attente.mp4"]
+BINARY_FILES = ["image-detector-armhf"]
 SERVICES = ["droneviewer-net", "droneviewer-portal",
             "droneviewer-video", "droneviewer-analytics",
-            "droneviewer-recorder", "droneviewer-relay",
+            "droneviewer-recorder", "droneviewer-image-analysis",
+            "droneviewer-relay",
             "droneviewer-admin", "droneviewer-button",
             "droneviewer-bt-agent"]
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -525,6 +527,8 @@ def _require_archive(src_files):
     wiki_src = os.path.join(repo_root, "wiki")
     for name in APP_FILES:
         _require_file(os.path.join(src_files, name))
+    for name in BINARY_FILES:
+        _require_file(os.path.join(src_files, name))
     for name in PORTAL_FILES:
         _require_file(os.path.join(src_files, "portal", name))
     _require_file(os.path.join(src_files, "admin",
@@ -545,6 +549,9 @@ def _install(src_files, version, commit=""):
     os.makedirs(APP_DIR, exist_ok=True)
     os.makedirs(SBIN, exist_ok=True)
     for name in APP_FILES:
+        _atomic_copy(os.path.join(src_files, name),
+                     os.path.join(APP_DIR, name), 0o755)
+    for name in BINARY_FILES:
         _atomic_copy(os.path.join(src_files, name),
                      os.path.join(APP_DIR, name), 0o755)
     for name in PORTAL_FILES:

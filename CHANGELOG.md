@@ -29,6 +29,10 @@ d'usage réels — voir le processus de release dans le wiki.
   la verbosité choisie.
 
 ### Ajouté
+- Analyse d’image locale des segments enregistrés, cochée dans
+  Enregistrement SD avec choix du modèle léger PP-PicoDet dans une
+  liste déroulante. Post-traitement sans spectateur, priorité basse,
+  arrêt si la carte chauffe ; mentions fusionnées dans le WebVTT.
 - Enregistrement **Debug** démarré et arrêté depuis l'onglet
   Système, verbosité **Essentiel / Détaillé / Très détaillé**
   à côté du bouton et applicable en cours de session. Le
