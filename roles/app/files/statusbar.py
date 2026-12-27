@@ -71,6 +71,7 @@ box-shadow:0 0 0 .18rem rgba(239,68,68,.22)}
 .dv-status-item[hidden],.dv-status-tile[hidden]{display:none!important}
 
 .dv-statusbar{touch-action:pan-x;cursor:pointer}
+.dv-statusbar button{min-height:0;margin:0}
 .dv-status-toggle{margin-left:.1rem;padding:.05rem .3rem;border:0;
 background:none;color:inherit;font:inherit;font-size:.8rem;cursor:pointer}
 .dv-status-toggle:focus-visible{outline:2px solid #7db8ff;outline-offset:1px}
@@ -724,8 +725,13 @@ def html():
     remplir les valeurs, ou masquer si le reglage est coupe.
     """
     if settings().get("enabled"):
-        return HTML.replace('id="dvStatusbar" role="status"\n aria-label="État de la carte" hidden>',
-                            'id="dvStatusbar" role="status"\n aria-label="État de la carte">', 1)
+        visible = HTML.replace(
+            'id="dvStatusbar" role="status"\n aria-label="État de la carte" hidden>',
+            'id="dvStatusbar" role="status"\n aria-label="État de la carte">', 1)
+        # Reserve immediatement la place de la barre et du bouton
+        # Portail, sans attendre le premier sondage de statut.
+        return visible + ("<script>document.body.classList.add"
+                          "('dv-statusbar-on');</script>\n")
     return HTML
 
 
@@ -739,7 +745,7 @@ def script(endpoint, admin_links=False):
     return """
 <script>(function(){
 var bar=document.getElementById('dvStatusbar');if(!bar)return;
-var adminLinks=%r;
+var adminLinks=%s;
 var timer=null,hideTimer=null,current=null;
 function set(id,text,title,dim){var e=document.getElementById(id);if(!e)return;
 e.lastElementChild.textContent=text;if(title)e.title=title;
@@ -893,4 +899,4 @@ timer=setTimeout(poll,1000);return;}
 clearTimeout(timer);timer=setTimeout(poll,10000);});}
 poll();})();
 </script>
-""" % (bool(admin_links), endpoint)
+""" % ("true" if admin_links else "false", endpoint)

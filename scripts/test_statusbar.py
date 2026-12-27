@@ -200,8 +200,8 @@ print("Icones Wi-Fi et batterie barre de statut OK.")
 # bloc correspondant ouvert ; portail public purement informatif.
 admin_script = statusbar.script("status.json", admin_links=True)
 public_script = statusbar.script("/api/status.json")
-assert "var adminLinks=True;" in admin_script
-assert "var adminLinks=False;" in public_script
+assert "var adminLinks=true;" in admin_script
+assert "var adminLinks=false;" in public_script
 for detail_id, tab, block in (
         ("dvDetailCpu", "systeme", "services"),
         ("dvDetailRam", "systeme", "services"),
@@ -275,3 +275,9 @@ try:
 finally:
     statusbar.settings = _saved_settings
 assert "/api/status.json" in statusbar.script("status.json", True)
+
+
+# Regression admin 2026-12-27 : booleen Python invalide en JS,
+# bouton generique admin epaisissant la barre, place non reservee.
+assert ".dv-statusbar button{min-height:0;margin:0}" in statusbar.CSS
+assert "dv-statusbar-on" in statusbar.html()
