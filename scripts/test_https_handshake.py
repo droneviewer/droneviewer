@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
         check=True, capture_output=True)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
-    server = portal.HttpsServer(("127.0.0.1", 0), Handler, ctx)
+    server = portal.HttpsServer(("::", 0), Handler, ctx)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever,
                               daemon=True)

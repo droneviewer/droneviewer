@@ -613,7 +613,24 @@ def whep_target(engine):
 
 
 
-class HttpsServer(ThreadingHTTPServer):
+class DualStackHTTPServer(ThreadingHTTPServer):
+    """Écoute IPv6 et IPv4 sur le même port.
+
+    Le bloc Réseau de l'administration propose chaque adresse
+    portée par la carte, IPv6 comprises : le portail doit donc
+    répondre aussi en IPv6, pas seulement sur 0.0.0.0.
+    """
+
+    address_family = socket.AF_INET6
+    daemon_threads = True
+
+    def server_bind(self):
+        self.socket.setsockopt(
+            socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+
+class HttpsServer(DualStackHTTPServer):
     """HTTPS dont la negociation TLS se fait dans le fil de
     chaque connexion, jamais dans la boucle d'acceptation.
 
@@ -1665,12 +1682,12 @@ if __name__ == "__main__":
     if ctx is not None:
         try:
             https = HttpsServer(
-                ("0.0.0.0", certmode.https_port()), Handler, ctx)
+                ("::", certmode.https_port()), Handler, ctx)
             threading.Thread(target=https.serve_forever,
                              daemon=True, name="portal-https").start()
         except OSError as exc:
             print("droneviewer-portal: HTTPS non demarre :", exc,
                   flush=True)
-    server = ThreadingHTTPServer(("0.0.0.0", 80), Handler)
+    server = DualStackHTTPServer(("::", 80), Handler)
     server.daemon_threads = True
     server.serve_forever()

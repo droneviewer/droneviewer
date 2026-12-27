@@ -6,6 +6,7 @@ import sys
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "roles", "app", "files"))
 import admin  # noqa: E402
+import portal  # noqa: E402
 
 
 def test_network_addresses():
@@ -45,6 +46,16 @@ def test_network_addresses():
     assert "Internet Gateway" in rendered
     assert "Cliente Wi-Fi" not in rendered
     assert rendered.count("192.168.43.20") == 2
+    # Chaque adresse proposée doit réellement répondre : portail
+    # HTTP, HTTPS et administration exposée écoutent en double
+    # pile IPv6 + IPv4, pas seulement sur 0.0.0.0.
+    assert portal.DualStackHTTPServer.address_family.name == "AF_INET6"
+    assert issubclass(portal.HttpsServer, portal.DualStackHTTPServer)
+    assert admin.DualStackHTTPServer.address_family.name == "AF_INET6"
+    portal_source = open(os.path.join(
+        ROOT, "roles", "app", "files", "portal.py")).read()
+    assert 'HttpsServer(\n                ("::", certmode.https_port())' in portal_source
+    assert 'DualStackHTTPServer(("::", 80)' in portal_source
     assert 'id="reseau">Réseau' in admin.PAGE
     assert "{network_addresses}" in admin.PAGE
 

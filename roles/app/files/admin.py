@@ -39,6 +39,21 @@ import statusbar
 # dvconfig. Aucune URL en dur dans ce fichier.
 CONF = dvconfig.CONF
 
+class DualStackHTTPServer(ThreadingHTTPServer):
+    """Écoute IPv6 et IPv4 sur le même port quand l'administration
+    est exposée au réseau, comme les adresses proposées dans le
+    bloc Réseau. En écoute locale seulement, on reste en IPv4
+    boucle locale, là où le portail relaie /admin."""
+
+    address_family = socket.AF_INET6
+    daemon_threads = True
+
+    def server_bind(self):
+        self.socket.setsockopt(
+            socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+
 HASH_FILE = CONF["DV_ADMIN_HASH_FILE"]
 KNOWN = CONF["DV_KNOWN_NETWORKS_FILE"]
 CONFIG = CONF["DV_ETC_DIR"] + "/config.json"
@@ -6565,8 +6580,10 @@ if __name__ == "__main__":
     # Collecteur debug basse priorite : inactif hors session,
     # lectures bornees et mesurees pendant l'enregistrement.
     debugjournal.start_collector()
-    bind = "0.0.0.0" if admin_expose_port() else "127.0.0.1"
-    server = ThreadingHTTPServer(
-        (bind, dvconfig.get_int("DV_ADMIN_PORT", 8080)), Handler)
+    port = dvconfig.get_int("DV_ADMIN_PORT", 8080)
+    if admin_expose_port():
+        server = DualStackHTTPServer(("::", port), Handler)
+    else:
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     server.serve_forever()
