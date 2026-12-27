@@ -125,7 +125,10 @@ Le prototype de référence sait notamment :
   en option, chaque segment reçoit un fichier de sous-titres `.vtt` WebVTT du même
   nom, faisant défiler en boucle le contexte connu de la carte (date, heure,
   lieu et coordonnées de la session d'invitation si elle est active, format
-  du flux, mode Wi-Fi) ;
+  du flux, mode Wi-Fi), lisible directement dans le lecteur intégré ;
+  un spectateur volontaire peut y contribuer en direct par la
+  transcription de la parole captée autour du pilote, souvenir
+  collectif de la session, encore en balbutiements best efforts ;
   lorsque l’application de vol envoie une bande son, elle est conservée dans
   l’enregistrement : lors du premier essai réel, c’était celle captée par le
   micro du téléphone de l’opérateur ;

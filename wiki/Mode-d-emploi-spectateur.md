@@ -69,3 +69,11 @@ qu'elle est allumée et sur le même Wi-Fi ; un lien de secours
 replié reste disponible dans le panneau. L'image TV passe en
 HLS, donc avec plus de retard que sur le téléphone. Sur une TV Philips Titan OS, l'application « Casting by AirServer » ne suffit pas : vérifié en réel, cette TV n'accepte en Cast que certaines applications de services connus et refuse le récepteur vidéo générique, même AirServer ouverte. Le panneau le dit alors clairement et propose l'adresse du portail à ouvrir dans le navigateur de la TV. La galerie
 DLNA reste pour les vidéos enregistrées, hors vol.
+
+Quand l'organisateur l'autorise et que votre navigateur est
+compatible, l'icône document et micro vous propose de
+contribuer aux sous-titres en direct : la parole captée autour
+du pilote est transcrite, de préférence localement sur votre
+appareil, et vos phrases rejoignent le souvenir collectif de
+la session. C'est encore expérimental, en best efforts :
+des phrases peuvent manquer, sans conséquence pour le direct.

@@ -193,8 +193,14 @@ barre ne fait jamais : elle affiche alors « prêt », le nombre
 d'appareils liés, la visibilité, les erreurs du contrôleur et
 l'activité en événements par minute, relevés dans les compteurs
 du noyau. Quand un appareil est lié, la jauge devient le signal
-réel du lien le plus faible, en dBm et en pourcentage, orange
-sous 60 % et rouge sous 35 % comme le Wi-Fi. Bluetooth est rouge
+réel du lien le plus faible, lu sur le lien déjà tenu, sans
+scan. Sur un lien Bluetooth classique, le contrôleur ne donne
+pas un niveau en dBm mais l'écart à sa plage de réception
+idéale : zéro veut dire « dans la plage idéale », pas « aucun
+signal », un écart négatif dit de combien de dB le lien est
+sous la plage. Le pourcentage en est déduit, 80 % dans la
+plage, orange sous 60 % et rouge sous 35 % comme le Wi-Fi, et
+le panneau déplié dit l'écart en toutes lettres. Bluetooth est rouge
 s'il est bloqué, absent ou arrêté, orange s'il n'est plus visible
 ou connectable, ou si des erreurs nouvelles apparaissent. Aucune
 adresse ni aucun nom d'appareil n'est affiché ni conservé.
@@ -332,8 +338,8 @@ avec un mode de transition et un test DJI Fly réel.
 
 ## Sous-titres de contexte et occupation de la carte SD
 
-En cochant « Sous-titres (.srt) » dans le bloc Enregistrement SD,
-chaque segment fermé reçoit un fichier `.srt` du même nom, à
+En cochant « Sous-titres WebVTT (.vtt) » dans le bloc Enregistrement SD,
+chaque segment fermé reçoit un fichier `.vtt` WebVTT du même nom, à
 télécharger dans la galerie avec la vidéo. Il fait défiler en
 boucle, façon télétexte, le contexte connu de la carte : date et
 heure, lieu et coordonnées quand une session d'invitation active
@@ -355,7 +361,7 @@ navigateur reçoit la piste audio du flux WebRTC et la donne à
 microphone. Les phrases finales reviennent à la carte par lots
 bornés, comme les journaux debug ; plusieurs spectateurs peuvent
 transcrire, leurs phrases sont dédupliquées et fusionnées dans
-l'unique `.srt` du segment, le contexte télétexte remplissant
+l'unique fichier WebVTT du segment, le contexte télétexte remplissant
 les silences. Aucun identifiant spectateur n'est conservé.
 
 Limites réelles : transcrire une piste plutôt que le micro
