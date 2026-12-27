@@ -36,7 +36,15 @@ def test_subtabs():
             'class="chip-icon"',
             '<rect x="4" y="4" width="16" height="16" rx="2" fill="#4caf50"/>',
             '<rect x="7" y="7" width="10" height="10" rx="1.6" fill="#263746"/>',
-            '<g fill="#c7d0d8">'):
+            '<g fill="#c7d0d8">',
+            # Bouton Portail flottant, toujours a la meme place
+            # en bas a droite, sans remonter la page.
+            '#btnPortail{position:fixed;z-index:47;',
+            'bottom:calc(1rem + env(safe-area-inset-bottom))',
+            'id="btnPortail" href="/?portail"',
+            # Le bouton menu wiki s'empile au-dessus, sans le
+            # recouvrir.
+            'bottom:calc(4.75rem + env(safe-area-inset-bottom))'):
         assert needle in rendered, needle
     # Le bloc debug vit dans son sous-onglet, pas dans Système
     # principal : son emplacement suit le panneau Analytics.
