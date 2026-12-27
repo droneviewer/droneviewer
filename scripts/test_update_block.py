@@ -17,7 +17,7 @@ def test_update_block():
     rendered = admin.PAGE.format(**{name: "x" for name in fields})
     for needle in (
             'id="updpending">vérification…</span>',
-            'id="upd-news" hidden',
+            'id="upd-news" class="summary-action" hidden',
             'id="upd-check"',
             'id="upd-apply"',
             'p.textContent="mise à jour en cours…"',

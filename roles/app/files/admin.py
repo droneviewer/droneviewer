@@ -2801,7 +2801,7 @@ def cert_info_html(called_links=None):
         radios += (
             '<label%s><input type="radio" name="cert_mode" '
             'value="%s"%s%s> <b>%s</b> : %s</label><br>'
-            % (' style="opacity:.55"' if disabled else "",
+            % (' class="muted-choice"' if disabled else "",
                value, " checked" if kind == value else "",
                " disabled" if disabled else "", label, note))
     voluntary = ""
@@ -2960,7 +2960,7 @@ def debug_info_html():
         '<option value="info">Informations</option>'
         '<option value="debug">Détails</option>')
     return (
-        '<section class="debug-card">'
+        '<section class="panel-card debug-card">'
         '<h2 id="debug">Debug <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Depannage-et-FAQ&quot;);return false">Wiki</a></h2>'
         "<p>Jamais démarré par défaut : seulement à la demande "
         "de l'administrateur. Enregistre, sur une même horloge, "
@@ -3640,38 +3640,67 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <title>droneviewer admin</title>
 <link rel='icon' type='image/x-icon' href='/favicon.ico'>
 <style>*{{box-sizing:border-box}}
+:root{{--dv-bg:#0b0f14;--dv-panel:#0e1620;--dv-card:#121c26;
+--dv-inset:#0b0f14;--dv-border:#22344a;--dv-border-soft:#2c4258;
+--dv-text:#eef4f9;--dv-muted:#9fb6c9;--dv-body:#c9d6e2;
+--dv-accent:#1f8fff;--dv-radius:.8rem}}
 body{{display:flex;flex-direction:column;margin:0 auto;padding:1rem 1rem 5rem;max-width:44rem;
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-background:#0b0f14;color:#eef4f9;line-height:1.5}}
+background:var(--dv-bg);color:var(--dv-text);line-height:1.5}}
 h1{{display:flex;align-items:center;gap:.5rem;font-size:1.3rem;margin:.2rem 0 .5rem;
 /* place reservee au bouton Portail fixe en haut a droite */
 padding-right:7.4rem}}
 h1 .titre{{margin-right:auto}}p{{margin:.4rem 0}}
 a{{color:#9fc9ff}}code{{color:#fff;background:#1c2a38;
 padding:.12rem .4rem;border-radius:.35rem}}
-details.card{{background:#121c26;border:1px solid #22344a;border-radius:.8rem;
-padding:.45rem .9rem;margin:.35rem 0}}
-details.card>summary{{font-weight:700;font-size:1rem;cursor:pointer;
-padding:.15rem 0;list-style-position:outside}}
-details.card>summary::marker{{color:#1f8fff}}
-details.card[open]>summary{{margin-bottom:.5rem}}
+h2{{font-size:1.15rem;line-height:1.3;margin:.1rem 0 .65rem;color:#fff}}
+h3{{font-size:1rem;line-height:1.35;margin:.8rem 0 .4rem;color:#fff}}
+small{{color:var(--dv-muted)}}
+details.card,.panel-card,.debug-card{{background:var(--dv-card);
+border:1px solid var(--dv-border);border-radius:var(--dv-radius);
+padding:.75rem .9rem;margin:.55rem 0}}
+details.card{{padding:.2rem .9rem .35rem}}
+details.card[open]{{padding-bottom:.8rem}}
+details.card>summary{{font-weight:700;font-size:1rem;line-height:1.35;
+cursor:pointer;min-height:2.75rem;padding:.62rem 0 .55rem;
+list-style-position:outside}}
+details.card>summary::marker{{color:var(--dv-accent)}}
+details.card[open]>summary{{margin-bottom:.65rem;
+border-bottom:1px solid var(--dv-border)}}
 details.card.danger[open]{{border-color:#ef4444;background:#1c1114}}
-details.card.danger[open]>summary{{color:#fca5a5}}
+details.card.danger[open]>summary{{color:#fca5a5;
+border-bottom-color:#7f2d2d}}
 details.card.danger[open]>summary::marker{{color:#ef4444}}
-details.card.danger button{{background:#8c2f26}}
-details.card.subcard{{background:#0b0f14;margin:.6rem 0 .2rem}}
+details.card.danger button,button.danger{{background:#8c2f26}}
+details.card.subcard{{background:var(--dv-inset);margin:.65rem 0 .15rem}}
 details.card.subcard>summary{{font-size:.95rem}}
+.panel-card>h2:first-child,.panel-card>h3:first-child,
+.panel-card>p:first-child{{margin-top:0}}
+.panel-card>p:last-child,.panel-card>form:last-child{{margin-bottom:0}}
+.panel-state{{background:var(--dv-inset);
+border:1px solid var(--dv-border);border-radius:var(--dv-radius);
+padding:.65rem .8rem;margin:.55rem 0}}
+.panel-state p{{margin:.2rem 0}}
+.inline-form{{display:inline}}
+.plain-fieldset{{border:0;padding:0;margin:0}}
+.muted-choice{{opacity:.55}}
+.summary-action{{min-height:2rem;padding:.15rem .55rem;
+font-size:.85rem;vertical-align:middle}}
 [hidden]{{display:none!important}}
 .tabs{{display:flex;gap:0;margin:.6rem 0 0;border-bottom:2px solid #22344a}}
-.tabs button{{flex:1 1 0;min-width:0;background:transparent;
-border:1px solid transparent;border-bottom:0;
-border-radius:.7rem .7rem 0 0;color:#9fb6c9;position:relative;
+.tabs button{{flex:1 1 0;min-width:0;min-height:2.75rem;
+background:transparent;border:1px solid transparent;border-bottom:0;
+border-radius:.7rem .7rem 0 0;color:var(--dv-muted);position:relative;
 padding:.65rem .1rem;margin:0 0 -2px;font-weight:700;
 font-size:.88rem;letter-spacing:-.02em;white-space:nowrap}}
-.tabs button[aria-selected="true"]{{background:#121c26;color:#fff;
-border-color:#22344a;box-shadow:inset 0 3px 0 #1f8fff}}
-.tabpanel{{background:#121c26;border:1px solid #22344a;border-top:0;
-border-radius:0 0 .8rem .8rem;padding:.8rem .9rem;margin:0 0 .6rem}}
+.tabs button[aria-selected="true"]{{background:var(--dv-panel);color:#fff;
+border-color:var(--dv-border);
+box-shadow:inset 0 3px 0 var(--dv-accent)}}
+.tabpanel{{background:var(--dv-panel);
+border:1px solid var(--dv-border);border-top:0;
+border-radius:0 0 var(--dv-radius) var(--dv-radius);
+padding:.8rem .9rem .9rem;margin:0 0 .6rem}}
+.tabpanel>h2,.subpanel>h2{{margin-top:.1rem}}
 #tab-direct,#tab-systeme{{display:flex;flex-direction:column}}
 .tabs button .dot{{position:absolute;top:.3rem;right:.2rem;width:.5rem;
 height:.5rem;border-radius:50%;background:#e0a800}}
@@ -3685,7 +3714,10 @@ border-radius:.8rem;background:#0b0f14}}
 .mapgrid .pin{{position:absolute;left:50%;top:50%;width:.9rem;height:.9rem;
 margin:-.45rem;border-radius:50%;background:#1f8fff;
 border:2px solid #fff;z-index:2}}
-p,li{{color:#c9d6e2}}b{{color:#fff}}
+p,li{{color:var(--dv-body)}}b{{color:#fff}}
+label{{color:var(--dv-body)}}
+input[type="checkbox"],input[type="radio"]{{width:1.15rem;
+height:1.15rem;accent-color:var(--dv-accent);vertical-align:-.18rem}}
 input,select,textarea,button{{font:inherit;font-size:1rem}}
 input,select,textarea{{box-sizing:border-box;max-width:100%}}
 input[type="text"],input[type="password"],input[type="email"],
@@ -3698,11 +3730,22 @@ margin-right:0}}
 textarea{{resize:vertical;line-height:1.4}}
 select{{width:100%;margin-left:0;margin-right:0}}
 input[type="number"]{{width:6rem}}
-button{{background:#1f8fff;color:#fff;border:0;border-radius:999px;
-padding:.6rem 1.2rem;font-weight:700;cursor:pointer;margin:.2rem .15rem}}
+button{{background:var(--dv-accent);color:#fff;border:0;
+border-radius:999px;min-height:2.75rem;padding:.6rem 1.2rem;
+font-weight:700;cursor:pointer;margin:.2rem .15rem}}
 button:active{{background:#1c6dd9}}
-table{{border-collapse:collapse;width:100%}}
-td,th{{border-bottom:1px solid #22344a;padding:.45rem .5rem;text-align:left}}
+button.secondary{{background:#1c2a38;color:#eef4f9;
+border:1px solid var(--dv-border-soft)}}
+button:disabled{{background:#33404e;color:#8fa3b5;cursor:default;
+opacity:.65}}
+button:focus-visible,input:focus-visible,select:focus-visible,
+textarea:focus-visible,a:focus-visible,summary:focus-visible{{
+outline:2px solid #7db8ff;outline-offset:2px}}
+table{{border-collapse:collapse;width:100%;font-size:.95rem}}
+th{{background:#1c2a38;color:#fff}}
+tbody tr:nth-child(even){{background:#0e1620}}
+td,th{{border-bottom:1px solid var(--dv-border);
+padding:.5rem .55rem;text-align:left;vertical-align:top}}
 button.dv-busy{{opacity:.55;pointer-events:none}}
 #dvtoast{{position:fixed;left:50%;transform:translateX(-50%);
 bottom:1rem;z-index:50;max-width:min(92vw,34rem);padding:.7rem 1rem;
@@ -3711,7 +3754,7 @@ box-shadow:0 4px 18px rgba(0,0,0,.55);text-align:center}}
 #dvtoast.ok{{background:#15803d}}#dvtoast.err{{background:#b91c1c}}
 #boxwarn{{position:fixed;left:50%;transform:translateX(-50%);
 bottom:1rem;z-index:49;width:min(92vw,34rem);padding:.9rem 1rem;
-border-radius:.9rem;background:#3a2b00;color:#fff7d6;
+border-radius:var(--dv-radius);background:#3a2b00;color:#fff7d6;
 border:1px solid #ffb020;box-shadow:0 8px 28px rgba(0,0,0,.55)}}
 #boxwarn h2{{font-size:1rem;margin:0 0 .35rem}}
 #boxwarn p{{margin:.2rem 0 .6rem;color:#fff7d6}}
@@ -3748,7 +3791,8 @@ outline:2px solid #7db8ff;outline-offset:2px}}
 .wiki-link{{float:right;margin-left:.6rem;padding:.12rem .45rem;border:1px solid #2c4258;border-radius:999px;color:#9fb6c9;font-size:.78rem;font-weight:600;text-decoration:none;opacity:.82}}
 .wiki-link:hover,.wiki-link:focus-visible{{opacity:1;color:#fff;outline:2px solid #7db8ff;outline-offset:2px}}
 #wiki-list{{display:flex;flex-wrap:wrap;gap:.35rem;margin:.4rem 0 .8rem}}
-#wiki-list button{{background:#1c2a38;color:#c9d6e2;border:1px solid #2c4258;
+#wiki-list button{{background:#1c2a38;color:#c9d6e2;
+border:1px solid var(--dv-border-soft);min-height:2.75rem;
 padding:.5rem .85rem;font-size:.92rem;margin:0}}
 #wiki-list button.actif{{background:#1f8fff;color:#fff;border-color:#1f8fff}}
 #wiki-body{{scroll-margin-top:.5rem;line-height:1.55}}
@@ -3778,9 +3822,10 @@ color:#c9d6e2;vertical-align:top}}
 right:max(1rem,calc((100vw - 44rem)/2 + 1rem));
 bottom:calc(4.75rem + env(safe-area-inset-bottom));
 box-shadow:0 4px 18px rgba(0,0,0,.55);min-height:2.75rem}}
-.subtabs{{display:flex;gap:.4rem;margin:.1rem 0 .7rem;flex-wrap:wrap}}
-.subtabs button{{flex:1 1 8rem;background:#0b0f14;color:#9fb6c9;
-border:1px solid #2c4258;margin:0;min-height:2.75rem}}
+.subtabs{{display:flex;gap:.4rem;margin:.1rem 0 .65rem;flex-wrap:wrap}}
+.subtabs button{{flex:1 1 8rem;background:var(--dv-inset);
+color:var(--dv-muted);border:1px solid var(--dv-border-soft);
+margin:0;min-height:2.75rem}}
 .subtabs button[aria-selected="true"]{{background:#1f8fff;color:#fff;
 border-color:#1f8fff;box-shadow:0 4px 14px rgba(31,143,255,.28)}}
 .subtabs-systeme{{flex-wrap:nowrap}}
@@ -3792,10 +3837,18 @@ border-color:#1f8fff;box-shadow:0 4px 14px rgba(31,143,255,.28)}}
 {gallery_css}
 #sub-direct-galerie{{width:min(72rem,calc(100vw - 2rem));
 margin-left:50%;transform:translateX(-50%)}}
-#analytics-frame{{width:100%;height:min(78vh,52rem);border:1px solid #22344a;
-border-radius:1rem;background:#0f1419}}
-.debug-card{{background:#121c26;border:1px solid #22344a;border-radius:.8rem;padding:.75rem .9rem;margin:.6rem 0}}
-.debug-card h2{{margin:.1rem 0 .5rem}}
+#analytics-frame{{width:100%;height:min(78vh,52rem);
+border:1px solid var(--dv-border);border-radius:var(--dv-radius);
+background:#0f1419}}
+.debug-card h2{{margin:.1rem 0 .65rem}}
+.social-map{{position:relative;width:100%;height:260px;overflow:hidden;
+border-radius:var(--dv-radius);border:1px solid var(--dv-border);
+touch-action:none;cursor:grab;background:#1c2a38;margin:.45rem 0}}
+.map-actions{{display:flex;justify-content:flex-end;align-items:center;
+gap:.35rem;flex-wrap:wrap}}
+.map-actions button{{min-width:2.75rem;padding:.45rem .8rem}}
+#temp{{font-size:1.1rem}}
+#inet{{color:#888;line-height:0}}
 .debug-controls{{display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;margin:.6rem 0}}
 .debug-controls label{{flex:1 1 11rem}}
 .debug-controls select{{width:100%}}
@@ -3818,7 +3871,7 @@ padding:.7rem .8rem;overflow:auto;max-height:28rem;font-size:.82rem;line-height:
 color:#d7e6f5;white-space:pre-wrap;overflow-wrap:anywhere}}
 {status_css}</style></head><body>
 {status_html}
-<h1><span class="titre">droneviewer</span><span id="temp" style="font-size:1.1rem">n/a</span><span id="inet" title="Accès internet de droneviewer" style="color:#888;line-height:0"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Retour à la partie publique"
+<h1><span class="titre">droneviewer</span><span id="temp">n/a</span><span id="inet" title="Accès internet de droneviewer"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Retour à la partie publique"
 title="Retour à la partie publique"><svg viewBox="0 0 24 24" width="18"
 height="18" fill="none" stroke="currentColor" stroke-width="2"
 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect
@@ -3868,6 +3921,7 @@ hidden aria-hidden="true"></span></button>
 </nav>
 <div id="tab-meteo" class="tabpanel" hidden>
 <h2>Météo et conditions de vol <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></h2>
+<div class="panel-card">
 <div id="meteo-body"><p>Position, météo, restrictions, indice K…</p></div>
 <p><label>Latitude <input id="meteo-lat" size="10"></label>
 <label>Longitude <input id="meteo-lon" size="10"></label>
@@ -3875,21 +3929,28 @@ hidden aria-hidden="true"></span></button>
 <small>GPS souvent refusé en HTTP local : corrigez si besoin,
 position mémorisée sur ce téléphone.</small></p>
 </div>
+</div>
 <div id="tab-wiki" class="tabpanel" hidden>
+<h2>Wiki</h2>
 <p>Documentation embarquée, lisible hors ligne.</p>
+<div class="panel-card">
 <div id="wiki-list"></div>
 <div id="wiki-body"></div>
+</div>
 <button id="wiki-top" type="button" hidden onclick="wikiHaut()">↑ Menu wiki</button>
 </div>
 <div id="tab-news" class="tabpanel" hidden>
 <h2>News drone <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></h2>
+<div class="panel-card">
 <p>🌐 <a href="{social_server}" target="_blank"
 rel="noopener">droneviewer server</a> — sessions et invitations.</p>
 <h3>Projet droneviewer — derniers commits GitHub</h3>
 <div id="news-commits"><p>Chargement…</p></div>
 </div>
+</div>
 <div id="tab-social" class="tabpanel" hidden>
 <h2 id="social">Social — inviter des spectateurs <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Social-et-serveur&quot;);return false">Wiki</a></h2>
+<div class="panel-card">
 <p>État : <b>{social_state}</b></p>
 <p>Convives simultanés selon les performances de la carte :
 invitez en conséquence.</p>
@@ -3929,10 +3990,8 @@ placeholder="longitude" inputmode="decimal"></label>
 <button type="button" id="socialgps">📍 Ma position actuelle</button>
 <small>Déplacez la carte sous la cible H, ou saisissez les
 coordonnées. Sinon, position du téléphone à la publication.</small>
-<div id="socialmap" style="position:relative;width:100%;height:260px;
-overflow:hidden;border-radius:.8rem;border:1px solid #22344a;
-touch-action:none;cursor:grab;background:#1c2a38"></div>
-<div style="text-align:right"><button type="button" id="socialzoomin">＋</button>
+<div id="socialmap" class="social-map"></div>
+<div class="map-actions"><button type="button" id="socialzoomin">＋</button>
 <button type="button" id="socialzoomout">－</button>
 <small>© contributeurs OpenStreetMap</small></div>
 <label><input type="checkbox" name="drone_spot" value="1">
@@ -3943,7 +4002,7 @@ en zone urbanisée ni au-dessus du public, spectateurs à vos
 côtés. Sous votre responsabilité.</p>
 <button id="socialpublish" data-needs="internet">Publier mon invitation</button>
 </form>
-<form method="post" action="/social/stop" style="display:inline">
+<form method="post" action="/social/stop" class="inline-form">
 <button>Terminer ma session</button></form>
 <p>Publication : internet requis (IG en AP, box en client —
 <a href="#ssid" onclick="return dvGo(&quot;direct&quot;,&quot;ssid&quot;)">Wi-Fi connus</a>).</p>
@@ -4034,6 +4093,7 @@ e.target.submit();
 }});
 </script>
 </div>
+</div>
 <div id="tab-direct" class="tabpanel">
 <nav class="subtabs" role="tablist" aria-label="Sous-onglets Direct">
 <button type="button" role="tab" id="subbtn-direct-main"
@@ -4050,9 +4110,9 @@ function pollInet(){{fetch(location.pathname.replace(/\\/$/,"")+"/internet.json"
 .then(function(d){{paintInet(d.internet);document.getElementById("temp").textContent=(d.temp===null||d.temp===undefined)?"n/a":Math.round(d.temp)+"°C";}}).catch(function(){{paintInet(false);}});}}
 pollInet();setInterval(pollInet,5000);
 </script>
-<details class="card" open style="background:#0b0f14;color:#eef4f9;border:0;border-radius:1rem;padding:1rem 1.1rem 1.1rem;margin-top:1rem;box-sizing:border-box">
-<summary>▶ Now playing <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
-<div id="now" style="clear:both;font-size:1.05rem;line-height:1.55;padding-top:.1rem">chargement…</div>
+<details class="card" open>
+<summary id="now-playing">▶ Now playing <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
+<div id="now">chargement…</div>
 </details>
 <script>
 function fmtDur(s){{if(s===null||s===undefined)return "?";
@@ -4102,9 +4162,11 @@ line(["Enregistreur : ",{{b:d.recorder?"actif":"arrêté"}},
 }}).catch(function(){{}});}}
 pollNow();setInterval(pollNow,3000);
 </script>
+<div class="panel-state">
 <p>État : <b>{mode}</b> — IP : <b>{ip}</b>
 — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
+</div>
 <script>window.addEventListener("pageshow",function(e){{
 if(e.persisted)location.reload();}});</script>
 <details class="card" style="order:{ord_ssid}"><summary id="ssid">Wi-Fi connus (mode client) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Sur-le-terrain-en-mode-point-d-acces&quot;);return false">Wiki</a></summary>
@@ -4197,9 +4259,11 @@ aria-selected="false" onclick="showSub('systeme','analytics')">📊 Analytics</b
 aria-selected="false" onclick="showSub('systeme','debug')">🐞 Debug</button>
 </nav>
 <div id="sub-systeme-main" class="subpanel">
+<div class="panel-state">
 <p>État carte : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo :
 <b>{engine}</b> — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
+</div>
 <details class="card" open style="order:-1"><summary id="reseau">Réseau <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 {network_addresses}
 </details>
@@ -4222,17 +4286,17 @@ aria-selected="false" onclick="showSub('systeme','debug')">🐞 Debug</button>
 </details>
 <details class="card" style="order:1"><summary id="maj">Mise à jour <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Processus-de-release&quot;);return false">Wiki</a>
 · <span id="updpending">vérification…</span>
-<button type="button" id="upd-news" hidden style="padding:.15rem .5rem;font-size:.85rem"
+<button type="button" id="upd-news" class="summary-action" hidden
 onclick="event.preventDefault();event.stopPropagation();showTab('news')">News</button></summary>
 <p>Version installée : <b>{version}</b>{installed_commit_note}</p>
 <p id="updnet">Internet : vérification…</p>
 <p>Dépôt source : <a href="{update_repo_url}" target="_blank"
 rel="noopener">{update_repo_url}</a></p>
 <p id="updstate">état inconnu</p>
-<form method="post" action="/update" style="display:inline">
+<form method="post" action="/update" class="inline-form">
 <button name="action" value="check" id="upd-check" data-needs="internet">Vérifier les mises à jour</button>
 </form>
-<form method="post" action="/update" style="display:inline"
+<form method="post" action="/update" class="inline-form"
 onsubmit="return confirm('Mettre à jour droneviewer ? Les services redémarreront, ne pas lancer pendant un vol.')">
 <button name="action" value="apply" id="upd-apply" data-needs="internet">Mettre à jour</button>
 </form>
@@ -4316,7 +4380,7 @@ deux cas.</p>
 <p>Même mot de passe pour l'admin et SSH. La clé SSH reste
 recommandée et fonctionne sans mot de passe ; le mot de passe
 reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
-<fieldset{password_disabled} style="border:0;padding:0;margin:0">
+<fieldset{password_disabled} class="plain-fieldset">
 <form method="post" action="/password">
 <input name="current" type="password" placeholder="Mot de passe actuel" required>
 <input name="new" type="password" placeholder="Nouveau mot de passe (8+)" required>
@@ -4324,7 +4388,7 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 <button>Changer le mot de passe</button></form>
 </fieldset>
 {recovery_block}
-<details><summary>Se déconnecter de l'admin</summary>
+<details class="card subcard"><summary>Se déconnecter de l'admin</summary>
 <form method="post" action="/logout">
 <button>Déconnecter de l'admin</button></form></details>
 </details>
@@ -4845,22 +4909,22 @@ def recovery_block_html(status=None):
         confirmation.get("nonce", ""), quote=True)
     return (
         "<style>#dvrecovery button{display:block;width:100%;"
-        "min-height:2.75rem;padding:1rem;border:0;border-radius:.9rem;"
-        "background:#1f8fff;color:#fff;font:inherit;font-size:1.05rem;"
-        "font-weight:800;text-align:center;cursor:pointer;margin:.5rem 0}"
+        "min-height:2.75rem;padding:.8rem 1rem;border:0;"
+        "border-radius:.8rem;background:#1f8fff;color:#fff;"
+        "font:inherit;font-size:1rem;font-weight:700;text-align:center;cursor:pointer;margin:.5rem 0}"
         "#dvrecovery button:disabled{background:#33404e;color:#8fa3b5;"
         "opacity:1;cursor:default}"
         "#dvrecovery a.change{display:block;width:100%;"
-        "min-height:2.75rem;padding:1rem;border-radius:.9rem;"
+        "min-height:2.75rem;padding:.8rem 1rem;border-radius:.8rem;"
         "background:#15803d;color:#fff;font:inherit;"
-        "font-size:1.05rem;font-weight:800;text-align:center;"
+        "font-size:1rem;font-weight:700;text-align:center;"
         "text-decoration:none;margin:.5rem 0;box-sizing:border-box}"
         "#dvrecovery a.change[hidden]{display:none}"
         "#dvrecovery button.secondary{background:#1c2a38;color:#c7d2dd;"
         "border:1px solid #33404e;font-size:1rem;font-weight:700}"
         "#dvrecovery .msg{font-weight:700;min-height:1.5em}"
         "#dvrecovery .confirm{background:#3a2b00;border:1px solid "
-        "#ffb020;border-radius:.9rem;padding:1rem;margin:.8rem 0}"
+        "#ffb020;border-radius:.8rem;padding:.8rem;margin:.8rem 0}"
         "#dvrecovery .confirm[hidden]{display:none}"
         "#dvrecovery .confirm label{display:flex;gap:.7rem;"
         "align-items:flex-start;font-weight:700;line-height:1.4}"

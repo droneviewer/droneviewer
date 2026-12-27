@@ -78,6 +78,25 @@ def test_subtabs():
     assert '>Système</button>' not in system_nav
     assert system_nav.count('role="tab"') == 3
     assert '🧩' not in system_nav
+    # Presentation normalisee sur tous les onglets : memes
+    # panneaux, cartes fixes et blocs repliables, sans style
+    # exceptionnel en ligne pour Now playing ou la deconnexion.
+    for needle in (
+            ":root{--dv-bg:#0b0f14;--dv-panel:#0e1620;",
+            "details.card,.panel-card,.debug-card{",
+            "details.card[open]>summary{margin-bottom:.65rem;",
+            ".tabpanel{background:var(--dv-panel);",
+            ".panel-state{background:var(--dv-inset);",
+            'class="panel-card"',
+            '<summary id="now-playing">▶ Now playing',
+            '<details class="card subcard"><summary>'
+            "Se déconnecter de l'admin</summary>",
+            'class="social-map"',
+            'class="map-actions"'):
+        assert needle in rendered, needle
+    assert rendered.count('class="panel-card"') >= 4
+    assert 'style="background:#0b0f14;color:#eef4f9;border:0' not in rendered
+    assert "<details><summary>" not in rendered
 
 
 def test_gallery():

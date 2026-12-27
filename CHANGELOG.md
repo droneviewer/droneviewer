@@ -11,6 +11,9 @@ d'usage réels — voir le processus de release dans le wiki.
 ## [Non publié]
 
 ### Changé
+- Présentation de l'administration harmonisée sur tous les
+  onglets : mêmes panneaux, cartes, blocs repliables, titres,
+  formulaires, boutons et tableaux.
 - Sous-titres au format WebVTT (.vtt), lisibles directement par
   le lecteur intégré public et administration, piste du direct
   transmise au récepteur Cast standard. Transcription

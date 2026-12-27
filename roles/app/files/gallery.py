@@ -17,7 +17,7 @@ CSS = (
     "repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:1rem;"
     "list-style:none;padding:0;margin:1rem 0}"
     ".dv-gallery-card{background:#121c26;border:1px solid #22344a;"
-    "border-radius:1rem;overflow:hidden;"
+    "border-radius:.8rem;overflow:hidden;"
     "box-shadow:0 10px 28px rgba(0,0,0,.32)}"
     ".dv-gallery-card video{display:block;width:100%;"
     "aspect-ratio:16/9;object-fit:cover;background:#000}"
@@ -43,7 +43,7 @@ CSS = (
     "padding:.5rem .8rem;border:1px solid #2c4258;"
     "background:#1c2a38;color:#eef4f9;cursor:pointer}"
     ".dv-gallery-empty{background:#0b0f14;border:1px dashed #2c4258;"
-    "border-radius:1rem;padding:1rem;color:#c9d6e2}"
+    "border-radius:.8rem;padding:.8rem .9rem;color:#c9d6e2}"
 )
 
 

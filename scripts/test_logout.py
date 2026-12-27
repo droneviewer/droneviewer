@@ -21,7 +21,7 @@ admin.check_temp_password = lambda u, p: False
 admin.record_admin_mac = lambda ip: None
 
 # Sous-section repliee, libelles exacts demandes.
-assert "<details><summary>Se déconnecter de l'admin</summary>" \
+assert "<details class=\"card subcard\"><summary>Se déconnecter de l'admin</summary>" \
     in admin.PAGE
 assert "<button>Déconnecter de l'admin</button>" in admin.PAGE
 assert 'action="/logout"' in admin.PAGE
