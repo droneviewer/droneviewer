@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Galerie : HLS VOD fMP4, lecture par tranches, Cast FMP4."""
+import os
+import struct
+import sys
+import tempfile
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+sys.path.insert(0, os.path.join(ROOT, "roles", "app", "files"))
+import media_hls  # noqa: E402
+import portal  # noqa: E402
+
+
+def box(typ, payload):
+    return struct.pack(">I", len(payload) + 8) + typ + payload
+
+
+def fullbox(typ, flags, payload):
+    return box(typ, b"\0" + flags.to_bytes(3, "big") + payload)
+
+
+def fragmented_mp4(path):
+    tkhd = fullbox(b"tkhd", 0, struct.pack(">II", 0, 0)
+                   + struct.pack(">I", 1) + b"\0" * 52)
+    mdhd = fullbox(b"mdhd", 0, struct.pack(">IIII", 0, 0, 90000, 0)
+                   + b"\0" * 4)
+    hdlr = fullbox(b"hdlr", 0, struct.pack(">I", 0) + b"vide"
+                   + b"\0" * 12)
+    trak = box(b"trak", tkhd + box(b"mdia", mdhd + hdlr))
+    trex = fullbox(b"trex", 0,
+                   struct.pack(">IIIII", 1, 1, 3000, 0, 0x00010000))
+    moov = box(b"moov", trak + box(b"mvex", trex))
+    data = box(b"ftyp", b"isom" + struct.pack(">I", 0) + b"isomiso6")
+    data += moov
+    # 10 fragments d'1/30 s... duree trex 3000/90000 : il en faut
+    # 150 pour depasser 4 s ; image cle tous les 30 fragments.
+    for i in range(150):
+        keyframe = i % 30 == 0
+        flags = 0x020000 | 0x000020
+        tfhd = fullbox(b"tfhd", flags, struct.pack(">II", 1, 0 if keyframe else 0x00010000))
+        tfdt = fullbox(b"tfdt", 0, struct.pack(">I", i * 3000))
+        trun = fullbox(b"trun", 0, struct.pack(">I", 1))
+        moof = box(b"moof", box(b"traf", tfhd + tfdt + trun))
+        data += moof + box(b"mdat", b"x" * 100)
+    with open(path, "wb") as f:
+        f.write(data)
+    return len(data)
+
+
+def test_playlist():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "drone-test.mp4")
+        size = fragmented_mp4(path)
+        found = media_hls.segments(path)
+        assert found and found[0][0] == 0 and found[0][1] > 0
+        assert len(found) >= 3, found
+        total = sum(item[2] for item in found[1:])
+        assert 4.9 < total < 5.1, total
+        # Les plages couvrent tout le fichier sans trou.
+        cursor = found[0][1]
+        for start, length, _seconds in found[1:]:
+            assert start == cursor, (start, cursor)
+            cursor += length
+        assert cursor == size
+        text = media_hls.playlist(path, "/media/file?name=x.mp4")
+        assert "#EXT-X-MAP:" in text and "BYTERANGE=" in text
+        assert "#EXT-X-PLAYLIST-TYPE:VOD" in text
+        assert text.rstrip().endswith("#EXT-X-ENDLIST")
+        # MP4 classique : pas de playlist, repli progressif.
+        classic = os.path.join(tmp, "classic.mp4")
+        with open(classic, "wb") as f:
+            f.write(box(b"ftyp", b"isom" + b"\0" * 8)
+                    + box(b"moov", b"") + box(b"mdat", b"x" * 10))
+        assert media_hls.playlist(classic, "/x") is None
+
+
+def test_cap_range():
+    size = 76 * 1024 * 1024
+    assert portal.cap_range((0, size - 1, 200), size) == \
+        (0, portal.MEDIA_CHUNK - 1, 206)
+    assert portal.cap_range((0, size - 1, 206), size)[1] == \
+        portal.MEDIA_CHUNK - 1
+    assert portal.cap_range((size - 100, size - 1, 206), size) == \
+        (size - 100, size - 1, 206)
+    assert portal.cap_range(None, size) is None
+
+
+def test_cast_load_announces_fmp4():
+    source = open(os.path.join(
+        ROOT, "roles", "app", "files", "portal.py")).read()
+    assert '"hlsSegmentFormat": "FMP4"' in source
+    assert '"hlsVideoSegmentFormat": "FMP4"' in source
+    assert 'stream_type="BUFFERED"' in source
+    assert "disableRemotePlayback" in source
+    assert "preload='metadata'" in source
+
+
+if __name__ == "__main__":
+    test_playlist()
+    test_cap_range()
+    test_cast_load_announces_fmp4()
+    print("test_gallery_cast: OK")

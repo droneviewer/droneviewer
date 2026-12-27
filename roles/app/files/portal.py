@@ -25,6 +25,7 @@ import time
 
 import certmode
 import debugjournal
+import media_hls
 import dvconfig
 import request_origin
 import statusbar
@@ -440,8 +441,16 @@ def _cast_wait(sock, wanted, seconds=15):
     raise OSError("TV sans reponse")
 
 
-def cast_send_to(device, media_url, subtitles_url=None):
-    """Ouvre le recepteur media de la TV et lance le direct."""
+def cast_send_to(device, media_url, subtitles_url=None,
+                 content_type="application/x-mpegURL",
+                 stream_type="LIVE", title="droneviewer — direct",
+                 duration=None):
+    """Ouvre le recepteur media de la TV et lance la video.
+
+    Le HLS de go2rtc comme celui de la galerie est en MP4
+    fragmente : sans hlsSegmentFormat=FMP4, le recepteur generique
+    attend des segments MPEG-TS et reste fige sur son logo.
+    """
     sock = _cast_connect(device)
     try:
         app_id = CONF.get("DV_CAST_RECEIVER_APP_ID", "CC1AD845")
@@ -476,10 +485,15 @@ def cast_send_to(device, media_url, subtitles_url=None):
             "autoplay": True,
             "media": {
                 "contentId": media_url,
-                "streamType": "LIVE",
-                "contentType": "application/x-mpegURL",
+                "streamType": stream_type,
+                "contentType": content_type,
+                **({"duration": duration} if duration else {}),
+                **({"hlsSegmentFormat": "FMP4",
+                    "hlsVideoSegmentFormat": "FMP4"}
+                   if content_type == "application/x-mpegURL"
+                   else {}),
                 "metadata": {"metadataType": 0,
-                             "title": "droneviewer — direct"},
+                             "title": title},
                 # Piste WebVTT du direct : le recepteur Cast
                 # standard sait l'afficher ; un recepteur qui
                 # l'ignore joue simplement sans sous-titres.
@@ -602,6 +616,25 @@ def parse_range(header, size):
     return (start, min(end, size - 1), 206)
 
 
+# Lecture galerie par tranches : un navigateur qui demande
+# "bytes=0-" ne doit pas recevoir tout le fichier avant de
+# demarrer. Deux Mio suffisent a demarrer et a chercher, puis
+# le navigateur demande la tranche suivante. Le telechargement
+# explicite (dl=1) n'est pas borne.
+MEDIA_CHUNK = 2 * 1024 * 1024
+
+
+def cap_range(parsed, size, limit=MEDIA_CHUNK):
+    if parsed is None:
+        return None
+    start, end, code = parsed
+    if end - start + 1 > limit:
+        return (start, start + limit - 1, 206)
+    if code == 200 and size > limit:
+        return (0, limit - 1, 206)
+    return parsed
+
+
 def whep_target(engine):
     """(port boucle locale, chemin WHEP) du moteur choisi."""
     stream = urllib.parse.quote(CONF["DV_STREAM_NAME"], safe="")
@@ -674,6 +707,9 @@ class HttpsServer(DualStackHTTPServer):
             self.handle_error(tls, client_address)
         finally:
             self.shutdown_request(tls)
+
+
+GALLERY_SCRIPT = '<script>\n(function(){\n  // HLS VOD quand le navigateur le lit nativement : demarrage\n  // sur les premiers segments, sans parcourir tout le MP4\n  // fragmente. Sinon le MP4 progressif par tranches reste.\n  document.querySelectorAll("video[data-hls]").forEach(function(v){\n    if (v.canPlayType("application/vnd.apple.mpegurl"))\n      v.src = v.dataset.hls;\n  });\n  // Envoi TV par la carte : le cast natif du navigateur donne\n  // au recepteur une adresse qu\'il ne sait pas ouvrir\n  // (administration authentifiee, HTTPS auto-signe).\n  async function send(name, device, state){\n    state.textContent = "Envoi vers " + device.name + "…";\n    var resp = await fetch("/api/cast/send", {method:"POST",\n      headers:{"Content-Type":"application/json"},\n      body:JSON.stringify({id:device.id, name:name})});\n    var data = await resp.json().catch(function(){return {};});\n    if (!resp.ok) throw new Error(data.error || "Envoi impossible.");\n    state.textContent = "Vidéo sur " + data.name + ".";\n  }\n  document.querySelectorAll(".cast-gallery").forEach(function(btn){\n    btn.addEventListener("click", async function(){\n      var state = btn.parentElement.querySelector(".cast-state");\n      btn.disabled = true;\n      try {\n        state.textContent = "Recherche d\'un écran…";\n        var resp = await fetch("/api/cast/devices?refresh=1");\n        var data = await resp.json().catch(function(){return {};});\n        var devices = data.devices || [];\n        if (!devices.length)\n          throw new Error("Aucune TV trouvée sur le réseau maison.");\n        if (devices.length === 1) {\n          await send(btn.dataset.name, devices[0], state);\n        } else {\n          state.textContent = "Choisissez l\'écran : ";\n          devices.forEach(function(device){\n            var choice = document.createElement("button");\n            choice.className = "cast-choice";\n            choice.textContent = device.name;\n            choice.addEventListener("click", async function(){\n              try { await send(btn.dataset.name, device, state); }\n              catch(e) { state.textContent = e.message; }\n            });\n            state.appendChild(choice);\n          });\n        }\n      } catch(e) { state.textContent = e.message; }\n      btn.disabled = false;\n    });\n  });\n})();\n</script>'
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1085,28 +1121,67 @@ class Handler(BaseHTTPRequestHandler):
                     {"error": "TV introuvable"}),
                     "application/json")
                 return
-            with _cast_lock:
-                already = device["id"] in _cast_sessions
-            if already:
-                self._send(200, json.dumps(
-                    {"ok": True, "name": device["name"]}),
-                    "application/json")
-                return
             board_ip = state.get("ip") or socket.gethostbyname(
                 socket.gethostname())
-            media_url = "http://%s%s" % (
-                board_ip, CONF.get("DV_CAST_HLS_PATH",
-                                   "/cast/live.m3u8"))
-            session = cast_send_to(
-                device, media_url,
-                "http://%s/subtitles/live.vtt" % state.get("ip"))
+            name = os.path.basename(str(body.get("name") or ""))
+            if name:
+                # Video de galerie : le recepteur vient chercher
+                # une adresse HTTP publique de la carte, jamais
+                # l'administration authentifiee ni le HTTPS
+                # auto-signe, qu'il ne sait pas ouvrir.
+                full = os.path.join(self.MEDIA_DIR, name)
+                if not name.endswith(".mp4") or \
+                        name.endswith(".part.mp4") or \
+                        not os.path.isfile(full):
+                    self._send(404, json.dumps(
+                        {"error": "Vidéo introuvable"}),
+                        "application/json")
+                    return
+                quoted = urllib.parse.quote(name)
+                if media_hls.segments(full):
+                    media_url = (
+                        "http://%s/media/hls?name=%s"
+                        % (board_ip, quoted))
+                    content_type = "application/x-mpegURL"
+                else:
+                    media_url = (
+                        "http://%s/media/file?name=%s"
+                        % (board_ip, quoted))
+                    content_type = "video/mp4"
+                vtt = name[:-4] + ".vtt"
+                subtitles_url = (
+                    "http://%s/media/file?name=%s"
+                    % (board_ip, urllib.parse.quote(vtt))
+                    if os.path.isfile(os.path.join(
+                        self.MEDIA_DIR, vtt)) else None)
+                session = cast_send_to(
+                    device, media_url, subtitles_url,
+                    content_type=content_type,
+                    stream_type="BUFFERED",
+                    title="droneviewer — " + name,
+                    duration=media_hls.duration(full))
+            else:
+                with _cast_lock:
+                    already = device["id"] in _cast_sessions and \
+                        not _cast_sessions[device["id"]].get("media")
+                if already:
+                    self._send(200, json.dumps(
+                        {"ok": True, "name": device["name"]}),
+                        "application/json")
+                    return
+                media_url = "http://%s%s" % (
+                    board_ip, CONF.get("DV_CAST_HLS_PATH",
+                                       "/cast/live.m3u8"))
+                session = cast_send_to(
+                    device, media_url,
+                    "http://%s/subtitles/live.vtt" % board_ip)
             with _cast_lock:
                 _cast_sessions[device["id"]] = {
                     "name": device["name"],
                     "model": device.get("model", ""),
                     "ip": device["ip"], "port": device["port"],
-                    "session": session}
-            print("droneviewer-portal: direct envoye a la TV",
+                    "session": session, "media": name}
+            print("droneviewer-portal: video envoyee a la TV",
                   flush=True)
             self._send(200, json.dumps(
                 {"ok": True, "name": device["name"]}),
@@ -1382,16 +1457,22 @@ class Handler(BaseHTTPRequestHandler):
                         "href='/media/file?name=%s&dl=1'>"
                         "Sous-titres (.vtt)</a>"
                         % urllib.parse.quote(vtt) if track else "")
-            rows += ("<li class='card'><video controls preload='none' "
-                     "playsinline src='/media/file?name=%s'>%s</video>"
+            rows += ("<li class='card'><video controls "
+                     "preload='metadata' playsinline "
+                     "disableRemotePlayback "
+                     "data-hls='/media/hls?name=%s' "
+                     "src='/media/file?name=%s'>%s</video>"
                      "<div class='meta'><b>%s</b>"
                      "<span>%s%s%.1f Mio</span>"
                      "<a class='download' "
-                     "href='/media/file?name=%s&dl=1'>Télécharger</a>"
-                     "%s</div></li>"
-                     % (q, track, html_mod.escape(n), date,
+                     "href='/media/file?name=%s&dl=1'>Télécharger</a> "
+                     "<button class='download cast-gallery' "
+                     "data-name='%s'>Envoyer à la TV</button>"
+                     "<span class='cast-state' aria-live='polite'>"
+                     "</span> %s</div></li>"
+                     % (q, q, track, html_mod.escape(n), date,
                         " · " if date else "", size / 1048576, q,
-                        sub_link))
+                        html_mod.escape(n, quote=True), sub_link))
         if not rows:
             rows = ("<li class='empty'>Aucune vidéo enregistrée "
                     "pour le moment.</li>")
@@ -1432,6 +1513,13 @@ class Handler(BaseHTTPRequestHandler):
                         "text-decoration:none}"
                         ".empty{background:#121c26;border:1px dashed #2c4258;"
                         "border-radius:1rem;padding:1rem;color:#c9d6e2}"
+                        + ".cast-gallery{border:0;cursor:pointer;"
+                        "font:inherit}.cast-state{display:block;"
+                        "margin-top:.5rem;color:#9fb6c9}"
+                        ".cast-choice{margin:.3rem .3rem 0 0;"
+                        "padding:.5rem .8rem;border-radius:999px;"
+                        "border:1px solid #2c4258;background:#1c2a38;"
+                        "color:#eef4f9;cursor:pointer}"
                         + statusbar.CSS +
                         "</style></head><body>" + statusbar.HTML +
                         "<header>"
@@ -1440,7 +1528,23 @@ class Handler(BaseHTTPRequestHandler):
                         "</header><p class='intro'>Segments fermés, "
                         "plus récents d'abord.</p><ul>" + rows +
                         "</ul>" + statusbar.script("/api/status.json") +
-                        "</body></html>")
+                        GALLERY_SCRIPT + "</body></html>")
+
+    def _media_hls(self, query):
+        name = os.path.basename(query.get("name", [""])[0])
+        full = os.path.join(self.MEDIA_DIR, name)
+        if not name.endswith(".mp4") or \
+                name.endswith(".part.mp4") or \
+                not os.path.isfile(full):
+            self._send(404, "introuvable", "text/plain")
+            return
+        text = media_hls.playlist(
+            full, "/media/file?name=" + urllib.parse.quote(name))
+        if text is None:
+            self._send(404, "pas de HLS pour ce fichier",
+                       "text/plain")
+            return
+        self._send(200, text, "application/vnd.apple.mpegurl")
 
     def _media_file(self, query, head_only=False):
         name = os.path.basename(query.get("name", [""])[0])
@@ -1451,6 +1555,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, "introuvable", "text/plain")
             return
         size = os.path.getsize(full)
+        st = os.stat(full)
+        etag = '"%x-%x"' % (st.st_mtime_ns, size)
+        if self.headers.get("If-None-Match", "").strip() == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         parsed = parse_range(self.headers.get("Range", ""), size)
         if parsed is None:
             self.send_response(416)
@@ -1458,9 +1570,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if name.endswith(".mp4") and not query.get("dl"):
+            parsed = cap_range(parsed, size)
         start, end, code = parsed
         length = end - start + 1
         self.send_response(code)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control",
+                         "public, max-age=86400")
         self.send_header("Content-Type",
                          "text/vtt; charset=utf-8"
                          if name.endswith(".vtt") else
@@ -1481,7 +1598,7 @@ class Handler(BaseHTTPRequestHandler):
             f.seek(start)
             remaining = length
             while remaining > 0:
-                chunk = f.read(min(65536, remaining))
+                chunk = f.read(min(262144, remaining))
                 if not chunk:
                     break
                 self.wfile.write(chunk)
@@ -1624,6 +1741,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/subtitles/live.vtt":
             self._live_subtitles()
+            return
+        if path == "/media/hls":
+            self._media_hls(urllib.parse.parse_qs(
+                urllib.parse.urlparse(self.path).query))
             return
         if path == "/media/file":
             self._media_file(urllib.parse.parse_qs(

@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import certmode
 import debugjournal
+import media_hls
 import dvconfig
 import relay as dvrelay
 import request_origin
@@ -4689,6 +4690,9 @@ window.addEventListener("hashchange",openAnchor);openAnchor();
 </body></html>"""
 
 
+GALLERY_SCRIPT = '<script>\n(function(){\n  var castBase = location.pathname.indexOf(\'/admin\') === 0 || !location.port || location.port === \'80\' || location.port === \'443\' ? \'\' : location.protocol + \'//\' + location.hostname;\n  // HLS VOD quand le navigateur le lit nativement : demarrage\n  // sur les premiers segments, sans parcourir tout le MP4\n  // fragmente. Sinon le MP4 progressif par tranches reste.\n  document.querySelectorAll("video[data-hls]").forEach(function(v){\n    if (v.canPlayType("application/vnd.apple.mpegurl"))\n      v.src = v.dataset.hls;\n  });\n  // Envoi TV par la carte : le cast natif du navigateur donne\n  // au recepteur une adresse qu\'il ne sait pas ouvrir\n  // (administration authentifiee, HTTPS auto-signe).\n  async function send(name, device, state){\n    state.textContent = "Envoi vers " + device.name + "…";\n    var resp = await fetch(castBase + "/api/cast/send", {method:"POST",\n      headers:{"Content-Type":"application/json"},\n      body:JSON.stringify({id:device.id, name:name})});\n    var data = await resp.json().catch(function(){return {};});\n    if (!resp.ok) throw new Error(data.error || "Envoi impossible.");\n    state.textContent = "Vidéo sur " + data.name + ".";\n  }\n  document.querySelectorAll(".cast-gallery").forEach(function(btn){\n    btn.addEventListener("click", async function(){\n      var state = btn.parentElement.querySelector(".cast-state");\n      btn.disabled = true;\n      try {\n        state.textContent = "Recherche d\'un écran…";\n        var resp = await fetch(castBase + "/api/cast/devices?refresh=1");\n        var data = await resp.json().catch(function(){return {};});\n        var devices = data.devices || [];\n        if (!devices.length)\n          throw new Error("Aucune TV trouvée sur le réseau maison.");\n        if (devices.length === 1) {\n          await send(btn.dataset.name, devices[0], state);\n        } else {\n          state.textContent = "Choisissez l\'écran : ";\n          devices.forEach(function(device){\n            var choice = document.createElement("button");\n            choice.className = "cast-choice";\n            choice.textContent = device.name;\n            choice.addEventListener("click", async function(){\n              try { await send(btn.dataset.name, device, state); }\n              catch(e) { state.textContent = e.message; }\n            });\n            state.appendChild(choice);\n          });\n        }\n      } catch(e) { state.textContent = e.message; }\n      btn.disabled = false;\n    });\n  });\n})();\n</script>'
+
+
 def media_entries():
     """Segments fermes de la galerie, plus recents d'abord."""
     try:
@@ -4726,12 +4730,16 @@ def gallery_cards_html():
             % urllib.parse.quote(vtt) if has_vtt else "")
         rows += (
             "<li class='gallery-card'>"
-            "<video controls preload='none' playsinline "
+            "<video controls preload='metadata' playsinline "
+            "disableRemotePlayback data-hls='/media/hls/%s' "
             "src='/media/file/%s'>%s</video>"
             "<div class='gallery-meta'><b>%s</b>"
             "<span>%s · %.1f Mio</span>"
             "<div class='gallery-actions'>"
             "<a href='/media/download/%s'>Télécharger</a>"
+            "<button type='button' class='cast-gallery' "
+            "data-name='%s'>Envoyer à la TV</button>"
+            "<span class='cast-state' aria-live='polite'></span>"
             "%s"
             "<form method='post' action='/media/delete' "
             "onsubmit=\"return confirm('Supprimer cette vidéo ?')\">"
@@ -4739,13 +4747,15 @@ def gallery_cards_html():
             "<input type='hidden' name='_sub' value='galerie'>"
             "<button>Supprimer</button></form>"
             "</div></div></li>"
-            % (quoted, track, html.escape(name), date,
-               st.st_size / 1048576, quoted, srt_link,
+            % (quoted, quoted, track, html.escape(name), date,
+               st.st_size / 1048576, quoted,
+               html.escape(name, quote=True), srt_link,
                html.escape(name, quote=True)))
     if not rows:
         return ("<p class='gallery-empty'>Aucune vidéo enregistrée "
                 "pour le moment.</p>")
-    return "<ul class='gallery-grid'>" + rows + "</ul>"
+    return ("<ul class='gallery-grid'>" + rows + "</ul>"
+            + GALLERY_SCRIPT)
 
 
 def gallery_page_html():
@@ -5375,7 +5385,24 @@ class Handler(BaseHTTPRequestHandler):
     def _send_file(self, fp, download=False, ctype="video/mp4",
                    head_only=False):
         size = os.path.getsize(fp)
+        st = os.stat(fp)
+        etag = '"%x-%x"' % (st.st_mtime_ns, size)
+        if self.headers.get("If-None-Match", "").strip() == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         parsed = parse_range(self.headers.get("Range", ""), size)
+        # Lecture par tranches de deux Mio : demarrage avant
+        # d'avoir recu tout le fichier. Telechargement libre.
+        if parsed is not None and ctype == "video/mp4" \
+                and not download:
+            start, end, code = parsed
+            if end - start + 1 > 2 * 1024 * 1024:
+                parsed = (start, start + 2 * 1024 * 1024 - 1, 206)
+            elif code == 200 and size > 2 * 1024 * 1024:
+                parsed = (0, 2 * 1024 * 1024 - 1, 206)
         if parsed is None:
             self.send_response(416)
             self.send_header("Content-Range", "bytes */%d" % size)
@@ -5385,6 +5412,8 @@ class Handler(BaseHTTPRequestHandler):
         start, end, code = parsed
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "private, max-age=86400")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
         if code == 206:
@@ -5401,7 +5430,7 @@ class Handler(BaseHTTPRequestHandler):
             f.seek(start)
             remaining = end - start + 1
             while remaining > 0:
-                chunk = f.read(min(65536, remaining))
+                chunk = f.read(min(262144, remaining))
                 if not chunk:
                     break
                 self.wfile.write(chunk)
@@ -5650,6 +5679,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/media":
             self._send(200, gallery_page_html())
             return
+        if path.startswith("/media/hls/"):
+            name = os.path.basename(urllib.parse.unquote(path))
+            fp = os.path.join(MEDIA, name)
+            if not name.endswith(".mp4") or \
+                    name.endswith(".part.mp4") or \
+                    not os.path.isfile(fp):
+                self._send(404, "absent")
+                return
+            text = media_hls.playlist(
+                fp, "/media/file/" + urllib.parse.quote(name))
+            if text is None:
+                self._send(404, "pas de HLS pour ce fichier")
+                return
+            self._send(200, text,
+                       "application/vnd.apple.mpegurl")
+            return
         if path.startswith("/media/view/") or \
                 path.startswith("/media/download/") or \
                 path.startswith("/media/file/"):
@@ -5667,6 +5712,8 @@ class Handler(BaseHTTPRequestHandler):
                            "<link rel='icon' type='image/x-icon' href='/favicon.ico'></head>"
                            "<body style='margin:0;background:#000'>"
                            "<video controls autoplay playsinline "
+                           "preload='metadata' disableRemotePlayback "
+                           "data-hls='/media/hls/" + name + "' "
                            "style='width:100vw;height:100vh' "
                            "src='/media/file/" + name + "'>"
                            + ("<track kind='subtitles' srclang='fr' "
@@ -5677,7 +5724,7 @@ class Handler(BaseHTTPRequestHandler):
                               os.path.isfile(os.path.join(
                                   MEDIA, name[:-4] + ".vtt"))
                               else "")
-                           + "</video>"
+                           + "</video>" + GALLERY_SCRIPT +
                            "</body></html>")
                 return
             self._send_file(
