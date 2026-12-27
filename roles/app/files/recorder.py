@@ -231,6 +231,9 @@ def subtitle_context(name, started):
     return ctx
 
 
+VTT_CUE_SETTINGS = "line:92% position:50% align:center"
+
+
 def _vtt_time(seconds):
     seconds = max(0.0, float(seconds))
     whole = int(seconds)
@@ -320,8 +323,9 @@ def build_vtt(ctx, duration, written, spoken=None):
         if pos < len(merged) and merged[pos][0] <= elapsed + 0.01:
             begin, finish, text, _ = merged[pos]
             pos += 1
-            cues.append("%s --> %s\n%s\n" % (
-                _vtt_time(elapsed), _vtt_time(finish), text))
+            cues.append("%s --> %s %s\n%s\n" % (
+                _vtt_time(elapsed), _vtt_time(finish),
+                VTT_CUE_SETTINGS, text))
             index += 1
             elapsed = finish
             continue
@@ -332,9 +336,9 @@ def build_vtt(ctx, duration, written, spoken=None):
         pages = _subtitle_pages(ctx, elapsed, duration, written)
         page = pages[page_no % len(pages)]
         page_no += 1
-        cues.append("%s --> %s\n%s\n%s\n" % (
+        cues.append("%s --> %s %s\n%s\n%s\n" % (
             _vtt_time(elapsed), _vtt_time(end),
-            page[0], page[1]))
+            VTT_CUE_SETTINGS, page[0], page[1]))
         index += 1
         elapsed = end
     return "WEBVTT\n\n" + "\n".join(cues)

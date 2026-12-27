@@ -182,6 +182,8 @@ assert "On décolle maintenant" in merged
 assert "Flux enregistré" in merged
 again = ia.merge_image_cues(merged, [(0, 4, "[image : un chien]")])
 assert again.count("[image : un chien]") == 1
+assert all(line.endswith("line:92% position:50% align:center")
+           for line in merged.splitlines() if " --> " in line)
 # Union entre modèles et cycles : rien ne s'efface, les mentions qui
 # se recouvrent fusionnent avec l'union des étiquettes.
 union = ia.merge_image_cues(

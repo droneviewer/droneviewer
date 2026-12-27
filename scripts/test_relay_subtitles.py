@@ -67,7 +67,7 @@ assert 'name="stream_key" type="password"' in admin
 assert "relay_key_placeholder" in admin
 assert "html.escape(relay_key" not in admin
 assert 'name="subtitles"' in admin
-assert "Sous-titres WebVTT (.vtt)" in admin
+assert "Sous-titres de contexte avec chaque segment" in admin
 # Enregistrement SD decoche par defaut ; le cocher active
 # d office les sous-titres, cote navigateur et cote serveur.
 assert recorder.load_config()["enabled"] is False
@@ -76,7 +76,7 @@ assert 'rec.get("enabled", False)' in admin
 assert 'id="recording-enabled"' in admin
 assert 'id="recording-subtitles"' in admin
 assert 'getElementById(&quot;recording-subtitles&quot;).checked=true' in admin
-assert '"subtitles": (get("enabled") == "1"' in admin
+assert '"subtitles": True' in admin
 
 # --- Sous-titres : boucle teletext de contexte ---
 ctx = {
@@ -90,7 +90,10 @@ ctx = {
     "viewers": 2,
 }
 vtt = recorder.build_vtt(ctx, 120, 45_000_000)
-assert vtt.startswith("WEBVTT\n\n00:00:00.000 --> 00:00:04.000\n")
+assert vtt.startswith("WEBVTT\n\n00:00:00.000 --> 00:00:04.000 "
+                      "line:92% position:50% align:center\n")
+assert all(line.endswith("line:92% position:50% align:center")
+           for line in vtt.splitlines() if " --> " in line)
 assert "25/12/2026" in vtt and "Heure 12:00:00" in vtt
 assert "plaine de jeux" in vtt and "avec pilote" in vtt
 assert "48.580000, 2.250000" in vtt
@@ -100,10 +103,10 @@ assert "a.rtmp.youtube.com" in vtt
 assert "42.0 °C" in vtt
 # La boucle revient a la premiere page et couvre tout le segment.
 assert vtt.count("droneviewer —") >= 4
-assert "00:01:56.000 --> 00:02:00.000" in vtt
+assert "00:01:56.000 --> 00:02:00.000 line:92%" in vtt
 # Segment court ferme tot : duree reelle, pas nominale.
 short = recorder.build_vtt(ctx, 9, 1_000_000)
-assert "00:00:08.000 --> 00:00:09.000" in short
+assert "00:00:08.000 --> 00:00:09.000 line:92%" in short
 assert "00:00:12,000" not in short
 # Sans session : coordonnees dites non renseignees, rien invente.
 ctx2 = dict(ctx, place="", pseudo="", lat=None, lon=None)

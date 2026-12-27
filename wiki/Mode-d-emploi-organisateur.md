@@ -171,7 +171,7 @@ le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouv
 
 *Galerie de l’administration : lecture, téléchargement de la vidéo et de ses sous-titres .vtt, suppression du segment fermé.*
 
-L’enregistrement SD est décoché par défaut. Le cocher active d’office les sous-titres WebVTT pour chaque segment.
+L’enregistrement SD est décoché par défaut. Le cocher active d’office les sous-titres WebVTT pour chaque segment. Les sous-titres sont placés en bas de l’image, centrés, dans le direct comme dans les galeries.
 
 La **post-production image** a son bloc repliable dédié, juste
 après **Enregistrement SD**.

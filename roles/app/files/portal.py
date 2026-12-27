@@ -1457,12 +1457,12 @@ class Handler(BaseHTTPRequestHandler):
                     return "%02d:%02d:%02d.%03d" % (
                         int(sec) // 3600, (int(sec) // 60) % 60,
                         int(sec) % 60, int(round((sec % 1) * 1000)) % 1000)
-                cues.append("%s --> %s\n%s\n" % (
+                cues.append("%s --> %s line:92%% position:50%% align:center\n%s\n" % (
                     _t(begin), _t(finish), cue["text"]))
         except Exception:
             cues = []
         if not cues:
-            cues.append("00:00:00.000 --> 00:02:00.000\n"
+            cues.append("00:00:00.000 --> 00:02:00.000 line:92% position:50% align:center\n"
                         "droneviewer — direct\n")
         self._send(200, "WEBVTT\n\n" + "\n".join(cues),
                    "text/vtt; charset=utf-8")

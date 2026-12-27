@@ -726,6 +726,9 @@ def fuse(samples, interval, class_labels=None, strong=STRONG):
     return cues
 
 
+VTT_CUE_SETTINGS = "line:92% position:50% align:center"
+
+
 def _vtt_seconds(text):
     parts = text.strip().split(":")
     try:
@@ -848,7 +851,8 @@ def merge_image_cues(vtt_text, cues):
     result.sort(key=lambda item: (item[0], item[1]))
     out = ["WEBVTT", ""]
     for begin, finish, text in result:
-        out.append("%s --> %s" % (_vtt_time(begin), _vtt_time(finish)))
+        out.append("%s --> %s %s" % (
+            _vtt_time(begin), _vtt_time(finish), VTT_CUE_SETTINGS))
         out.append(text)
         out.append("")
     return "\n".join(out)
