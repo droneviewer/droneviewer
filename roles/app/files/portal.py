@@ -36,6 +36,7 @@ CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
 ROOT = CONF["DV_PORTAL_DIR"]
 ANALYTICS_SOCK = CONF["DV_RUN_DIR"] + "/analytics.sock"
 ADMIN_ACTIVITY = CONF["DV_RUN_DIR"] + "/admin-activity"
+PORTAL_ACTIVITY = CONF["DV_RUN_DIR"] + "/portal-activity"
 # Whitelisted beacon fields only: analytics must never carry secrets.
 MAX_PROXY_BYTES = 65536  # formulaires admin/recovery et SDP WHEP
 BEACON_FIELDS = ("sid", "ev", "screen", "viewport", "dpr", "orient",
@@ -59,16 +60,25 @@ def parse_ua(ua):
             browser = name
             break
     return os_name, browser
-def touch_admin_activity():
-    """Pause immédiate de la post-production avant le relais admin."""
+def _touch_activity(path):
     try:
-        os.makedirs(os.path.dirname(ADMIN_ACTIVITY), exist_ok=True)
-        fd = os.open(ADMIN_ACTIVITY, os.O_CREAT | os.O_WRONLY, 0o666)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path, os.O_CREAT | os.O_WRONLY, 0o666)
         os.close(fd)
-        os.chmod(ADMIN_ACTIVITY, 0o666)
-        os.utime(ADMIN_ACTIVITY, None)
+        os.chmod(path, 0o666)
+        os.utime(path, None)
     except OSError:
         pass
+
+
+def touch_admin_activity():
+    """Pause immédiate de la post-production avant le relais admin."""
+    _touch_activity(ADMIN_ACTIVITY)
+
+
+def touch_portal_activity():
+    """Toute utilisation du portail suspend la post-production."""
+    _touch_activity(PORTAL_ACTIVITY)
 
 
 PROBES = ("/generate_204", "/gen_204", "/hotspot-detect.html",
@@ -1646,6 +1656,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(result), "application/json")
 
     def do_POST(self):
+        touch_portal_activity()
         path = self.path.split("?")[0]
         if path == "/admin" or path.startswith("/admin/"):
             self._proxy_admin()
@@ -1698,6 +1709,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(204, "", "text/plain")
 
     def do_GET(self):
+        touch_portal_activity()
         path = self.path.split("?")[0]
         if path == "/admin" or path.startswith("/admin/"):
             self._proxy_admin()

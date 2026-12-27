@@ -114,6 +114,21 @@ def append_batch(events, now=None):
                  "server_time_ms": int(now * 1000)}
 
 
+def append_image_cue(start, end, text, now=None):
+    """Mention d'image live, même file que la parole spectateur."""
+    now = time.time() if now is None else float(now)
+    text = clean_text(text)
+    if not text.startswith("[image :"):
+        return False
+    with _lock:
+        cues = [c for c in _read_cues() if c["end"] >= now - KEEP_SEC]
+        cues.append({"start": float(start),
+                     "end": max(float(end), float(start) + 0.5),
+                     "text": text})
+        _write_cues(cues)
+    return True
+
+
 def cues_between(start, end):
     """Phrases recues pendant le segment, dedupliquees.
 

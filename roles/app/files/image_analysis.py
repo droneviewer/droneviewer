@@ -2,16 +2,20 @@
 """Analyse d'image locale et post-production des vidéos.
 
 La post-production traite toutes les vidéos de la galerie avec tous
-les modèles et toutes leurs déclinaisons, par cycles complets, quand
-la carte est libre ou à charge constante, sans spectateur sur le
-direct, en priorité basse. Chaque nouveau cycle échantillonne les
+les modèles et toutes leurs déclinaisons, par cycles complets,
+uniquement quand la carte n'a aucune activité, en priorité basse.
+Ce temps d'inactivité remplace la veille : il sert à enrichir les
+sous-titres au lieu de rester inutilisé. Chaque nouveau cycle échantillonne les
 images à un autre instant. Après quatre cycles complets consécutifs
 sans changement des sous-titres, la vidéo est considérée comme
-traitée et sort définitivement des cycles suivants. Elle s'arrête dès
-qu'un spectateur arrive ou que la charge devient variable ; elle
-reprendra plus tard, elle n'est pas urgente. Le modèle rapide du
-direct est seulement retenu et réglable ici : aucun service
-d'analyse du direct ne tourne encore.
+traitée et sort définitivement des cycles suivants. Elle se suspend
+dès qu'une activité apparaît : administration, portail, flux,
+enregistrement, relais, démo, spectateur ou charge externe ; elle
+reprendra plus tard, elle n'est pas urgente. Pendant un vol,
+l'analyse live utilise seulement le modèle léger rapide, en
+priorité moindre que les spectateurs, et dépose ses mentions dans
+la même file que la transcription spectateur. Elle complète la
+post-production, elle ne la remplace pas.
 
 Modèles PP-PicoDet officiels PaddlePaddle/PaddleDetection (Apache-2.0)
 pour les objets COCO, plus Places365 ResNet18 (poids CSAILVision sous
@@ -35,6 +39,7 @@ import time
 import urllib.request
 
 import dvconfig
+import transcription
 
 CONF = dvconfig.CONF
 MEDIA = CONF["DV_MEDIA_DIR"]
@@ -46,8 +51,9 @@ DETECTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "image-detector-armhf")
 GO2RTC = ("127.0.0.1", dvconfig.get_int("DV_GO2RTC_PORT", 1984))
 MAX_TEMP_C = float(CONF.get("DV_IMAGE_ANALYSIS_MAX_TEMP_C", "70"))
-MAX_LOAD = float(CONF.get("DV_IMAGE_ANALYSIS_MAX_LOAD", "2"))
+MAX_LOAD = float(CONF.get("DV_IMAGE_ANALYSIS_MAX_LOAD", "0.35"))
 ADMIN_ACTIVITY = CONF["DV_RUN_DIR"] + "/admin-activity"
+PORTAL_ACTIVITY = CONF["DV_RUN_DIR"] + "/portal-activity"
 ADMIN_QUIET_SECONDS = 20
 THRESHOLD = 0.45
 STRONG = 0.75
@@ -209,11 +215,15 @@ def load_config():
     cfg["image_max_temp_c"] = bounded(
         "image_max_temp_c", MAX_TEMP_C, 50, 80, int)
     cfg["image_max_load"] = bounded(
-        "image_max_load", MAX_LOAD, 0.5, 3.5, float)
+        "image_max_load", MAX_LOAD, 0.1, 0.75, float)
     cfg["image_sample_scale"] = bounded(
         "image_sample_scale", 1.0, 0.5, 3.0, float)
-    cfg["image_pause_on_spectator"] = bool(
-        cfg.get("image_pause_on_spectator", True))
+    # Aucune activité n'est pas négociable : l'ancien réglage qui
+    # permettait de continuer malgré un spectateur est ignoré.
+    cfg["image_pause_on_spectator"] = True
+    cfg["image_live_enabled"] = bool(cfg.get("image_live_enabled", True))
+    cfg["recording_enabled"] = bool(cfg.get("enabled"))
+    cfg["recording_subtitles"] = bool(cfg.get("subtitles", True))
     return cfg
 
 
@@ -324,12 +334,11 @@ def admin_recent(cfg):
     return age is not None and age < cfg["image_admin_quiet_sec"]
 
 
-def spectators():
-    """Spectateurs du direct, ou None si l'API locale ne répond pas.
+def stream_activity():
+    """Activité du flux, ou None si l'API locale ne répond pas.
 
-    Les consommateurs WebRTC/HLS sont des spectateurs ; l'enregistreur
-    (MP4) et le relais ne le sont pas. API muette = incertain = on
-    n'analyse pas, le direct passe d'abord.
+    Producteur, spectateurs, enregistreur, relais et démo sont tous
+    une activité. API muette = incertain = on n'analyse pas.
     """
     try:
         conn = http.client.HTTPConnection(*GO2RTC, timeout=2)
@@ -339,66 +348,92 @@ def spectators():
     except Exception:
         return None
     stream = data.get(CONF["DV_STREAM_NAME"]) or {}
-    count = 0
-    for consumer in stream.get("consumers") or []:
-        fmt = str(consumer.get("format_name", "")).lower()
-        if any(k in fmt for k in ("webrtc", "hls", "mjpeg")):
-            count += 1
-    return count
+    producers = stream.get("producers") or []
+    consumers = stream.get("consumers") or []
+    if producers:
+        return "flux en cours"
+    if consumers:
+        return "%d consommateur(s) du flux" % len(consumers)
+    return ""
 
 
-_LOAD_SAMPLES = []
+def spectators():
+    """Compatibilité : nombre de consommateurs, ou None si incertain."""
+    activity = stream_activity()
+    if activity is None:
+        return None
+    match = re.match(r"(\d+)", activity)
+    return int(match.group(1)) if match else (1 if activity else 0)
 
 
-def constant_load(samples, max_range=0.75):
-    """Charge constante si les derniers relevés restent proches."""
-    recent = [value for _when, value in samples[-4:]]
-    return len(recent) < 3 or max(recent) - min(recent) <= max_range
+def _activity_age(path, now=None):
+    try:
+        stamp = os.stat(path).st_mtime
+    except OSError:
+        return None
+    return max(0.0, (time.time() if now is None else now) - stamp)
 
 
-def _record_load(load):
-    now = time.monotonic()
-    if not _LOAD_SAMPLES or now - _LOAD_SAMPLES[-1][0] >= 10:
-        _LOAD_SAMPLES.append((now, load))
-        del _LOAD_SAMPLES[:-8]
+def recent_activity(cfg):
+    """Administration ou portail utilisés récemment."""
+    if admin_recent(cfg):
+        return "administration prioritaire"
+    age = _activity_age(PORTAL_ACTIVITY)
+    if age is not None and age < cfg["image_admin_quiet_sec"]:
+        return "portail en cours d'utilisation"
+    return ""
+
+
+_IDLE_SINCE = None
 
 
 def idle_reason(for_start=True):
-    """Chaîne vide si la post-production peut tourner, sinon la raison.
+    """Chaîne vide seulement si la carte n'a aucune activité.
 
-    Au démarrage, la carte doit être libre ou à charge constante.
-    Pendant une vidéo, notre propre service ajoute environ un cœur :
-    le plafond est donc relevé, mais une charge devenue variable ou
-    un spectateur arrête le travail.
+    Au démarrage, l'inactivité doit durer le délai de silence réglé.
+    Pendant l'analyse, toute activité suspend immédiatement le
+    travail ; la charge admise tient compte de notre propre quota,
+    sans jamais autoriser une charge externe constante.
     """
+    global _IDLE_SINCE
     cfg = load_config()
     if not cfg.get("image_postproduction"):
+        _IDLE_SINCE = None
         return "post-production désactivée"
     temp = temperature()
-    if temp is not None and temp >= MAX_TEMP_C:
+    if temp is not None and temp >= cfg["image_max_temp_c"]:
+        _IDLE_SINCE = None
         return "carte chaude (%.0f °C)" % temp
-    count = spectators()
-    if count is None:
+    reason = recent_activity(cfg)
+    if reason:
+        _IDLE_SINCE = None
+        return reason
+    activity = stream_activity()
+    if activity is None:
+        _IDLE_SINCE = None
         return "état du direct incertain"
-    if count > 0:
-        return "%d spectateur(s) sur le direct" % count
+    if activity:
+        _IDLE_SINCE = None
+        return activity
     try:
         load = os.getloadavg()[0]
     except OSError:
+        load = 0.0
+    # Notre quota vaut au plus un demi-cœur. Au démarrage, aucun
+    # travail externe ne doit déjà occuper la carte.
+    limit = cfg["image_max_load"] if for_start else cfg["image_max_load"] + 0.65
+    if load >= limit:
+        _IDLE_SINCE = None
+        return "carte occupée"
+    if not for_start:
         return ""
-    _record_load(load)
-    if for_start:
-        if load >= cfg["image_max_load"]:
-            return "carte occupée"
-        if not constant_load(_LOAD_SAMPLES):
-            return "charge variable"
-    else:
-        if load >= cfg["image_max_load"] + 1.0:
-            return "carte occupée"
-        if not constant_load(_LOAD_SAMPLES, max_range=1.25):
-            return "charge variable"
+    now = time.monotonic()
+    if _IDLE_SINCE is None:
+        _IDLE_SINCE = now
+    remaining = cfg["image_admin_quiet_sec"] - (now - _IDLE_SINCE)
+    if remaining > 0:
+        return "en attente d'inactivité complète"
     return ""
-
 
 def ensure_model(model_id):
     """Modèle présent et vérifié, téléchargé une fois si besoin."""
@@ -850,7 +885,7 @@ class _PriorityWatchdog(threading.Thread):
     charge ; l'état des spectateurs est vérifié moins souvent.
     """
 
-    def __init__(self, cfg, processes):
+    def __init__(self, cfg, processes, live=False):
         super().__init__(daemon=True, name="image-priority")
         self.cfg = cfg
         self.processes = processes
@@ -859,6 +894,7 @@ class _PriorityWatchdog(threading.Thread):
         self.reason = ""
         self._spectator_reason = ""
         self._spectator_checked = 0.0
+        self.live = live
 
     def _pause_reason(self):
         if admin_recent(self.cfg):
@@ -870,23 +906,13 @@ class _PriorityWatchdog(threading.Thread):
             load = os.getloadavg()[0]
         except OSError:
             load = 0.0
-        if load >= self.cfg["image_max_load"] + 1.0:
+        if load >= self.cfg["image_max_load"] + 0.65:
             return "carte occupée"
-        if self.cfg["image_pause_on_spectator"]:
-            now = time.monotonic()
-            if now - self._spectator_checked >= 2.0:
-                self._spectator_checked = now
-                count = spectators()
-                if count is None:
-                    self._spectator_reason = "état du direct incertain"
-                elif count > 0:
-                    self._spectator_reason = (
-                        "%d spectateur(s) sur le direct" % count)
-                else:
-                    self._spectator_reason = ""
-            if self._spectator_reason:
-                return self._spectator_reason
-        return ""
+        now = time.monotonic()
+        if now - self._spectator_checked >= 1.0:
+            self._spectator_checked = now
+            self._spectator_reason = ("" if self.live else idle_reason(for_start=False))
+        return self._spectator_reason
 
     def _signal(self, sig):
         for proc in self.processes:
@@ -916,6 +942,113 @@ class _PriorityWatchdog(threading.Thread):
             self._signal(signal.SIGCONT)
             self.paused = False
         self.join(timeout=2)
+
+
+
+def _demo_active():
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", "droneviewer-demo.service"],
+            capture_output=True, text=True, timeout=3)
+        return result.stdout.strip() == "active"
+    except Exception:
+        return True
+
+
+def live_allowed(cfg):
+    return bool(cfg.get("image_live_enabled")
+                and cfg.get("recording_enabled")
+                and cfg.get("recording_subtitles")
+                and stream_activity() == "flux en cours"
+                and not _demo_active()
+                and not admin_recent(cfg)
+                and (temperature() or 0) < cfg["image_max_temp_c"])
+
+
+def _live_once(cfg):
+    """Une session live bornée, modèle léger, priorité moindre.
+
+    Échantillonne le flux local RTSP sans transcodage, une image
+    toutes les quatre secondes. Les mentions confirmées rejoignent
+    la file de transcription spectateur et donc le WebVTT du
+    segment fermé par l'enregistreur. Toute administration, chaleur
+    ou charge élevée suspend les processus ; la post-production
+    repassera ensuite avec tous les modèles.
+    """
+    model_id = cfg["image_live_model"]
+    model = MODELS[model_id]
+    width, height = model["width"], model["height"]
+    interval = max(4.0, float(model["interval"]))
+    model_path = ensure_model(model_id)
+    url = "rtsp://127.0.0.1:%d/%s" % (
+        dvconfig.get_int("DV_RTSP_PORT", 8554), CONF["DV_STREAM_NAME"])
+    filters = ("fps=1/%.3f,scale=%d:%d:force_original_aspect_ratio=decrease,"
+               "pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgr24"
+               % (interval, width, height, width, height))
+    extract = subprocess.Popen(
+        ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
+         "-filter_threads", "1", "-rtsp_transport", "tcp",
+         "-skip_frame", "nokey", "-i", url, "-vf", filters,
+         "-f", "rawvideo", "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    detector = subprocess.Popen(
+        [DETECTOR, model_path, str(width), str(height),
+         str(model["threshold"]), model["kind"]],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True)
+    watchdog = _PriorityWatchdog(cfg, (extract, detector), live=True)
+    watchdog.start()
+    samples = []
+    started = time.time()
+    try:
+        while live_allowed(load_config()):
+            frame = extract.stdout.read(width * height * 3)
+            if len(frame) < width * height * 3:
+                break
+            detector.stdin.buffer.write(frame)
+            detector.stdin.buffer.flush()
+            line = detector.stdout.readline()
+            if not line:
+                break
+            found = {}
+            for item in json.loads(line):
+                class_id = int(item.get("class", -1))
+                if class_id in model["classes"]:
+                    found[class_id] = max(found.get(class_id, 0.0),
+                                          float(item.get("score", 0.0)))
+            now = time.time()
+            samples.append((now - started, found))
+            # Confirmation comme en post-production, mais émission
+            # immédiate dans la file commune avec la parole.
+            for begin, finish, text in fuse(
+                    samples[-3:], interval, model["classes"],
+                    model["strong"]):
+                if finish >= now - started - interval:
+                    transcription.append_image_cue(
+                        started + begin, started + finish, text)
+            samples = samples[-4:]
+    finally:
+        watchdog.close()
+        for proc in (extract, detector):
+            try:
+                proc.kill(); proc.wait(timeout=5)
+            except Exception:
+                pass
+
+
+def _live_loop():
+    while True:
+        try:
+            cfg = load_config()
+            if live_allowed(cfg):
+                log("analyse live", cfg["image_live_model"],
+                    "priorité moindre que les spectateurs")
+                _live_once(cfg)
+            else:
+                time.sleep(5)
+        except Exception as exc:
+            log("analyse live en pause", type(exc).__name__)
+            time.sleep(15)
 
 
 def analyse_video_detailed(name, cfg, force=False, model_id=None,
@@ -1101,6 +1234,8 @@ def main(argv):
     except (AttributeError, OSError):
         pass
     state = load_state()
+    threading.Thread(target=_live_loop, daemon=True,
+                     name="image-live").start()
     log("started, media", MEDIA)
     while True:
         cfg = load_config()

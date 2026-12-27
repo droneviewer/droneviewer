@@ -31,9 +31,8 @@ assert ia.DEFAULT_LIVE_MODEL == "picodet-xs-320"
 assert ia.DEFAULT_POSTPRODUCTION_MODEL == "picodet-s-320"
 assert "direct rapide" in ia.MODELS["picodet-xs-320"]["label"]
 assert "post-production" in ia.MODELS["picodet-s-416"]["label"]
-# Charge constante : petits écarts acceptés, saut refusé.
-assert ia.constant_load([(0, 0.4), (10, 0.6), (20, 0.5)])
-assert not ia.constant_load([(0, 0.4), (10, 0.5), (20, 1.8)])
+# Inactivité complète : aucun modèle filtré, même le plus lent.
+assert "places365-resnet18" in ia.POSTPRODUCTION_MODELS
 # Cycles : chaque cycle échantillonne à une autre phase.
 assert [ia.sampling_phase(c) for c in range(1, 9)] == [
     0.0, 0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875]
@@ -200,6 +199,7 @@ cfg = ia.load_config()
 assert cfg["image_unchanged_cycles"] == 4
 assert cfg["image_admin_quiet_sec"] == 20
 assert cfg["image_pause_on_spectator"] is True
+assert cfg["image_max_load"] <= 0.75
 # Administration récente = post-production en pause.
 with tempfile.TemporaryDirectory() as tmp:
     old_activity = ia.ADMIN_ACTIVITY
@@ -226,7 +226,8 @@ for needle in ('id="postproduction">Post-production image',
                'name="image_admin_quiet_sec"',
                'name="image_max_temp_c"',
                'name="image_max_load"',
-               'name="image_pause_on_spectator"',
+               'remplace la veille',
+               'Toute activité suspend',
                'value="reset"',
                "{post_image_live_model_options}",
                "{post_image_status}", "_image_model_choice",
@@ -242,6 +243,7 @@ portal = open(os.path.join(os.path.dirname(__file__), "..", "roles",
                            "app", "files", "portal.py"),
               encoding="utf-8").read()
 assert "touch_admin_activity()" in portal
+assert "touch_portal_activity()" in portal
 assert "timeout=30" in portal
 
 # Service séparé en priorité basse, paquets et installation cohérents.

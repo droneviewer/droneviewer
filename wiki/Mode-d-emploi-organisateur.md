@@ -174,11 +174,17 @@ le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouv
 L’enregistrement SD est décoché par défaut. Le cocher active d’office les sous-titres WebVTT pour chaque segment.
 
 La **post-production image** a son bloc repliable dédié, juste
-après **Enregistrement SD**. Elle passe sur toutes les vidéos de la
+après **Enregistrement SD**.
+
+Le principe est simple : **la post-production remplace la veille**.
+Quand la carte n’a aucune activité, son temps libre sert à enrichir
+les sous-titres, y compris avec les modèles les plus lents et les
+plus consommateurs. Dès qu’une activité apparaît, elle se suspend ;
+l’accès à l’administration reste prioritaire et préservé. Elle passe sur toutes les vidéos de la
 galerie, anciennes et importées comprises, y compris celles sans
 sous-titres, avec tous les modèles et toutes leurs déclinaisons.
-Quand la carte est libre ou à charge constante, par exemple la nuit,
-sans spectateur sur le direct et sans surchauffe, un service en
+Uniquement quand la carte n’a aucune activité, par exemple la nuit,
+sans flux, spectateur, portail, administration ni surchauffe, un service en
 priorité basse échantillonne quelques images de chaque vidéo et y
 cherche personne, vélo, voiture, moto, avion, bus, train, camion,
 bateau, banc, oiseau, chat, chien, cheval, mouton, vache, et aussi
@@ -191,9 +197,7 @@ n'existait pas, sans écraser les phrases transcrites par les
 spectateurs et sans effacer ce qu'un autre modèle avait trouvé.
 L'administration est toujours prioritaire : dès qu'elle est
 ouverte ou utilisée, l'analyse est suspendue immédiatement et ne
-reprend qu'après le délai de silence réglé dans le bloc. Un
-spectateur sur le direct, une charge élevée ou une carte chaude
-la mettent aussi en pause ; elle reprendra plus tard sans perdre
+reprend qu'après le délai de silence réglé dans le bloc. Toute activité la met aussi en pause : flux, enregistrement, relais, démo, spectateur, portail, charge externe ou carte chaude ; elle reprendra plus tard sans perdre
 les images déjà échantillonnées.
 
 Le travail avance par cycles complets : un cycle, pour une vidéo,
@@ -208,13 +212,12 @@ compteur repart à zéro. Une nouvelle vidéo entre au premier cycle,
 même si les anciennes en sont déjà plus loin. L'état des cycles est
 conservé sur la carte, donc un arrêt brutal ne fait pas repartir le
 travail de zéro. Le bloc règle aussi la finesse
-d'échantillonnage, la pause après administration, la température
-et la charge maximales, la pause sur spectateur, et permet de
+d'échantillonnage, le silence complet avant reprise, la température
+et la charge externe maximales, et permet de
 relancer tous les cycles, y compris les vidéos traitées.
 
 Pour un direct rapide, seul **PP-PicoDet-XS 320** est retenu dans la
-liste déroulante, le plus léger ; ce réglage est préparé, mais
-l'analyse du direct n'est pas encore activée. En post-production,
+liste déroulante, le plus léger ; l'analyse live l'utilise pendant le vol, en priorité moindre que les spectateurs, et dépose ses mentions dans la même file que la transcription spectateur. En post-production,
 tous passent à chaque cycle : **XS 320** le plus léger, **S 320**
 l'équilibré, **XS 416** pour les petits sujets et **S 416** le plus
 précis mais plus lent, plus **Places365 ResNet18** pour les scènes

@@ -193,8 +193,14 @@ barre ne fait jamais : elle affiche alors « prêt », le nombre
 d'appareils liés, la visibilité, les erreurs du contrôleur et
 l'activité en événements par minute, relevés dans les compteurs
 du noyau. Quand un appareil est lié, la jauge devient le signal
-réel du lien le plus faible, en dBm et en pourcentage, orange
-sous 60 % et rouge sous 35 % comme le Wi-Fi. Bluetooth est rouge
+réel du lien le plus faible, lu sur le lien déjà tenu, sans
+scan. Sur un lien Bluetooth classique, le contrôleur ne donne
+pas un niveau en dBm mais l'écart à sa plage de réception
+idéale : zéro veut dire « dans la plage idéale », pas « aucun
+signal », un écart négatif dit de combien de dB le lien est
+sous la plage. Le pourcentage en est déduit, 80 % dans la
+plage, orange sous 60 % et rouge sous 35 % comme le Wi-Fi, et
+le panneau déplié dit l'écart en toutes lettres. Bluetooth est rouge
 s'il est bloqué, absent ou arrêté, orange s'il n'est plus visible
 ou connectable, ou si des erreurs nouvelles apparaissent. Aucune
 adresse ni aucun nom d'appareil n'est affiché ni conservé.

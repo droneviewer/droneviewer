@@ -131,12 +131,10 @@ Le prototype de référence sait notamment :
   transcription de la parole captée autour du pilote, souvenir
   collectif de la session, encore en balbutiements best efforts ;
   l’opérateur peut aussi cocher une post-production image locale :
-  quand la carte est libre ou à charge constante, sans spectateur et
-  en priorité basse, elle analyse les vidéos de la galerie et ajoute
+  uniquement quand la carte n’a aucune activité, en priorité basse, elle analyse les vidéos de la galerie et ajoute
   aux sous-titres les objets et scènes reconnus sur la carte
   (personne, vélo, voiture, chat, chien, maison, château, immeuble,
-  village, forêt, champ…), avec des modèles légers séparés pour un
-  direct rapide et pour la post-production ; les arbres et buissons
+  village, forêt, champ…), avec un modèle léger rapide en direct, priorité moindre que les spectateurs, et tous les modèles en post-production, qui n'est pas remplacée ; les arbres et buissons
   sont reconnus au niveau de la scène (forêt, verger, parc, jardin),
   pas isolément ;
   lorsque l’application de vol envoie une bande son, elle est conservée dans

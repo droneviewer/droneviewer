@@ -4182,9 +4182,9 @@ if(e.persisted)location.reload();}});</script>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Enregistrer le flux en tâche de fond</label><br>
-<label><input type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres WebVTT (.vtt) de contexte avec chaque segment</label><br>
-<label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même fichier WebVTT</label><br>
-<label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
+<label><input type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres de contexte avec chaque segment</label><br>
+<label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur</label><br>
+<label><input type="checkbox" name="image_ai_enrichment" value="1"{rec_ai_checked}> Enrichissement des sous-titres par IA locale, en direct et en post-production</label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
 <button>Enregistrer les réglages</button></form>
@@ -4192,15 +4192,16 @@ if(e.persisted)location.reload();}});</script>
 </details>
 <details class="card" style="order:{ord_post}"><summary id="postproduction">Post-production image <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <p>État : <b>{post_image_status}</b></p>
+<p>Le temps sans activité remplace la veille : tous les modèles, même les plus lents, enrichissent les sous-titres. Toute activité suspend l’analyse ; l’administration reste prioritaire.</p>
 <form method="post" action="/image-postproduction">
 <label><input type="checkbox" name="image_postproduction" value="1"{post_image_checked}> Analyser toutes les vidéos, tous les modèles, par cycles</label><br>
+<label><input type="checkbox" name="image_live_enabled" value="1"{post_live_checked}> Analyse live pendant le vol, priorité moindre que les spectateurs</label><br>
 <label>Modèle direct rapide <select name="image_live_model">{post_image_live_model_options}</select></label><br>
 <label>Cycles sans changement avant « traitée » <input name="image_unchanged_cycles" type="number" min="1" max="12" value="{post_unchanged_cycles}"></label><br>
 <label>Échantillonnage <select name="image_sample_scale"><option value="2"{post_sample_light}>Léger — une image deux fois moins souvent</option><option value="1"{post_sample_normal}>Normal</option><option value="0.5"{post_sample_fine}>Fin — une image deux fois plus souvent</option></select></label><br>
-<label>Pause après administration (secondes) <input name="image_admin_quiet_sec" type="number" min="5" max="300" value="{post_admin_quiet_sec}"></label><br>
+<label>Silence complet avant reprise (secondes) <input name="image_admin_quiet_sec" type="number" min="5" max="300" value="{post_admin_quiet_sec}"></label><br>
 <label>Température maximale (°C) <input name="image_max_temp_c" type="number" min="50" max="80" value="{post_max_temp_c}"></label><br>
-<label>Charge maximale au démarrage <input name="image_max_load" type="number" min="0.5" max="3.5" step="0.5" value="{post_max_load}"></label><br>
-<label><input type="checkbox" name="image_pause_on_spectator" value="1"{post_pause_spectator_checked}> Pause dès qu'un spectateur regarde le direct</label><br>
+<label>Charge externe maximale <input name="image_max_load" type="number" min="0.1" max="0.75" step="0.05" value="{post_max_load}"></label><br>
 <button>Enregistrer la post-production</button></form>
 <form method="post" action="/image-postproduction" onsubmit="return confirm('Relancer les cycles de toutes les vidéos, y compris les vidéos traitées ?')">
 <input type="hidden" name="action" value="reset">
@@ -4855,6 +4856,7 @@ def _image_settings(rec):
     return {
         "enabled": bool(rec.get("image_postproduction",
                                 rec.get("image_analysis"))),
+        "live_enabled": bool(rec.get("image_live_enabled", True)),
         "live_model": _image_model_choice(
             rec.get("image_live_model"), "live"),
         "unchanged_cycles": bounded(
@@ -4862,7 +4864,7 @@ def _image_settings(rec):
         "admin_quiet_sec": bounded(
             "image_admin_quiet_sec", 20, 5, 300, int),
         "max_temp_c": bounded("image_max_temp_c", 70, 50, 80, int),
-        "max_load": bounded("image_max_load", 2.0, 0.5, 3.5, float),
+        "max_load": bounded("image_max_load", 0.35, 0.1, 0.75, float),
         "sample_scale": bounded(
             "image_sample_scale", 1.0, 0.5, 3.0, float),
         "pause_on_spectator": bool(
@@ -6000,10 +6002,12 @@ class Handler(BaseHTTPRequestHandler):
             rec_subtitles_checked=(" checked"
                                    if rec.get("subtitles", True)
                                    or rec.get("enabled") else ""),
+            rec_ai_checked=(" checked" if (rec.get("image_live_enabled", True) or rec.get("image_postproduction")) else ""),
             rec_transcription_checked=(
                 " checked" if rec.get("transcription_browser")
                 else ""),
             post_image_checked=" checked" if post["enabled"] else "",
+            post_live_checked=(" checked" if post["live_enabled"] else ""),
             post_image_live_model_options=_image_model_options(
                 post["live_model"], "live"),
             post_image_status=_image_analysis_status(),
@@ -6018,8 +6022,6 @@ class Handler(BaseHTTPRequestHandler):
             post_admin_quiet_sec=post["admin_quiet_sec"],
             post_max_temp_c=post["max_temp_c"],
             post_max_load=post["max_load"],
-            post_pause_spectator_checked=(
-                " checked" if post["pause_on_spectator"] else ""),
             rec_quota=rec.get("quota_gb", 0),
             rec_max=rec.get("max_videos", 50),
             rec_seg=rec.get("segment_sec", 120),
@@ -6345,6 +6347,12 @@ class Handler(BaseHTTPRequestHandler):
                               or get("subtitles") == "1"),
                 "transcription_browser":
                     get("transcription_browser") == "1",
+                "image_live_enabled":
+                    get("image_ai_enrichment") == "1",
+                "image_postproduction":
+                    get("image_ai_enrichment") == "1",
+                "image_analysis":
+                    get("image_ai_enrichment") == "1",
                 "quota_gb": quota,
                 "max_videos": max(1, int(get("max_videos") or 50)),
                 "segment_sec": max(15, min(300,
@@ -6369,6 +6377,7 @@ class Handler(BaseHTTPRequestHandler):
                 cfg.update({
                     "image_analysis": enabled,
                     "image_postproduction": enabled,
+                    "image_live_enabled": get("image_live_enabled") == "1",
                     "image_live_model": _image_model_choice(
                         get("image_live_model"), "live"),
                     # Tous les modèles passent à chaque cycle.
@@ -6387,9 +6396,8 @@ class Handler(BaseHTTPRequestHandler):
                     "image_max_temp_c": bounded(
                         "image_max_temp_c", 70, 50, 80, int),
                     "image_max_load": bounded(
-                        "image_max_load", 2.0, 0.5, 3.5, float),
-                    "image_pause_on_spectator":
-                        get("image_pause_on_spectator") == "1",
+                        "image_max_load", 0.35, 0.1, 0.75, float),
+                    "image_pause_on_spectator": True,
                 })
                 save(RECORDING, cfg, 0o644)
                 self._flash_msg = "Réglages de post-production enregistrés."

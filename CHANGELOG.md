@@ -40,7 +40,7 @@ d'usage réels — voir le processus de release dans le wiki.
 - Analyse d’image locale et post-production des vidéos de la
   galerie, cochée dans Enregistrement SD. File des vidéos anciennes
   et importées, travail quand la carte est libre ou à charge
-  constante, sans spectateur, en priorité basse ; mentions fusionnées
+  complète, en priorité basse ; mentions fusionnées
   dans le WebVTT, créé si absent. Listes déroulantes séparées :
   XS 320 seul retenu pour un direct rapide, S 320, XS 416 et S 416
   pour la post-production selon leur spécialité.
