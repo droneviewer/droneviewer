@@ -75,6 +75,17 @@ def test_gallery():
             assert ".part.mp4" not in cards
             assert "Télécharger" in cards and "Supprimer" in cards
             assert "name='_sub' value='galerie'" in cards
+            # Meme agrément que la galerie publique : la carte
+            # admin nait masquee, donc son lecteur ne charge la
+            # premiere image que lorsqu'elle devient visible.
+            assert "preload='none'" in cards
+            assert "data-src='/media/file/" in cards
+            assert " src='/media/file/" not in cards
+            assert "IntersectionObserver" in cards
+            assert 'rootMargin:"200px 0px"' in cards
+            assert "v.preload = \"metadata\"" in cards
+            assert "class='cast-gallery'" in cards
+            assert "class='gallery-delete'" in cards
             page = admin.gallery_page_html()
             assert "background:#0b0f14" in page
             assert "Admin · Direct · Galerie" in page
