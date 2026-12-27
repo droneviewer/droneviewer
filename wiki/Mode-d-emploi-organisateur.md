@@ -147,7 +147,7 @@ elle est connue.
 
 *Administration pendant un flux de test généré ; adresses et nom du réseau client masqués.*
 
-La barre de statut, plaquée en haut de l'écran, se déplie au doigt pour libeller processeur, mémoire, charge, carte SD, diffusion, Bluetooth, Wi-Fi et batterie. La tuile Wi-Fi dépliée nomme le SSID auquel la carte est cliente et le SSID du point d'accès qu'elle émet, selon le mode en cours. ON AIR n'y paraît que pendant un flux ou une démo ; la batterie reste « non mesurée » tant qu'aucune jauge ni calibration ne la mesure.
+La barre de statut, plaquée en haut de l'écran, se déplie au doigt pour libeller processeur, mémoire, charge, carte SD, diffusion, Bluetooth, Wi-Fi et batterie. Dans l'administration seulement, toucher une tuile dépliée ouvre l'onglet et déplie le bloc correspondant ; dans le portail public, les tuiles restent informatives. Le bloc **Alimentation** de l'onglet Système déclare la capacité de la batterie externe en mAh, 5 000 par défaut ; l'alimentation USB depuis une tablette ou un ordinateur viendra ultérieurement. La tuile Wi-Fi dépliée nomme le SSID auquel la carte est cliente et le SSID du point d'accès qu'elle émet, selon le mode en cours. ON AIR n'y paraît que pendant un flux ou une démo ; la batterie reste « non mesurée » tant qu'aucune jauge ni calibration ne la mesure.
 
 ![Barre de statut dépliée pendant un flux de test](images/barre-statut-depliee.jpg)
 

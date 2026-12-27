@@ -90,7 +90,12 @@ background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
 border-radius:.7rem;padding:.55rem .7rem;min-height:3.4rem}
 .dv-status-tile .dv-status-icon{font-size:1.7rem}
 .dv-status-tile b{display:block;font-size:.92rem}
-.dv-status-tile span span{color:#a9bfd2;font-size:.85rem;font-weight:600}
+.dv-status-tile span span{display:block;color:#a9bfd2;font-size:.85rem;
+font-weight:600;white-space:pre-line}
+.dv-status-tile-link{cursor:pointer}
+.dv-status-tile-link:hover{border-color:rgba(255,255,255,.38)}
+.dv-status-tile-link:focus-visible{outline:2px solid #7db8ff;
+outline-offset:2px}
 .dv-status-close{display:block;margin:.65rem auto 0;padding:.45rem 1.1rem;
 border:1px solid rgba(255,255,255,.35);border-radius:999px;
 background:none;color:inherit;font:inherit;cursor:pointer}
@@ -178,24 +183,17 @@ def settings():
     }
 
 
-def save_settings(enabled, refresh, display, hide_after):
-    """Persiste les quatre reglages sans toucher aux autres lignes."""
-    refresh = int(refresh)
-    if refresh not in REFRESH_CHOICES:
-        raise ValueError("actualisation inconnue")
-    if display not in DISPLAY_CHOICES:
-        raise ValueError("affichage inconnu")
-    hide_after = max(3, min(60, int(hide_after)))
-    values = [
-        ("DV_STATUS_BAR_ENABLED", "1" if enabled else "0",
-         "barre de statut portail/admin : 1 affichee, 0 masquee"),
-        ("DV_STATUS_BAR_REFRESH_SEC", str(refresh),
-         "actualisation barre de statut : 30, 60 ou 2 temps reel deconseille"),
-        ("DV_STATUS_BAR_DISPLAY", display,
-         "barre de statut : persistent ou auto masquage"),
-        ("DV_STATUS_BAR_HIDE_SEC", str(hide_after),
-         "masquage automatique barre de statut, secondes"),
-    ]
+def battery_capacity_mah():
+    """Capacité déclarée par l'opérateur, 5 000 mAh par défaut."""
+    try:
+        capacity = int(_setting("DV_BATTERY_CAPACITY_MAH", "5000"))
+    except (TypeError, ValueError):
+        capacity = 5000
+    return max(100, min(100000, capacity))
+
+
+def _save_operator_values(values):
+    """Persiste des clés opérateur sans toucher aux autres lignes."""
     path = CONF["DV_OPERATOR_CONF_FILE"]
     try:
         with open(path) as f:
@@ -225,7 +223,39 @@ def save_settings(enabled, refresh, display, hide_after):
         pass
     with _lock:
         _cache["ts"] = 0.0
+
+
+def save_settings(enabled, refresh, display, hide_after):
+    """Persiste les quatre réglages de la barre de statut."""
+    refresh = int(refresh)
+    if refresh not in REFRESH_CHOICES:
+        raise ValueError("actualisation inconnue")
+    if display not in DISPLAY_CHOICES:
+        raise ValueError("affichage inconnu")
+    hide_after = max(3, min(60, int(hide_after)))
+    _save_operator_values([
+        ("DV_STATUS_BAR_ENABLED", "1" if enabled else "0",
+         "barre de statut portail/admin : 1 affichee, 0 masquee"),
+        ("DV_STATUS_BAR_REFRESH_SEC", str(refresh),
+         "actualisation barre de statut : 30, 60 ou 2 temps reel deconseille"),
+        ("DV_STATUS_BAR_DISPLAY", display,
+         "barre de statut : persistent ou auto masquage"),
+        ("DV_STATUS_BAR_HIDE_SEC", str(hide_after),
+         "masquage automatique barre de statut, secondes"),
+    ])
     return settings()
+
+
+def save_battery_capacity(capacity_mah):
+    """Persiste la capacité déclarée, sans inventer de jauge."""
+    capacity = int(capacity_mah)
+    if not 100 <= capacity <= 100000:
+        raise ValueError("capacité batterie hors limites")
+    _save_operator_values([
+        ("DV_BATTERY_CAPACITY_MAH", str(capacity),
+         "capacité déclarée de la batterie externe, mAh"),
+    ])
+    return battery_capacity_mah()
 
 
 def _read(path):
@@ -526,7 +556,13 @@ def _bluetooth(previous=None):
             "_state": state}
 
 def _battery():
-    """Jauge reelle si le materiel en expose une, sinon inconnu."""
+    """Jauge reelle si le materiel en expose une, sinon inconnu.
+
+    La capacité déclarée dans Admin Système Alimentation est
+    rappelée telle quelle ; elle ne devient jamais un pourcentage
+    inventé sans jauge ni calibration.
+    """
+    capacity_mah = battery_capacity_mah()
     base = "/sys/class/power_supply"
     try:
         names = sorted(os.listdir(base))
@@ -543,9 +579,12 @@ def _battery():
         except ValueError:
             percent = None
         return {"percent": percent, "measured": percent is not None,
+                "capacity_mah": capacity_mah,
                 "detail": status or "jauge matérielle"}
     return {"percent": None, "measured": False,
-            "detail": "non mesurée, calibration à venir"}
+            "capacity_mah": capacity_mah,
+            "detail": "non mesurée · %s mAh déclarés"
+                      % f"{capacity_mah:,}".replace(",", " ")}
 
 
 def _disk():
@@ -571,8 +610,9 @@ def _disk():
         return {"percent": percent,
                 "free_gb": round(free / 1e9, 1),
                 "total_gb": round(total / 1e9, 1),
-                "detail": "%.0f %% occupé, %.1f Go libres sur %.1f Go"
-                          % (percent, free / 1e9, total / 1e9)}
+                "detail": ("%.0f %% occupé · %.1f Go libres sur %.1f Go"
+                           % (percent, free / 1e9, total / 1e9)
+                           ).replace(".", ",")}
     return {"percent": None, "free_gb": None, "total_gb": None,
             "detail": "occupation inconnue"}
 
@@ -674,11 +714,17 @@ def payload():
         return dict(data)
 
 
-def script(endpoint):
-    """Script autonome, sans bibliotheque, borné par le reglage."""
+def script(endpoint, admin_links=False):
+    """Script autonome, sans bibliotheque, borné par le reglage.
+
+    admin_links n'est vrai que dans l'administration : chaque
+    tuile dépliée y renvoie alors au bloc correspondant, ouvert.
+    Le portail public garde des tuiles purement informatives.
+    """
     return """
 <script>(function(){
 var bar=document.getElementById('dvStatusbar');if(!bar)return;
+var adminLinks=%r;
 var timer=null,hideTimer=null,current=null;
 function set(id,text,title,dim){var e=document.getElementById(id);if(!e)return;
 e.lastElementChild.textContent=text;if(title)e.title=title;
@@ -713,6 +759,38 @@ setOpen(dy>0);setTimeout(function(){dragged=false;},50);}}
 el.addEventListener('pointerdown',dragStart);
 el.addEventListener('pointerup',dragEnd);
 el.addEventListener('pointercancel',function(){dragY=null;});});
+if(adminLinks){
+var targets={
+dvDetailCpu:['systeme','services','Services techniques'],
+dvDetailRam:['systeme','services','Services techniques'],
+dvDetailLoad:['systeme','services','Services techniques'],
+dvDetailDisk:['direct','enregistrement','Enregistrement SD'],
+dvDetailOnAir:['direct','now-playing','Now playing'],
+dvDetailBt:['systeme','motdepasse',"Accès à l'administration"],
+dvDetailWifi:['direct','mode','Mode Wi-Fi'],
+dvDetailBattery:['systeme','alimentation','Alimentation']};
+Object.keys(targets).forEach(function(detailId){
+var detailEl=document.getElementById(detailId);
+var tile=detailEl&&detailEl.closest('.dv-status-tile');
+if(!tile)return;
+var target=targets[detailId];
+tile.classList.add('dv-status-tile-link');
+tile.setAttribute('role','button');
+tile.setAttribute('tabindex','0');
+tile.title='Ouvrir le bloc '+target[2];
+tile.setAttribute('aria-label','Ouvrir le bloc '+target[2]);
+function go(){if(dragged)return;setOpen(false);
+if(window.dvGo){window.dvGo(target[0],target[1]);
+var summary=document.getElementById(target[1]);
+if(summary)setTimeout(function(){
+summary.scrollIntoView({block:'start'});
+if(summary.focus)summary.focus({preventScroll:true});},60);}
+else location.href=(location.pathname.indexOf('/admin')===0?
+'/admin':'/')+'#'+target[1];}
+tile.addEventListener('click',function(e){
+e.stopPropagation();go();});
+tile.addEventListener('keydown',function(e){
+if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});});}
 bar.addEventListener('click',function(e){
 if(dragged||e.target===toggle)return;setOpen(!isOpen());});
 document.addEventListener('keydown',function(e){
@@ -728,6 +806,14 @@ function highGood(v,warn,bad){if(v===null||v===undefined)return '';
 return v<=bad?'dv-bad':(v<=warn?'dv-warn':'dv-ok');}
 function detail(id,text){var e=document.getElementById(id);
 if(e)e.textContent=text;}
+function goNum(v){return Number(v).toFixed(1).replace('.',',');}
+function diskDetail(disk){
+if(!disk||disk.percent===null||disk.percent===undefined||
+disk.free_gb===null||disk.free_gb===undefined||
+disk.total_gb===null||disk.total_gb===undefined)
+return (disk&&disk.detail)||'Occupation inconnue';
+return Math.round(disk.percent)+' %% occupé\n'+
+goNum(disk.free_gb)+' Go libres sur '+goNum(disk.total_gb)+' Go';}
 
 function apply(d){current=d;if(!d.enabled){setOpen(false);bar.hidden=true;
 document.body.classList.remove('dv-statusbar-on');return;}
@@ -750,7 +836,7 @@ var bat=d.battery||{};set('dvStatusBattery',pct(bat.percent),
 'Batterie '+(bat.detail||'non mesurée'),!bat.measured);
 detail('dvDetailCpu',pct(d.cpu_percent)+' utilisé');
 detail('dvDetailRam',pct(d.ram_percent)+' utilisée');
-detail('dvDetailDisk',disk.detail||'Occupation inconnue');
+detail('dvDetailDisk',diskDetail(disk));
 detail('dvDetailLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2)+' sur 1 minute');
 detail('dvDetailOnAir',d.on_air?
@@ -759,7 +845,7 @@ detail('dvDetailBt',bt.detail||(bt.active?'Actif':'Inactif'));
 detail('dvDetailWifi',pct(wifi.percent)+
 ((wifi.detail_expanded||wifi.detail)?' — '+(wifi.detail_expanded||wifi.detail):''));
 detail('dvDetailBattery',bat.measured?pct(bat.percent):
-'Non mesurée pour le moment');
+(bat.detail||'Non mesurée pour le moment'));
 level('dvStatusCpu',lowGood(d.cpu_percent,60,85));
 level('dvDetailCpu',lowGood(d.cpu_percent,60,85));
 level('dvStatusRam',lowGood(d.ram_percent,70,90));
@@ -788,4 +874,4 @@ timer=setTimeout(poll,Math.max(2,d.refresh_sec||30)*1000);})
 .catch(function(){clearTimeout(timer);timer=setTimeout(poll,30000);});}
 poll();})();
 </script>
-""" % endpoint
+""" % (bool(admin_links), endpoint)

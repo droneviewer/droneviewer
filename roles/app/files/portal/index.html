@@ -2107,6 +2107,14 @@ function highGood(v,warn,bad){if(v===null||v===undefined)return '';
 return v<=bad?'dv-bad':(v<=warn?'dv-warn':'dv-ok');}
 function detail(id,text){var e=document.getElementById(id);
 if(e)e.textContent=text;}
+function goNum(v){return Number(v).toFixed(1).replace('.',',');}
+function diskDetail(disk){
+if(!disk||disk.percent===null||disk.percent===undefined||
+disk.free_gb===null||disk.free_gb===undefined||
+disk.total_gb===null||disk.total_gb===undefined)
+return (disk&&disk.detail)||'Occupation inconnue';
+return Math.round(disk.percent)+' % occupé\n'+
+goNum(disk.free_gb)+' Go libres sur '+goNum(disk.total_gb)+' Go';}
 
 function apply(d){current=d;if(!d.enabled){setOpen(false);bar.hidden=true;
 document.body.classList.remove('dv-statusbar-on');return;}
@@ -2129,7 +2137,7 @@ var bat=d.battery||{};set('dvStatusBattery',pct(bat.percent),
 'Batterie '+(bat.detail||'non mesurée'),!bat.measured);
 detail('dvDetailCpu',pct(d.cpu_percent)+' utilisé');
 detail('dvDetailRam',pct(d.ram_percent)+' utilisée');
-detail('dvDetailDisk',disk.detail||'Occupation inconnue');
+detail('dvDetailDisk',diskDetail(disk));
 detail('dvDetailLoad',d.load1===null||d.load1===undefined?'—':
 Number(d.load1).toFixed(2)+' sur 1 minute');
 detail('dvDetailOnAir',d.on_air?
@@ -2138,7 +2146,7 @@ detail('dvDetailBt',bt.detail||(bt.active?'Actif':'Inactif'));
 detail('dvDetailWifi',pct(wifi.percent)+
 ((wifi.detail_expanded||wifi.detail)?' — '+(wifi.detail_expanded||wifi.detail):''));
 detail('dvDetailBattery',bat.measured?pct(bat.percent):
-'Non mesurée pour le moment');
+(bat.detail||'Non mesurée pour le moment'));
 level('dvStatusCpu',lowGood(d.cpu_percent,60,85));
 level('dvDetailCpu',lowGood(d.cpu_percent,60,85));
 level('dvStatusRam',lowGood(d.ram_percent,70,90));

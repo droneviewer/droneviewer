@@ -3665,7 +3665,8 @@ details.card{{padding:.2rem .9rem .35rem}}
 details.card[open]{{padding-bottom:.8rem}}
 details.card>summary{{font-weight:700;font-size:1rem;line-height:1.35;
 cursor:pointer;min-height:2.75rem;padding:.62rem 0 .55rem;
-list-style-position:outside}}
+list-style-position:outside;
+scroll-margin-top:calc(2.7rem + env(safe-area-inset-top))}}
 details.card>summary::marker{{color:var(--dv-accent)}}
 details.card[open]>summary{{margin-bottom:.65rem;
 border-bottom:1px solid var(--dv-border)}}
@@ -4375,6 +4376,14 @@ Exposer aussi l'admin sur le port {admin_port}</label>
 <button>Déconnecter de l'admin</button></form></details>
 </details>
 {cert_info}
+<details class="card" style="order:6"><summary id="alimentation">Alimentation <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
+<form method="post" action="/alimentation">
+<label>Capacité de la batterie externe (mAh)
+<input type="number" name="capacity_mah" min="100" max="100000" step="100" value="{battery_capacity_mah}"></label>
+<button>Enregistrer</button></form>
+<p>Capacité déclarée seulement : sans jauge ni calibration, aucun pourcentage n'est inventé.</p>
+<p>Alimentation USB depuis une tablette ou un ordinateur : ultérieurement.</p>
+</details>
 <details class="card danger" style="order:7"><summary id="systeme">Système — redémarrage / arrêt <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Runbook&quot;);return false">Wiki</a></summary>
 <p>Interrompt tout, flux compris.</p>
 <form method="post" action="/power">
@@ -4777,7 +4786,7 @@ def gallery_page_html():
             "button.dv-busy{opacity:.55;pointer-events:none}"
             + statusbar.CSS +
             "</style></head><body>" + statusbar.HTML +
-            statusbar.script("status.json") +
+            statusbar.script("status.json", admin_links=True) +
             "<header><h1>🎞️ Galerie vidéos</h1>"
             "<a class='back' href='/?tab=direct&sub=galerie'>"
             "← Admin · Direct · Galerie</a></header>"
@@ -5985,7 +5994,8 @@ class Handler(BaseHTTPRequestHandler):
         status_settings = statusbar.settings()
         self._send(200, PAGE.format(
             status_css=statusbar.CSS,
-            status_html=statusbar.HTML + statusbar.script("status.json"),
+            status_html=statusbar.HTML + statusbar.script(
+                "status.json", admin_links=True),
             status_enabled_checked=(" checked" if status_settings["enabled"] else ""),
             status_refresh_30=(" selected" if status_settings["refresh_sec"] == 30 else ""),
             status_refresh_60=(" selected" if status_settings["refresh_sec"] == 60 else ""),
@@ -5993,6 +6003,7 @@ class Handler(BaseHTTPRequestHandler):
             status_display_persistent=(" selected" if status_settings["display"] == "persistent" else ""),
             status_display_auto=(" selected" if status_settings["display"] == "auto" else ""),
             status_hide_after=status_settings["hide_after_sec"],
+            battery_capacity_mah=statusbar.battery_capacity_mah(),
             gallery_css=gallery.CSS,
             gallery_html=gallery_cards_html(),
             svc_dlna_rows=svc_dlna_rows,
@@ -6714,6 +6725,16 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 self._flash_ok = False
                 self._flash_msg = "Réglage de barre de statut invalide."
+        elif path == "/alimentation":
+            try:
+                capacity = statusbar.save_battery_capacity(
+                    get("capacity_mah"))
+                self._flash_msg = (
+                    "Alimentation enregistrée : %s mAh déclarés."
+                    % f"{capacity:,}".replace(",", " "))
+            except (TypeError, ValueError):
+                self._flash_ok = False
+                self._flash_msg = "Capacité batterie invalide."
         elif path == "/cert-mode":
             # Trois choix sobres, persistant durable. L'ecoute
             # HTTPS est deja provisionnee quel que soit le choix :

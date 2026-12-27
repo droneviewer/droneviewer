@@ -195,3 +195,66 @@ for text in (statusbar.HTML, index):
     assert text.count('class="dv-battery-icon"') == 2
     assert "⌁" not in text and "▭" not in text
 print("Icones Wi-Fi et batterie barre de statut OK.")
+
+# Tuiles dépliées : liens seulement dans l'administration, vers le
+# bloc correspondant ouvert ; portail public purement informatif.
+admin_script = statusbar.script("status.json", admin_links=True)
+public_script = statusbar.script("/api/status.json")
+assert "var adminLinks=True;" in admin_script
+assert "var adminLinks=False;" in public_script
+for detail_id, tab, block in (
+        ("dvDetailCpu", "systeme", "services"),
+        ("dvDetailRam", "systeme", "services"),
+        ("dvDetailLoad", "systeme", "services"),
+        ("dvDetailDisk", "direct", "enregistrement"),
+        ("dvDetailOnAir", "direct", "now-playing"),
+        ("dvDetailBt", "systeme", "motdepasse"),
+        ("dvDetailWifi", "direct", "mode"),
+        ("dvDetailBattery", "systeme", "alimentation")):
+    needle = "%s:['%s','%s'" % (detail_id, tab, block)
+    assert needle in admin_script, needle
+    assert 'summary id="%s"' % block in admin, block
+assert "window.dvGo(target[0],target[1])" in admin_script
+assert "dv-status-tile-link" in admin_script
+assert "dv-status-tile-link" in statusbar.CSS
+assert admin.count('admin_links=True') == 2
+assert "admin_links" not in portal
+assert "dv-status-tile-link" not in index
+assert "targets={" not in index
+# Carte SD lisible en deux lignes, virgule française, partout.
+for text in (admin_script, public_script, index):
+    assert "function diskDetail(disk)" in text
+    assert "detail('dvDetailDisk',diskDetail(disk));" in text
+    assert "Go libres sur" in text
+for css in (statusbar.CSS, style):
+    assert "white-space:pre-line" in css
+disk = statusbar._disk()
+if disk["percent"] is not None:
+    assert "," in disk["detail"] or disk["free_gb"] == int(disk["free_gb"])
+    assert "Go libres sur" in disk["detail"]
+print("Tuiles admin vers blocs et Carte SD lisible OK.")
+
+
+# Alimentation : capacité déclarée, 5 000 mAh par défaut.
+assert statusbar.battery_capacity_mah() == 5000
+with tempfile.TemporaryDirectory() as tmp:
+    conf = os.path.join(tmp, "droneviewer.conf")
+    statusbar.CONF["DV_OPERATOR_CONF_FILE"] = conf
+    dvconfig.CONF["DV_OPERATOR_CONF_FILE"] = conf
+    assert statusbar.save_battery_capacity(10000) == 10000
+    assert statusbar.battery_capacity_mah() == 10000
+    assert "DV_BATTERY_CAPACITY_MAH" in open(conf).read()
+    try:
+        statusbar.save_battery_capacity(50)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("capacité trop faible acceptée")
+assert statusbar._battery()["capacity_mah"] == 5000
+for needle in ("Alimentation", "capacity_mah", "5000",
+               "tablette ou un ordinateur : ultérieurement",
+               "/alimentation"):
+    assert needle in admin, needle
+assert "DV_BATTERY_CAPACITY_MAH=" + chr(34) + "5000" + chr(34) in open(
+    "config/droneviewer.conf").read()
+print("Bloc Alimentation 5000 mAh par défaut OK.")

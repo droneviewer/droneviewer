@@ -268,7 +268,8 @@ background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
 border-radius:.7rem;padding:.55rem .7rem;min-height:3.4rem}
 .dv-status-tile .dv-status-icon{font-size:1.7rem}
 .dv-status-tile b{display:block;font-size:.92rem}
-.dv-status-tile span span{color:#a9bfd2;font-size:.85rem;font-weight:600}
+.dv-status-tile span span{display:block;color:#a9bfd2;font-size:.85rem;
+font-weight:600;white-space:pre-line}
 .dv-status-close{display:block;margin:.65rem auto 0;padding:.45rem 1.1rem;
 border:1px solid rgba(255,255,255,.35);border-radius:999px;
 background:none;color:inherit;font:inherit;cursor:pointer}
