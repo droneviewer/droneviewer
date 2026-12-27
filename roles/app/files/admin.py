@@ -3643,7 +3643,9 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 body{{display:flex;flex-direction:column;margin:0 auto;padding:1rem 1rem 5rem;max-width:44rem;
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 background:#0b0f14;color:#eef4f9;line-height:1.5}}
-h1{{display:flex;align-items:center;gap:.5rem;font-size:1.3rem;margin:.2rem 0 .5rem}}
+h1{{display:flex;align-items:center;gap:.5rem;font-size:1.3rem;margin:.2rem 0 .5rem;
+/* place reservee au bouton Portail fixe en haut a droite */
+padding-right:7.4rem}}
 h1 .titre{{margin-right:auto}}p{{margin:.4rem 0}}
 a{{color:#9fc9ff}}code{{color:#fff;background:#1c2a38;
 padding:.12rem .4rem;border-radius:.35rem}}
@@ -3716,18 +3718,32 @@ border:1px solid #ffb020;box-shadow:0 8px 28px rgba(0,0,0,.55)}}
 #boxwarn form{{display:inline}}
 #boxwarn .stay{{background:transparent;border:1px solid #ffb020;
 color:#fff7d6}}
-/* Retour partie publique : bouton flottant toujours a la meme
-   place, en bas a droite, pour ne jamais avoir a remonter la
-   page. Meme style pilule que le bouton Organisateur du portail. */
+/* Retour partie publique : meme emplacement que le bouton
+   Organisateur du portail, en haut a droite, sous la barre de
+   statut quand elle est affichee. Meme style pilule. */
 #btnPortail{{position:fixed;z-index:47;
+top:max(.6rem,env(safe-area-inset-top));
+right:max(.6rem,env(safe-area-inset-right));
+display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem;
+padding:.5rem .8rem;border-radius:999px;background:rgba(10,14,18,.72);
+color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;
+font-weight:700;text-decoration:none;opacity:.8;transition:opacity .25s}}
+body.dv-statusbar-on #btnPortail{{
+top:calc(3.2rem + env(safe-area-inset-top))}}
+#btnPortail:hover,#btnPortail:focus-visible{{opacity:1;color:#fff;
+outline:2px solid #7db8ff;outline-offset:2px}}
+/* Remonter en haut : bouton flottant en bas a droite, visible
+   seulement apres un defilement. Le bouton menu wiki, quand il
+   est present, s'empile au-dessus sans le recouvrir. */
+#btnHaut{{position:fixed;z-index:47;
 right:max(1rem,calc((100vw - 44rem)/2 + 1rem));
 bottom:calc(1rem + env(safe-area-inset-bottom));
 display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem;
 padding:.5rem .8rem;border-radius:999px;background:rgba(10,14,18,.92);
 color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;
-font-weight:700;text-decoration:none;opacity:.95;transition:opacity .25s;
+font-weight:700;opacity:.95;transition:opacity .25s;margin:0;
 box-shadow:0 4px 18px rgba(0,0,0,.55)}}
-#btnPortail:hover,#btnPortail:focus-visible{{opacity:1;color:#fff;
+#btnHaut:hover,#btnHaut:focus-visible{{opacity:1;color:#fff;
 outline:2px solid #7db8ff;outline-offset:2px}}
 .wiki-link{{float:right;margin-left:.6rem;padding:.12rem .45rem;border:1px solid #2c4258;border-radius:999px;color:#9fb6c9;font-size:.78rem;font-weight:600;text-decoration:none;opacity:.82}}
 .wiki-link:hover,.wiki-link:focus-visible{{opacity:1;color:#fff;outline:2px solid #7db8ff;outline-offset:2px}}
@@ -3813,6 +3829,16 @@ fill="currentColor" stroke="none"/></svg>Portail</a></h1>
    port admin, viser le port du portail sur le meme hote. */
 if(location.port==="{admin_port}")a.href=location.protocol+"//"+
 location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";}})();
+</script>
+<button id="btnHaut" type="button" hidden
+aria-label="Remonter en haut de la page"
+title="Remonter en haut">↑ Haut</button>
+<script>(function(){{var b=document.getElementById("btnHaut");
+function maj(){{b.hidden=window.scrollY<400;}}
+window.addEventListener("scroll",maj,{{passive:true}});maj();
+b.addEventListener("click",function(){{
+var doux=!window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+window.scrollTo({{top:0,behavior:doux?"smooth":"auto"}});}});}})();
 </script>
 <div id="boxwarn" role="alertdialog" aria-labelledby="boxwarn-title"
 aria-describedby="boxwarn-text" hidden>

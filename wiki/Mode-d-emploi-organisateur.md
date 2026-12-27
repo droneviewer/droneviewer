@@ -134,8 +134,10 @@ et ordonnées selon le mode, du plus utile au moins nécessaire.
 ## Administration
 
 L'admin, protégée par mot de passe, reste disponible pendant la diffusion.
-Le bouton « Portail », dans l'en-tête à droite du globe Internet, ramène à la partie publique ;
-symétriquement, le bouton « Organisateur » du portail ouvre l'admin.
+Le bouton « Portail », en haut à droite au même emplacement que le bouton
+« Organisateur » du portail, ramène à la partie publique ; symétriquement,
+le bouton « Organisateur » ouvre l'admin. En bas à droite, le bouton
+« ↑ Haut » apparaît après défilement et ramène en haut de la page.
 En haut, le « Now playing » dit d'un coup d'œil ce qui se passe : source du
 flux, débit, spectateurs, mode Wi-Fi, Internet Gateway, enregistreur,
 relais. Un globe indique l'accès Internet, avec la température météo quand

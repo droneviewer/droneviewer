@@ -38,11 +38,22 @@ def test_subtabs():
             '<rect x="4" y="4" width="16" height="16" rx="2" fill="#4caf50"/>',
             '<rect x="7" y="7" width="10" height="10" rx="1.6" fill="#263746"/>',
             '<g fill="#c7d0d8">',
-            # Bouton Portail flottant, toujours a la meme place
-            # en bas a droite, sans remonter la page.
+            # Bouton Portail au meme emplacement que le bouton
+            # Organisateur du portail : haut a droite, sous la
+            # barre de statut quand elle est affichee.
             '#btnPortail{position:fixed;z-index:47;',
-            'bottom:calc(1rem + env(safe-area-inset-bottom))',
+            'top:max(.6rem,env(safe-area-inset-top))',
+            'right:max(.6rem,env(safe-area-inset-right))',
+            'body.dv-statusbar-on #btnPortail{',
+            'top:calc(3.2rem + env(safe-area-inset-top))',
             'id="btnPortail" href="/?portail"',
+            # Bouton flottant pour remonter, en bas a droite,
+            # visible seulement apres defilement.
+            '#btnHaut{position:fixed;z-index:47;',
+            'bottom:calc(1rem + env(safe-area-inset-bottom))',
+            'id="btnHaut" type="button" hidden',
+            'b.hidden=window.scrollY<400',
+            'window.scrollTo({top:0,behavior:doux?"smooth":"auto"})',
             # Le bouton menu wiki s'empile au-dessus, sans le
             # recouvrir.
             'bottom:calc(4.75rem + env(safe-area-inset-bottom))'):
