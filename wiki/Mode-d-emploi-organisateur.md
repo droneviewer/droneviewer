@@ -169,6 +169,8 @@ le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouv
 
 *Galerie de l’administration : lecture, téléchargement de la vidéo et de ses sous-titres .vtt, suppression du segment fermé.*
 
+L’enregistrement SD est décoché par défaut. Le cocher active d’office les sous-titres WebVTT pour chaque segment.
+
 L’onglet **Météo** réunit les restrictions de vol à vérifier sur la source officielle et l’indice K planétaire, qui signale une précision GPS possiblement dégradée à partir de 5.
 
 ![Indice K planétaire dans l’onglet Météo](images/meteo-indice-k.jpg)

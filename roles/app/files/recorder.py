@@ -10,7 +10,7 @@ min(admin quota, 70% of the real SD size detected at runtime), FIFO
 retention by video count, system reserve kept free, recording stops
 rather than filling the disk.
 
-Optional subtitles (admin checkbox): each closed segment gets a
+Subtitles follow SD recording: each closed segment gets a
 same-name WebVTT (.vtt) sidecar looping the context known on the board,
 teletext style -- date and clock, place and coordinates when an
 invitation session provides them, stream format, Wi-Fi mode,
@@ -46,13 +46,15 @@ def log(*a):
 
 
 def load_config():
-    cfg = {"enabled": True, "quota_gb": 0, "max_videos": 50,
-           "segment_sec": 120, "subtitles": False}
+    cfg = {"enabled": False, "quota_gb": 0, "max_videos": 50,
+           "segment_sec": 120, "subtitles": True}
     try:
         with open(CONFIG) as f:
             cfg.update(json.load(f))
     except Exception:
         pass
+    if cfg.get("enabled"):
+        cfg["subtitles"] = True
     return cfg
 
 

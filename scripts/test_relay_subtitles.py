@@ -68,6 +68,15 @@ assert "relay_key_placeholder" in admin
 assert "html.escape(relay_key" not in admin
 assert 'name="subtitles"' in admin
 assert "Sous-titres WebVTT (.vtt)" in admin
+# Enregistrement SD decoche par defaut ; le cocher active
+# d office les sous-titres, cote navigateur et cote serveur.
+assert recorder.load_config()["enabled"] is False
+assert recorder.load_config()["subtitles"] is True
+assert 'rec.get("enabled", False)' in admin
+assert 'id="recording-enabled"' in admin
+assert 'id="recording-subtitles"' in admin
+assert 'getElementById(&quot;recording-subtitles&quot;).checked=true' in admin
+assert '"subtitles": (get("enabled") == "1"' in admin
 
 # --- Sous-titres : boucle teletext de contexte ---
 ctx = {

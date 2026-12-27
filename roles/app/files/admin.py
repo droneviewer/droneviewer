@@ -4122,8 +4122,8 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <p>Le choix coché est le mode en cours. Point d’accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR, appui court : mode suivant du cycle client → point d'accès → point d'accès + client → client. LED : fixe en client, clignotante en point d'accès, trois éclats courts puis un long en boucle en point d'accès + client. Sans box connue attachée, l'administration recommande après un court délai de basculer en point d'accès seul, car les recherches répétées peuvent perturber les spectateurs.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/recording">
-<label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
-<label><input type="checkbox" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres WebVTT (.vtt) de contexte avec chaque segment</label><br>
+<label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Enregistrer le flux en tâche de fond</label><br>
+<label><input type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres WebVTT (.vtt) de contexte avec chaque segment</label><br>
 <label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même fichier WebVTT</label><br>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
@@ -5900,9 +5900,10 @@ class Handler(BaseHTTPRequestHandler):
             svc_dlna_rows=svc_dlna_rows,
             svc_sys_rows=svc_sys_rows,
             portal_port=html.escape(str(CONF["DV_PORTAL_PORT"]), quote=True),
-            rec_checked=" checked" if rec.get("enabled", True) else "",
+            rec_checked=" checked" if rec.get("enabled", False) else "",
             rec_subtitles_checked=(" checked"
-                                   if rec.get("subtitles") else ""),
+                                   if rec.get("subtitles", True)
+                                   or rec.get("enabled") else ""),
             rec_transcription_checked=(
                 " checked" if rec.get("transcription_browser")
                 else ""),
@@ -6222,7 +6223,10 @@ class Handler(BaseHTTPRequestHandler):
                 quota = 0
             save(RECORDING, {
                 "enabled": get("enabled") == "1",
-                "subtitles": get("subtitles") == "1",
+                # Enregistrement SD coche = sous-titres d office,
+                # meme si la case a ete decochee dans le navigateur.
+                "subtitles": (get("enabled") == "1"
+                              or get("subtitles") == "1"),
                 "transcription_browser":
                     get("transcription_browser") == "1",
                 "quota_gb": quota,
