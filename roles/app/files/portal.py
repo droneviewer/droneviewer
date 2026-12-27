@@ -938,8 +938,13 @@ class Handler(BaseHTTPRequestHandler):
             ctype = resp.getheader(
                 "Content-Type", "text/html; charset=utf-8")
             extra = {}
+            # Set-Cookie compris : le temoin de deconnexion
+            # admin doit atteindre le navigateur, sinon le
+            # mot de passe memorise rouvre l'admin sans
+            # redemande au retour.
             for h in ("WWW-Authenticate", "Content-Disposition",
-                      "Location", "Content-Range", "Accept-Ranges"):
+                      "Location", "Content-Range", "Accept-Ranges",
+                      "Set-Cookie"):
                 v = resp.getheader(h)
                 if v:
                     if h == "Location" and v.startswith("/"):
