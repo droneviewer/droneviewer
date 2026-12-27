@@ -91,7 +91,9 @@ def test_cast_load_announces_fmp4():
     assert '"hlsSegmentFormat": "FMP4"' in source
     assert '"hlsVideoSegmentFormat": "FMP4"' in source
     assert 'stream_type="BUFFERED"' in source
-    assert "disableRemotePlayback" in source
+    # Bouton Cast natif du lecteur prefere restaure, PiP conserve.
+    assert "disableRemotePlayback" not in source
+    assert "disablePictureInPicture" not in source
     assert "preload='metadata'" in source
     admin_source = open(os.path.join(
         ROOT, "roles", "app", "files", "admin.py")).read()
@@ -99,6 +101,8 @@ def test_cast_load_announces_fmp4():
     assert "data-src='/media/file/%s'" in admin_source
     assert "IntersectionObserver" in admin_source
     assert ".gallery-actions .cast-gallery" in admin_source
+    assert "disableRemotePlayback" not in admin_source
+    assert "disablePictureInPicture" not in admin_source
 
 
 if __name__ == "__main__":

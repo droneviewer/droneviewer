@@ -68,7 +68,7 @@ continuent. Aucune adresse à recopier. Si aucune TV n'apparaît, vérifiez
 qu'elle est allumée et sur le même Wi-Fi ; un lien de secours
 replié reste disponible dans le panneau. L'image TV passe en
 HLS, donc avec plus de retard que sur le téléphone. Sur une TV Philips Titan OS, l'application « Casting by AirServer » ne suffit pas : vérifié en réel, cette TV n'accepte en Cast que certaines applications de services connus et refuse le récepteur vidéo générique, même AirServer ouverte. Le panneau le dit alors clairement et propose l'adresse du portail à ouvrir dans le navigateur de la TV. La galerie
-DLNA reste pour les vidéos enregistrées, hors vol. Dans les galeries publique et admin, chaque vidéo affiche sa première image dès que sa carte est visible et démarre en lecture progressive, sans attendre le téléchargement complet, avec ses sous-titres quand ils existent. Le bouton « Envoyer à la TV » de la carte envoie cette vidéo, sous-titres compris, vers l'écran choisi ; c'est le boîtier qui parle à la TV, pas le navigateur.
+DLNA reste pour les vidéos enregistrées, hors vol. Dans les galeries publique et admin, chaque vidéo affiche sa première image dès que sa carte est visible et démarre en lecture progressive, sans attendre le téléchargement complet, avec ses sous-titres quand ils existent. Le bouton Cast natif du lecteur reste disponible quand le navigateur le propose, comme le PiP. Le bouton « Envoyer à la TV » sert de repli : le boîtier envoie alors cette vidéo, sous-titres compris, vers l'écran choisi.
 
 Quand l'organisateur l'autorise et que votre navigateur est
 compatible, l'icône document et micro vous propose de
