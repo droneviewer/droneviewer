@@ -4164,9 +4164,9 @@ if(e.persisted)location.reload();}});</script>
 <label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Enregistrer le flux en tâche de fond</label><br>
 <label><input type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres WebVTT (.vtt) de contexte avec chaque segment</label><br>
 <label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même fichier WebVTT</label><br>
-<label><input type="checkbox" id="recording-image-postproduction" name="image_postproduction" value="1"{rec_image_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Post-production image : analyser les vidéos de la galerie quand la carte est libre ou à charge constante, et enrichir leurs sous-titres</label><br>
+<label><input type="checkbox" id="recording-image-postproduction" name="image_postproduction" value="1"{rec_image_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Post-production image : analyser toutes les vidéos de la galerie avec tous les modèles, par cycles, quand la carte est libre ou à charge constante, et enrichir leurs sous-titres</label><br>
 <label>Modèle direct rapide <select name="image_live_model">{rec_image_live_model_options}</select></label><br>
-<label>Modèle post-production <select name="image_postproduction_model">{rec_image_postproduction_model_options}</select></label><br>
+<p>Post-production : tous les modèles et déclinaisons passent à chaque cycle, avec un échantillonnage différent ; une vidéo sort des cycles après 4 cycles complets sans changement de ses sous-titres.</p>
 <p>Post-production image : <b>{rec_image_status}</b></p>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
@@ -5942,9 +5942,6 @@ class Handler(BaseHTTPRequestHandler):
                                       rec.get("image_analysis")) else ""),
             rec_image_live_model_options=_image_model_options(
                 rec.get("image_live_model"), "live"),
-            rec_image_postproduction_model_options=_image_model_options(
-                rec.get("image_postproduction_model",
-                        rec.get("image_model")), "postproduction"),
             rec_image_status=_image_analysis_status(),
             rec_quota=rec.get("quota_gb", 0),
             rec_max=rec.get("max_videos", 50),
@@ -6273,10 +6270,13 @@ class Handler(BaseHTTPRequestHandler):
                     get("image_postproduction") == "1",
                 "image_live_model": _image_model_choice(
                     get("image_live_model"), "live"),
-                "image_postproduction_model": _image_model_choice(
-                    get("image_postproduction_model"), "postproduction"),
-                "image_model": _image_model_choice(
-                    get("image_postproduction_model"), "postproduction"),
+                # Post-production : tous les modèles passent à
+                # chaque cycle, aucun choix ne filtre la file.
+                "image_postproduction_models": [
+                    "picodet-xs-320", "picodet-s-320",
+                    "picodet-xs-416", "picodet-s-416"],
+                "image_postproduction_model": "picodet-s-320",
+                "image_model": "picodet-s-320",
                 "quota_gb": quota,
                 "max_videos": max(1, int(get("max_videos") or 50)),
                 "segment_sec": max(15, min(300,

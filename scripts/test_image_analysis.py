@@ -27,8 +27,13 @@ assert "post-production" in ia.MODELS["picodet-s-416"]["label"]
 # Charge constante : petits écarts acceptés, saut refusé.
 assert ia.constant_load([(0, 0.4), (10, 0.6), (20, 0.5)])
 assert not ia.constant_load([(0, 0.4), (10, 0.5), (20, 1.8)])
-# File de galerie : ancienne vidéo sans .vtt incluse, récente et
-# déjà traitée exclues.
+# Cycles : chaque cycle échantillonne à une autre phase.
+assert [ia.sampling_phase(c) for c in range(1, 9)] == [
+    0.0, 0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875]
+assert len({ia.sampling_phase(c) for c in range(1, 33)}) == 32
+assert ia.UNCHANGED_CYCLES_TO_TREAT == 4
+
+# File de galerie : toutes les vidéos, tous les modèles, par cycles.
 with tempfile.TemporaryDirectory() as tmp:
     old_media = ia.MEDIA
     ia.MEDIA = tmp
@@ -39,14 +44,60 @@ with tempfile.TemporaryDirectory() as tmp:
         open(recent, "wb").write(b"video")
         past = time.time() - 3600
         os.utime(old, (past, past))
-        cfg = {"image_postproduction_model": "picodet-s-320"}
-        pending = ia.pending_videos(cfg, {"done": {}, "attempts": {}})
-        assert [name for _when, name, _key in pending] == ["ancien.mp4"]
-        key = pending[0][2]
-        assert ia.pending_videos(
-            cfg, {"done": {key: {}}, "attempts": {}}) == []
+        cfg = {}
+        state = {"version": 2, "videos": {}}
+        tasks = ia.pending_tasks(cfg, state)
+        assert [task["name"] for task in tasks] == ["ancien.mp4"] * 4
+        assert [task["model_id"] for task in tasks] == list(ia.MODELS)
+        assert {task["cycle"] for task in tasks} == {1}
+        assert {task["phase"] for task in tasks} == {0.0}
+        identity = tasks[0]["identity"]
+        # Quatre cycles complets sans changement : traitée, exclue.
+        for cycle in range(1, 5):
+            tasks = ia.pending_tasks(cfg, state)
+            assert {task["cycle"] for task in tasks} == {cycle}
+            assert {task["phase"] for task in tasks} == {
+                ia.sampling_phase(cycle)}
+            for task in tasks:
+                ia.ensure_current_cycle(state, task, "hash-stable")
+                summary = ia.record_task_success(
+                    state, task, "hash-stable")
+            assert summary["cycle"] == cycle
+            assert not summary["changed"] and not summary["failed"]
+            assert summary["unchanged_cycles"] == cycle
+            assert summary["treated"] == (cycle == 4)
+        assert ia.pending_tasks(cfg, state) == []
+        assert state["videos"][identity]["treated"]
+        # Un changement remet le compteur à zéro.
+        state["videos"][identity].update({
+            "treated": False, "cycles_completed": 4,
+            "unchanged_cycles": 3, "current": None})
+        tasks = ia.pending_tasks(cfg, state)
+        assert {task["cycle"] for task in tasks} == {5}
+        for task in tasks:
+            ia.ensure_current_cycle(state, task, "avant")
+            summary = ia.record_task_success(state, task, "apres")
+        assert summary["changed"] and summary["unchanged_cycles"] == 0
+        assert not summary["treated"]
+        # Un modèle en échec net clôt le cycle sans compter comme
+        # cycle sans changement, et sera retenté au cycle suivant.
+        tasks = ia.pending_tasks(cfg, state)
+        first, rest = tasks[0], tasks[1:]
+        for task in tasks:
+            ia.ensure_current_cycle(state, task, "hash-stable")
+        for _ in range(3):
+            attempts, summary = ia.record_task_failure(
+                state, first, "RuntimeError", "hash-stable")
+        assert attempts == 3 and summary is None
+        for task in rest:
+            summary = ia.record_task_success(state, task, "hash-stable")
+        assert summary["failed"] and summary["unchanged_cycles"] == 0
+        assert not summary["treated"]
+        assert first["model_id"] in {
+            task["model_id"] for task in ia.pending_tasks(cfg, state)}
     finally:
         ia.MEDIA = old_media
+
 # Maison et château absents de COCO : aucune classe inventée.
 assert "maison" not in " ".join(ia.CLASSES.values())
 assert "château" not in " ".join(ia.CLASSES.values())
@@ -84,6 +135,17 @@ assert "On décolle maintenant" in merged
 assert "Flux enregistré" in merged
 again = ia.merge_image_cues(merged, [(0, 4, "[image : un chien]")])
 assert again.count("[image : un chien]") == 1
+# Union entre modèles et cycles : rien ne s'efface, les mentions qui
+# se recouvrent fusionnent avec l'union des étiquettes.
+union = ia.merge_image_cues(
+    again, [(2, 4, "[image : une voiture]"),
+            (8, 12, "[image : un chat]")])
+assert "[image : un chien, une voiture]" in union, union
+assert "[image : un chat]" in union
+assert ia.merge_image_cues(union, []) == union
+assert ia.subtitle_hash(union) == ia.subtitle_hash(
+    ia.merge_image_cues(union, []))
+assert ia.subtitle_hash(union) != ia.subtitle_hash(again)
 
 # Admin : case, liste déroulante et statut dans Enregistrement SD.
 admin = open(os.path.join(os.path.dirname(__file__), "..", "roles",
@@ -91,11 +153,13 @@ admin = open(os.path.join(os.path.dirname(__file__), "..", "roles",
              encoding="utf-8").read()
 for needle in ('name="image_postproduction"',
                'name="image_live_model"',
-               'name="image_postproduction_model"',
                "{rec_image_live_model_options}",
-               "{rec_image_postproduction_model_options}",
-               "{rec_image_status}", "_image_model_choice"):
+               "{rec_image_status}", "_image_model_choice",
+               "tous les modèles et déclinaisons passent à chaque cycle",
+               "4 cycles complets sans changement",
+               '"image_postproduction_models"'):
     assert needle in admin, needle
+assert 'name="image_postproduction_model"' not in admin
 
 # Service séparé en priorité basse, paquets et installation cohérents.
 unit = open(os.path.join(os.path.dirname(__file__), "..", "roles",

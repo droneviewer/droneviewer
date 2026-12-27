@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Analyse d'image locale et post-production des vidéos.
 
-La post-production traite la file des vidéos de la galerie quand la
-carte est libre ou à charge constante, sans spectateur sur le direct,
-en priorité basse. Elle s'arrête dès qu'un spectateur arrive ou que
-la charge devient variable ; elle reprendra plus tard, elle n'est pas
-urgente. Le modèle rapide du direct est seulement retenu et réglable
-ici : aucun service d'analyse du direct ne tourne encore.
+La post-production traite toutes les vidéos de la galerie avec tous
+les modèles et toutes leurs déclinaisons, par cycles complets, quand
+la carte est libre ou à charge constante, sans spectateur sur le
+direct, en priorité basse. Chaque nouveau cycle échantillonne les
+images à un autre instant. Après quatre cycles complets consécutifs
+sans changement des sous-titres, la vidéo est considérée comme
+traitée et sort définitivement des cycles suivants. Elle s'arrête dès
+qu'un spectateur arrive ou que la charge devient variable ; elle
+reprendra plus tard, elle n'est pas urgente. Le modèle rapide du
+direct est seulement retenu et réglable ici : aucun service
+d'analyse du direct ne tourne encore.
 
 Modèles PP-PicoDet officiels PaddlePaddle/PaddleDetection (Apache-2.0),
 téléchargés une fois depuis la source officielle, empreinte SHA-256
@@ -40,6 +45,7 @@ MAX_TEMP_C = float(CONF.get("DV_IMAGE_ANALYSIS_MAX_TEMP_C", "70"))
 MAX_LOAD = float(CONF.get("DV_IMAGE_ANALYSIS_MAX_LOAD", "2"))
 THRESHOLD = 0.45
 STRONG = 0.75
+UNCHANGED_CYCLES_TO_TREAT = 4
 
 MODELS = {
     "picodet-xs-320": {
@@ -51,7 +57,7 @@ MODELS = {
         "sha256": "3b8e7687122d70b1615734827b19f28e24cde83cb59b4d27845a3566da4b8510",
     },
     "picodet-s-320": {
-        "label": "PP-PicoDet-S 320 — post-production équilibrée, recommandée",
+        "label": "PP-PicoDet-S 320 — post-production, équilibrée",
         "usage": ("postproduction",),
         "side": 320, "interval": 4,
         "file": "picodet_s_320_lcnet_postprocessed.onnx",
@@ -123,16 +129,26 @@ def load_config():
 
 
 def load_state():
+    """État persistant des cycles, migré depuis l'ancienne file.
+
+    L'ancien état ne savait qu'un modèle par vidéo : il est conservé
+    comme trace, mais ne vaut pas cycle complet. Les cycles repartent
+    donc proprement avec tous les modèles.
+    """
     try:
         with open(STATE) as f:
             state = json.load(f)
         if isinstance(state, dict):
-            state.setdefault("done", {})
-            state.setdefault("attempts", {})
+            if "videos" not in state:
+                state["legacy_done"] = state.pop("done", {})
+                state.pop("attempts", None)
+                state["videos"] = {}
+            state.setdefault("videos", {})
+            state["version"] = 2
             return state
     except Exception:
         pass
-    return {"done": {}, "attempts": {}, "status": "en attente"}
+    return {"version": 2, "videos": {}, "status": "en attente"}
 
 
 def save_state(state):
@@ -271,42 +287,215 @@ def ensure_model(model_id):
     return path
 
 
-def pending_videos(cfg, state):
-    """File de post-production : vidéos de la galerie, plus anciennes
-    d'abord, y compris anciennes, importées et sans sous-titres.
+def sampling_phase(cycle):
+    """Phase d'échantillonnage du cycle, entre 0 inclus et 1 exclu.
 
-    Une vidéo déjà traitée avec le même modèle, la même taille et la
-    même date ne revient pas en file. Changer de modèle relance donc
-    l'enrichissement. Les fichiers très récents attendent une minute,
-    le temps qu'un enregistrement ou un import soit bien fermé.
+    Suite de van der Corput en base 2 : cycle 1 à 0, cycle 2 à 1/2,
+    cycle 3 à 1/4, cycle 4 à 3/4, cycle 5 à 1/8, et ainsi de suite.
+    Chaque cycle regarde donc entre les instants des cycles passés,
+    sans jamais retomber sur la même phase.
     """
-    model_id = cfg.get("image_postproduction_model") or cfg["image_model"]
+    value = max(0, int(cycle) - 1)
+    phase = 0.0
+    denominator = 2.0
+    while value:
+        if value & 1:
+            phase += 1.0 / denominator
+        value >>= 1
+        denominator *= 2.0
+    return phase
+
+
+def video_identity(name, stat):
+    return "%s|%d|%d" % (name, int(stat.st_mtime), stat.st_size)
+
+
+def _video_state(state, identity, name, stat):
+    videos = state.setdefault("videos", {})
+    entry = videos.get(identity)
+    if not isinstance(entry, dict):
+        entry = {
+            "name": name,
+            "mtime": int(stat.st_mtime),
+            "size": stat.st_size,
+            "cycles_completed": 0,
+            "unchanged_cycles": 0,
+            "treated": False,
+            "current": None,
+        }
+        videos[identity] = entry
+    return entry
+
+
+def gallery_videos(state=None):
+    """Vidéos fermées de la galerie, plus anciennes d'abord.
+
+    Les fichiers très récents attendent une minute, le temps qu'un
+    enregistrement ou un import soit bien fermé. Si un état est
+    fourni, les vidéos disparues ou remplacées en sont retirées :
+    une vidéo remplacée sous le même nom repart à zéro.
+    """
     out = []
     try:
         names = os.listdir(MEDIA)
     except OSError:
         return out
     now = time.time()
+    seen = set()
     for name in sorted(names):
         if not name.endswith(".mp4") or name.endswith(".part.mp4") \
                 or name.startswith("demo-"):
             continue
         path = os.path.join(MEDIA, name)
         try:
-            st = os.stat(path)
+            stat = os.stat(path)
         except OSError:
             continue
-        if now - st.st_mtime < 60:
+        identity = video_identity(name, stat)
+        seen.add(identity)
+        if now - stat.st_mtime < 60:
             continue
-        key = "%s|%s|%d|%d" % (name, model_id,
-                               int(st.st_mtime), st.st_size)
-        if key in state["done"]:
-            continue
-        if int(state.get("attempts", {}).get(key, 0)) >= 3:
-            continue
-        out.append((st.st_mtime, name, key))
-    return sorted(out)[:200]
+        out.append((stat.st_mtime, name, identity, stat))
+    if state is not None:
+        videos = state.setdefault("videos", {})
+        for identity in list(videos):
+            if identity not in seen:
+                del videos[identity]
+    return sorted(out)
 
+
+def pending_tasks(cfg, state):
+    """Tâches de post-production : toutes les vidéos, tous les modèles.
+
+    Un cycle complet, pour une vidéo, c'est le passage de chaque
+    modèle et déclinaison de POSTPRODUCTION_MODELS. Les tâches sont
+    ordonnées par cycle croissant, puis par ancienneté de la vidéo,
+    puis par modèle : une nouvelle vidéo entre au cycle 1 pendant
+    qu'une ancienne peut déjà être au cycle 3. Une vidéo traitée,
+    après quatre cycles complets sans changement, ne revient plus.
+    """
+    del cfg  # Tous les modèles passent ; aucun choix ne filtre la file.
+    tasks = []
+    model_ids = list(POSTPRODUCTION_MODELS)
+    for mtime, name, identity, stat in gallery_videos(state):
+        entry = _video_state(state, identity, name, stat)
+        if entry.get("treated"):
+            continue
+        cycle = int(entry.get("cycles_completed", 0)) + 1
+        current = entry.get("current") or {}
+        done = set(current.get("models_done") or []) \
+            if int(current.get("cycle", cycle)) == cycle else set()
+        failed = set((current.get("failed") or {}).keys()) \
+            if int(current.get("cycle", cycle)) == cycle else set()
+        for index, model_id in enumerate(model_ids):
+            if model_id in done or model_id in failed:
+                continue
+            tasks.append({
+                "cycle": cycle,
+                "mtime": mtime,
+                "name": name,
+                "identity": identity,
+                "model_id": model_id,
+                "model_index": index,
+                "phase": sampling_phase(cycle),
+            })
+    tasks.sort(key=lambda task: (task["cycle"], task["mtime"],
+                                 task["name"], task["model_index"]))
+    return tasks
+
+
+def pending_videos(cfg, state):
+    """Compatibilité : tâches sous forme (date, nom, clé de tâche)."""
+    return [(task["mtime"], task["name"],
+             "%s|%s|cycle-%d" % (task["identity"], task["model_id"],
+                                  task["cycle"]))
+            for task in pending_tasks(cfg, state)]
+
+
+def ensure_current_cycle(state, task, baseline_hash):
+    """Ouvre le cycle de la vidéo si besoin et rend son état courant.
+
+    L'empreinte des sous-titres au début du cycle est figée ici, de
+    façon persistante : un arrêt brutal au milieu du cycle ne fausse
+    donc pas la comparaison de fin de cycle.
+    """
+    entry = state["videos"][task["identity"]]
+    current = entry.get("current")
+    if not isinstance(current, dict) \
+            or int(current.get("cycle", 0)) != task["cycle"]:
+        current = {
+            "cycle": task["cycle"],
+            "phase": task["phase"],
+            "baseline_hash": baseline_hash,
+            "models_done": [],
+            "failed": {},
+            "attempts": {},
+            "started_at": int(time.time()),
+        }
+        entry["current"] = current
+    return entry, current
+
+
+def _finish_cycle_if_complete(entry, current, current_hash):
+    """Clôt le cycle si tous les modèles sont passés ou en échec net.
+
+    Rend None si le cycle continue, sinon un résumé. Le compteur de
+    cycles sans changement ne monte que si les sous-titres sont
+    identiques à ceux du début du cycle et si aucun modèle n'a
+    échoué : un échec ne prouve pas que les sous-titres sont figés.
+    Tout changement remet le compteur à zéro.
+    """
+    settled = set(current.get("models_done") or []) \
+        | set((current.get("failed") or {}).keys())
+    if settled != set(POSTPRODUCTION_MODELS):
+        return None
+    changed = current_hash != current.get("baseline_hash")
+    failed = bool(current.get("failed"))
+    if changed:
+        entry["unchanged_cycles"] = 0
+    elif not failed:
+        entry["unchanged_cycles"] = \
+            int(entry.get("unchanged_cycles", 0)) + 1
+    entry["cycles_completed"] = int(current["cycle"])
+    entry["treated"] = \
+        int(entry.get("unchanged_cycles", 0)) >= UNCHANGED_CYCLES_TO_TREAT
+    entry["last_cycle_hash"] = current_hash
+    entry["last_cycle_changed"] = changed
+    entry["last_cycle_failed"] = failed
+    entry["updated_at"] = int(time.time())
+    entry["current"] = None
+    return {
+        "cycle": entry["cycles_completed"],
+        "changed": changed,
+        "failed": failed,
+        "unchanged_cycles": entry["unchanged_cycles"],
+        "treated": entry["treated"],
+    }
+
+
+def record_task_success(state, task, current_hash):
+    entry, current = ensure_current_cycle(state, task, current_hash)
+    if task["model_id"] not in current["models_done"]:
+        current["models_done"].append(task["model_id"])
+    current["attempts"].pop(task["model_id"], None)
+    return _finish_cycle_if_complete(entry, current, current_hash)
+
+
+def record_task_failure(state, task, error_name, current_hash):
+    """Trois essais par modèle et par cycle, puis échec du cycle.
+
+    Le modèle en échec ne bloque pas les autres : le cycle se clôt,
+    mais il ne compte pas comme cycle sans changement, et le modèle
+    sera retenté au cycle suivant.
+    """
+    entry, current = ensure_current_cycle(state, task, current_hash)
+    attempts = int(current["attempts"].get(task["model_id"], 0)) + 1
+    current["attempts"][task["model_id"]] = attempts
+    summary = None
+    if attempts >= 3:
+        current["failed"][task["model_id"]] = error_name
+        summary = _finish_cycle_if_complete(entry, current, current_hash)
+    return attempts, summary
 
 def fuse(samples, interval):
     """Échantillons (instant, {classe: score}) -> mentions datées.
@@ -362,15 +551,48 @@ def _vtt_time(seconds):
         int(round((seconds - whole) * 1000)) % 1000)
 
 
+def _image_labels(text):
+    match = re.match(r"\[image : (.+)\]$", text.strip())
+    if not match:
+        return []
+    return [label.strip() for label in match.group(1).split(",")
+            if label.strip()]
+
+
+def _union_image_cues(existing, new):
+    """Union des mentions image de tous les modèles et cycles.
+
+    Deux mentions qui se recouvrent fusionnent en une seule, avec
+    l'union de leurs étiquettes : un modèle ne doit jamais effacer
+    ce qu'un autre, ou un cycle précédent, avait trouvé.
+    """
+    merged = []
+    for begin, finish, text in sorted(existing + new):
+        labels = _image_labels(text)
+        if not labels:
+            continue
+        if merged and begin < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], finish)
+            for label in labels:
+                if label not in merged[-1][2]:
+                    merged[-1][2].append(label)
+        else:
+            merged.append([begin, finish, list(labels)])
+    return [[begin, finish, "[image : %s]" % ", ".join(labels)]
+            for begin, finish, labels in merged]
+
+
 def merge_image_cues(vtt_text, cues):
     """Fusionne les mentions image dans le WebVTT existant.
 
-    Les anciennes mentions [image : ...] sont retirées d'abord, donc
-    réanalyser ne duplique pas. Une mention image remplace le contexte
-    télétexte sur son intervalle ; les phrases transcrites sont
-    conservées et gagnent en cas de chevauchement.
+    Les mentions image déjà présentes sont conservées et unies aux
+    nouvelles, donc les modèles et les cycles s'accumulent sans se
+    dupliquer. Une mention image remplace le contexte télétexte sur
+    son intervalle ; les phrases transcrites sont conservées et
+    gagnent en cas de chevauchement.
     """
     blocks = []
+    existing_image = []
     for block in re.split(r"\n\s*\n", vtt_text.strip()):
         lines = [line for line in block.splitlines() if line.strip()]
         if not lines or lines[0].startswith("WEBVTT"):
@@ -389,9 +611,12 @@ def merge_image_cues(vtt_text, cues):
         if begin is None or finish is None or finish <= begin:
             continue
         if text.startswith("[image :"):
+            existing_image.append([begin, finish, text])
             continue
         blocks.append([begin, finish, text])
-    duration = max([b[1] for b in blocks] + [c[1] for c in cues] + [1.0])
+    duration = max([b[1] for b in blocks]
+                   + [c[1] for c in existing_image]
+                   + [c[1] for c in cues] + [1.0])
     context_starts = ("droneviewer —", "Coordonnées du lieu",
                       "Flux enregistré", "Wi-Fi cliente",
                       "point d'accès", "Relais RTMP", "Carte :",
@@ -399,8 +624,12 @@ def merge_image_cues(vtt_text, cues):
     spoken = [b for b in blocks
               if not b[2].startswith(context_starts)
               and not b[2].endswith("lieu de la session")]
+    # Les nouvelles mentions qui recouvrent la parole sont écartées
+    # avant l'union, pour ne pas emporter une mention ancienne.
+    fresh = [list(cue) for cue in cues
+             if not any(cue[0] < b[1] and cue[1] > b[0] for b in spoken)]
     result = []
-    for begin, finish, text in cues:
+    for begin, finish, text in _union_image_cues(existing_image, fresh):
         begin = max(0.0, begin)
         finish = min(duration, max(finish, begin + 2.0))
         if any(begin < b[1] and finish > b[0] for b in spoken):
@@ -431,17 +660,42 @@ def merge_image_cues(vtt_text, cues):
     return "\n".join(out)
 
 
-def analyse_video(name, cfg, force=False):
-    """Analyse un segment fermé ; rend le nombre de mentions écrites.
+def subtitle_hash(vtt_text):
+    """Empreinte des sous-titres sous forme canonique.
 
-    Lève InterruptedError si un spectateur arrive ou si la carte
-    chauffe : le segment reste en file, rien n'est écrit.
+    La forme canonique est la fusion sans nouvelle mention : deux
+    fichiers qui disent la même chose avec une présentation différente
+    ont la même empreinte, et seul un vrai changement de contenu
+    fait bouger l'empreinte d'un cycle à l'autre.
     """
-    model_id = (cfg.get("image_postproduction_model")
-                or cfg["image_model"])
+    canonical = merge_image_cues(vtt_text, [])
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def read_subtitles(name):
+    path = os.path.join(MEDIA, name[:-4] + ".vtt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return "WEBVTT\n\n"
+
+def analyse_video_detailed(name, cfg, force=False, model_id=None,
+                           phase=0.0):
+    """Analyse une vidéo avec un modèle, à la phase du cycle.
+
+    Rend un résumé : images échantillonnées, mentions nouvelles,
+    changement réel des sous-titres et leur empreinte après fusion.
+    Lève InterruptedError si un spectateur arrive ou si la carte
+    chauffe : la tâche reste en file, rien n'est écrit.
+    """
+    if model_id is None:
+        model_id = (cfg.get("image_postproduction_model")
+                    or cfg["image_model"])
     model = MODELS[model_id]
     side = model["side"]
     interval = model["interval"]
+    offset = interval * float(phase)
     video = os.path.join(MEDIA, name)
     vtt_path = video[:-4] + ".vtt"
     if not shutil.which("ffmpeg"):
@@ -451,14 +705,18 @@ def analyse_video(name, cfg, force=False):
     model_path = ensure_model(model_id)
     frame_bytes = side * side * 3
     # Images clés seulement : le flux DJI en émet chaque seconde, donc
-    # échantillonner ne décode pas toute la vidéo.
+    # échantillonner ne décode pas toute la vidéo. Le décalage de
+    # phase fait regarder chaque cycle entre les instants du cycle
+    # précédent ; les instants annoncés suivent le même décalage.
+    filters = ""
+    if offset > 0:
+        filters += "trim=start=%.3f,setpts=PTS-STARTPTS," % offset
+    filters += ("fps=1/%d,scale=%d:%d:force_original_aspect_ratio=decrease,"
+                "pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgr24"
+                % (interval, side, side, side, side))
     extract = subprocess.Popen(
         ["ffmpeg", "-nostdin", "-v", "error", "-skip_frame", "nokey",
-         "-i", video, "-vf",
-         "fps=1/%d,scale=%d:%d:force_original_aspect_ratio=decrease,"
-         "pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgr24"
-         % (interval, side, side, side, side),
-         "-f", "rawvideo", "-"],
+         "-i", video, "-vf", filters, "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     detector = subprocess.Popen(
         [DETECTOR, model_path, str(side), str(THRESHOLD)],
@@ -487,10 +745,8 @@ def analyse_video(name, cfg, force=False):
                     found[class_id] = max(
                         found.get(class_id, 0.0),
                         float(item.get("score", 0.0)))
-            samples.append((index * interval, found))
+            samples.append((offset + index * interval, found))
             index += 1
-            if index > 200:
-                break
     finally:
         for proc in (extract, detector):
             try:
@@ -501,29 +757,80 @@ def analyse_video(name, cfg, force=False):
                 proc.wait(timeout=5)
             except Exception:
                 pass
+    if not samples:
+        raise RuntimeError("aucune image échantillonnée")
     cues = fuse(samples, interval)
-    try:
-        with open(vtt_path, encoding="utf-8") as f:
-            existing = f.read()
-    except OSError:
-        existing = "WEBVTT\n\n"
+    existing = read_subtitles(name)
+    before_hash = subtitle_hash(existing)
     merged = merge_image_cues(existing, cues)
-    tmp = vtt_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(merged)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, vtt_path)
-    log(name, len(samples), "images,", len(cues), "mention(s)")
-    return len(cues)
+    after_hash = subtitle_hash(merged)
+    if merged != existing:
+        tmp = vtt_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(merged)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, vtt_path)
+    log(name, model_id, "phase %.3f" % phase, len(samples),
+        "images,", len(cues), "mention(s),",
+        "sous-titres modifiés" if after_hash != before_hash
+        else "sous-titres inchangés")
+    return {
+        "samples": len(samples),
+        "cues": len(cues),
+        "changed": after_hash != before_hash,
+        "hash": after_hash,
+        "model_id": model_id,
+        "phase": float(phase),
+    }
+
+
+def analyse_video(name, cfg, force=False, model_id=None, phase=0.0):
+    """Analyse une vidéo ; rend le nombre de mentions nouvelles."""
+    return analyse_video_detailed(
+        name, cfg, force=force, model_id=model_id,
+        phase=phase)["cues"]
+
+
+def _status_for_tasks(tasks, state):
+    if not tasks:
+        treated = sum(1 for entry in state.get("videos", {}).values()
+                      if entry.get("treated"))
+        if treated:
+            return ("à jour : %d vidéo(s) traitée(s) après %d cycles "
+                    "sans changement"
+                    % (treated, UNCHANGED_CYCLES_TO_TREAT))
+        return "à jour"
+    task = tasks[0]
+    return ("post-production cycle %d : %s · %s (%d tâche(s) en file)"
+            % (task["cycle"], task["name"],
+               MODELS[task["model_id"]]["label"].split(" — ")[0],
+               len(tasks)))
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] == "--video":
+    if len(argv) >= 3 and argv[1] == "--video":
         cfg = load_config()
         cfg["image_analysis"] = True
         cfg["image_postproduction"] = True
-        print(analyse_video(os.path.basename(argv[2]), cfg, force=True))
+        model_id = None
+        cycle = 1
+        rest = argv[3:]
+        while rest:
+            if rest[0] == "--model" and len(rest) > 1:
+                model_id = rest[1]
+                rest = rest[2:]
+            elif rest[0] == "--cycle" and len(rest) > 1:
+                cycle = max(1, int(rest[1]))
+                rest = rest[2:]
+            else:
+                raise SystemExit("usage : --video NOM [--model ID] "
+                                 "[--cycle N]")
+        if model_id is not None and model_id not in MODELS:
+            raise SystemExit("modèle inconnu : %s" % model_id)
+        print(analyse_video(os.path.basename(argv[2]), cfg, force=True,
+                            model_id=model_id,
+                            phase=sampling_phase(cycle)))
         return 0
     state = load_state()
     log("started, media", MEDIA)
@@ -536,45 +843,59 @@ def main(argv):
                 save_state(state)
             time.sleep(15)
             continue
-        pending = pending_videos(cfg, state)
-        state["queue"] = len(pending)
-        if not pending:
-            if state.get("status") != "à jour":
-                state["status"] = "à jour"
+        tasks = pending_tasks(cfg, state)
+        state["queue"] = len(tasks)
+        if not tasks:
+            status = _status_for_tasks(tasks, state)
+            if state.get("status") != status:
+                state["status"] = status
                 save_state(state)
             time.sleep(15)
             continue
-        _, name, key = pending[0]
-        state["status"] = ("post-production : %s (%d en file)"
-                           % (name, len(pending)))
+        task = tasks[0]
+        # Ouvrir le cycle et figer l'empreinte de départ avant de
+        # toucher aux sous-titres, de façon persistante.
+        baseline = subtitle_hash(read_subtitles(task["name"]))
+        ensure_current_cycle(state, task, baseline)
+        state["status"] = _status_for_tasks(tasks, state)
         save_state(state)
         try:
-            count = analyse_video(name, cfg)
+            result = analyse_video_detailed(
+                task["name"], cfg, model_id=task["model_id"],
+                phase=task["phase"])
         except InterruptedError as e:
             state["status"] = "en pause : %s" % e
             save_state(state)
             time.sleep(15)
             continue
         except Exception as e:
-            log("échec", name, type(e).__name__, e)
-            attempts = int(state["attempts"].get(key, 0)) + 1
-            state["attempts"][key] = attempts
-            if attempts >= 3:
-                state["done"][key] = {"error": type(e).__name__,
-                                      "at": int(time.time())}
-            state["status"] = ("échec sur %s, essai %d/3"
-                               % (name, attempts))
+            log("échec", task["name"], task["model_id"],
+                "cycle", task["cycle"], type(e).__name__, e)
+            current_hash = subtitle_hash(read_subtitles(task["name"]))
+            attempts, summary = record_task_failure(
+                state, task, type(e).__name__, current_hash)
+            if summary:
+                log(task["name"], "cycle", summary["cycle"],
+                    "clôt avec échec, compteur sans changement",
+                    summary["unchanged_cycles"])
+            state["status"] = ("échec sur %s · %s, essai %d/3"
+                               % (task["name"], task["model_id"],
+                                  attempts))
             save_state(state)
             time.sleep(60)
             continue
-        state["attempts"].pop(key, None)
-        state["done"][key] = {"cues": count, "at": int(time.time()),
-                              "model": cfg["image_postproduction_model"]}
-        # File bornée : oublier les segments disparus de la galerie.
-        if len(state["done"]) > 200:
-            for old in sorted(state["done"])[:-200]:
-                del state["done"][old]
-        state["status"] = "à jour"
+        summary = record_task_success(state, task, result["hash"])
+        if summary:
+            log(task["name"], "cycle", summary["cycle"], "complet,",
+                "sous-titres modifiés" if summary["changed"]
+                else "sous-titres inchangés",
+                "(%d/%d cycles sans changement)"
+                % (summary["unchanged_cycles"],
+                   UNCHANGED_CYCLES_TO_TREAT),
+                "traitée, hors cycles" if summary["treated"] else "")
+        state["status"] = _status_for_tasks(
+            pending_tasks(cfg, state), state)
+        state["queue"] = len(pending_tasks(cfg, state))
         save_state(state)
 
 

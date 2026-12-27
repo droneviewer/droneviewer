@@ -174,8 +174,9 @@ le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouv
 L’enregistrement SD est décoché par défaut. Le cocher active d’office les sous-titres WebVTT pour chaque segment.
 
 La **post-production image** se coche dans le même bloc
-**Enregistrement SD**. Elle met en file les vidéos de la galerie,
-anciennes et importées comprises, y compris celles sans sous-titres.
+**Enregistrement SD**. Elle passe sur toutes les vidéos de la
+galerie, anciennes et importées comprises, y compris celles sans
+sous-titres, avec tous les modèles et toutes leurs déclinaisons.
 Quand la carte est libre ou à charge constante, par exemple la nuit,
 sans spectateur sur le direct et sans surchauffe, un service en
 priorité basse échantillonne quelques images de chaque vidéo et y
@@ -184,17 +185,28 @@ bateau, banc, oiseau, chat, chien, cheval, mouton et vache. Les
 mentions retenues, par exemple « [image : un chien, une voiture] »,
 sont fusionnées dans le fichier WebVTT de la vidéo, créé s'il
 n'existait pas, sans écraser les phrases transcrites par les
-spectateurs. Dès qu'un spectateur arrive ou que la charge devient
-variable, le travail s'arrête et reprendra plus tard. Une vidéo déjà
-traitée avec le même modèle ne revient pas en file ; changer de
-modèle relance l'enrichissement.
+spectateurs et sans effacer ce qu'un autre modèle avait trouvé. Dès
+qu'un spectateur arrive ou que la charge devient variable, le
+travail s'arrête et reprendra plus tard.
 
-Deux listes déroulantes séparent les usages. Pour un direct rapide,
-seul **PP-PicoDet-XS 320** est retenu, le plus léger ; ce réglage est
-préparé, mais l'analyse du direct n'est pas encore activée. Pour la
-post-production, **PP-PicoDet-S 320** est l'équilibré recommandé,
-**XS 416** vise les petits sujets et **S 416** est le plus précis
-mais plus lent ; XS 320 reste possible en post-production légère.
+Le travail avance par cycles complets : un cycle, pour une vidéo,
+c'est le passage de chaque modèle et déclinaison. Le cycle suivant
+échantillonne les images à d'autres instants, entre ceux du cycle
+précédent, pour regarder ce qui avait pu passer entre deux images.
+Après quatre cycles complets consécutifs sans aucun changement des
+sous-titres, la vidéo est considérée comme traitée et ne fait plus
+partie des cycles suivants. Si un cycle modifie les sous-titres, le
+compteur repart à zéro. Une nouvelle vidéo entre au premier cycle,
+même si les anciennes en sont déjà plus loin. L'état des cycles est
+conservé sur la carte, donc un arrêt brutal ne fait pas repartir le
+travail de zéro.
+
+Pour un direct rapide, seul **PP-PicoDet-XS 320** est retenu dans la
+liste déroulante, le plus léger ; ce réglage est préparé, mais
+l'analyse du direct n'est pas encore activée. En post-production,
+tous passent à chaque cycle : **XS 320** le plus léger, **S 320**
+l'équilibré, **XS 416** pour les petits sujets et **S 416** le plus
+précis mais plus lent.
 Ces modèles officiels PaddlePaddle/PaddleDetection (licence
 Apache-2.0) sont téléchargés une fois depuis la source officielle
 avec empreinte SHA-256 vérifiée, puis utilisés hors ligne. Maison et
