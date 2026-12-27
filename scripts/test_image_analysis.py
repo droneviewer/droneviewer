@@ -253,7 +253,7 @@ unit = open(os.path.join(os.path.dirname(__file__), "..", "roles",
             encoding="utf-8").read()
 for needle in ("Nice=19", "CPUWeight=1", "CPUQuota=50%",
                "CPUAffinity=0 1", "IOWeight=1",
-               "IOSchedulingClass=idle", "image_analysis.py"):
+               "IOSchedulingClass=idle", "MemoryMax=224M", "image_analysis.py"):
     assert needle in unit, needle
 for rel in ("roles/base/tasks/main.yml", "scripts/install.sh",
             "roles/app/tasks/main.yml", "roles/app/files/updater.py"):
