@@ -1242,6 +1242,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/cast/"):
             self._proxy_cast_hls(head_only=True)
             return
+        if path == "/media/file":
+            query = urllib.parse.parse_qs(
+                urllib.parse.urlparse(self.path).query)
+            self._media_file(query, head_only=True)
+            return
         if path == "/":
             path = "/index.html"
         rel = os.path.normpath(path).lstrip("/")
@@ -1437,7 +1442,7 @@ class Handler(BaseHTTPRequestHandler):
                         "</ul>" + statusbar.script("/api/status.json") +
                         "</body></html>")
 
-    def _media_file(self, query):
+    def _media_file(self, query, head_only=False):
         name = os.path.basename(query.get("name", [""])[0])
         full = os.path.join(self.MEDIA_DIR, name)
         if not name.endswith((".mp4", ".vtt", ".srt")) \
@@ -1470,6 +1475,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Disposition",
                              'attachment; filename="%s"' % name)
         self.end_headers()
+        if head_only:
+            return
         with open(full, "rb") as f:
             f.seek(start)
             remaining = length

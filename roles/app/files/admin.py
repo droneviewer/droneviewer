@@ -5372,7 +5372,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _send_file(self, fp, download=False, ctype="video/mp4"):
+    def _send_file(self, fp, download=False, ctype="video/mp4",
+                   head_only=False):
         size = os.path.getsize(fp)
         parsed = parse_range(self.headers.get("Range", ""), size)
         if parsed is None:
@@ -5394,6 +5395,8 @@ class Handler(BaseHTTPRequestHandler):
                              "attachment; filename=%s"
                              % os.path.basename(fp))
         self.end_headers()
+        if head_only:
+            return
         with open(fp, "rb") as f:
             f.seek(start)
             remaining = end - start + 1
@@ -5541,6 +5544,28 @@ class Handler(BaseHTTPRequestHandler):
                     ".href='/';</script>"
                     % dvconfig.get_int("DV_ADMIN_PORT", 8080)) +
                    "</main></body></html>")
+
+    def do_HEAD(self):
+        path = urllib.parse.urlparse(self.path).path
+        if not path.startswith("/media/file/"):
+            self._send(404, "", "text/plain")
+            return
+        if not self._auth():
+            return
+        if self._temp_gate(path):
+            return
+        name = os.path.basename(urllib.parse.unquote(path))
+        fp = os.path.join(MEDIA, name)
+        if not name.endswith((".mp4", ".vtt", ".srt")) \
+                or not os.path.isfile(fp):
+            self._send(404, "", "text/plain")
+            return
+        self._send_file(
+            fp, head_only=True,
+            ctype=("text/vtt; charset=utf-8"
+                   if name.endswith(".vtt") else
+                   "text/plain; charset=utf-8"
+                   if name.endswith(".srt") else "video/mp4"))
 
     def do_GET(self):
         path = self.path.split("?")[0]
