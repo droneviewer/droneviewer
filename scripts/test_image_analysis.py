@@ -9,12 +9,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
                                 "roles", "app", "files"))
 import image_analysis as ia
 
-# Catalogue : quatre modèles légers officiels, spécialité affichée.
+# Catalogue : quatre PP-PicoDet objets et un Places365 scènes.
 assert set(ia.MODELS) == {"picodet-xs-320", "picodet-s-320",
-                          "picodet-xs-416", "picodet-s-416"}
+                          "picodet-xs-416", "picodet-s-416",
+                          "places365-resnet18"}
 for model in ia.MODELS.values():
-    assert model["label"] and model["side"] in (320, 416)
+    assert model["label"] and model["width"] > 0
+    assert model["height"] > 0 and model["classes"]
     assert len(model["sha256"]) == 64 and model["size"] > 0
+places = ia.MODELS["places365-resnet18"]
+assert places["kind"] == "places365"
+assert (places["width"], places["height"]) == (224, 224)
+assert places["usage"] == ("postproduction",)
+assert "scènes" in places["label"]
 assert ia.DEFAULT_MODEL == "picodet-s-320"
 # Tri par usage : seul XS 320 est assez léger pour un direct rapide ;
 # les modèles 416 et S 320 sont réservés à la post-production.
@@ -47,7 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
         cfg = {}
         state = {"version": 2, "videos": {}}
         tasks = ia.pending_tasks(cfg, state)
-        assert [task["name"] for task in tasks] == ["ancien.mp4"] * 4
+        assert [task["name"] for task in tasks] == ["ancien.mp4"] * len(ia.MODELS)
         assert [task["model_id"] for task in tasks] == list(ia.MODELS)
         assert {task["cycle"] for task in tasks} == {1}
         assert {task["phase"] for task in tasks} == {0.0}
@@ -98,9 +105,12 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         ia.MEDIA = old_media
 
-# Maison et château absents de COCO : aucune classe inventée.
+# Maison et château absents de COCO, présents en scènes Places365.
 assert "maison" not in " ".join(ia.CLASSES.values())
 assert "château" not in " ".join(ia.CLASSES.values())
+for label in ("une maison", "un château", "un immeuble",
+              "un village", "une forêt", "un champ", "des arbres"):
+    assert label in ia.SCENE_CLASSES.values(), label
 for label in ("une personne", "un vélo", "une voiture", "un chat",
               "un chien"):
     assert label in ia.CLASSES.values()
@@ -111,6 +121,44 @@ samples = [(0, {15: 0.50}), (4, {15: 0.52, 2: 0.46}),
 cues = ia.fuse(samples, 4)
 assert cues == [(0, 12, "[image : une voiture, un chat]"),
                 (16, 20, "[image : une personne]")], cues
+# Scènes : seuil et score fort propres au modèle, voisin confirmé.
+scene_samples = [(0, {183: 0.12}), (8, {183: 0.11, 348: 0.40}),
+                 (16, {150: 0.09})]
+scene_cues = ia.fuse(scene_samples, 8, ia.SCENE_CLASSES, 0.35)
+assert scene_cues == [(0, 16, "[image : une maison, un village]")], \
+    scene_cues
+
+# Nouveau modèle au catalogue : une vidéo traitée repasse pour lui
+# seul, les anciens modèles marqués faits, compteur remis à zéro.
+with tempfile.TemporaryDirectory() as tmp:
+    old_media = ia.MEDIA
+    ia.MEDIA = tmp
+    try:
+        path = os.path.join(tmp, "traitee.mp4")
+        open(path, "wb").write(b"video")
+        past = time.time() - 3600
+        os.utime(path, (past, past))
+        identity = ia.video_identity("traitee.mp4", os.stat(path))
+        old_ids = sorted(m for m in ia.POSTPRODUCTION_MODELS
+                         if m != "places365-resnet18")
+        state = {"version": 2, "model_ids": old_ids, "videos": {
+            identity: {"name": "traitee.mp4", "treated": True,
+                       "cycles_completed": 6, "unchanged_cycles": 4,
+                       "current": None}}}
+        ia._migrate_model_set(state)
+        entry = state["videos"][identity]
+        assert not entry["treated"] and entry["unchanged_cycles"] == 0
+        assert entry["current"]["models_done"] == old_ids
+        tasks = ia.pending_tasks({}, state)
+        assert [task["model_id"] for task in tasks] == [
+            "places365-resnet18"], tasks
+        # Catalogue inchangé : la migration ne rouvre rien.
+        entry["treated"] = True
+        entry["current"] = None
+        ia._migrate_model_set(state)
+        assert entry["treated"]
+    finally:
+        ia.MEDIA = old_media
 
 # WebVTT : la mention remplace le contexte, garde la parole, et
 # réanalyser ne duplique pas.

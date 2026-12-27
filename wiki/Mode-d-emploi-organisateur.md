@@ -181,7 +181,10 @@ Quand la carte est libre ou à charge constante, par exemple la nuit,
 sans spectateur sur le direct et sans surchauffe, un service en
 priorité basse échantillonne quelques images de chaque vidéo et y
 cherche personne, vélo, voiture, moto, avion, bus, train, camion,
-bateau, banc, oiseau, chat, chien, cheval, mouton et vache. Les
+bateau, banc, oiseau, chat, chien, cheval, mouton, vache, et aussi
+les scènes du paysage : maison, château, immeuble, village, église,
+forêt, champ, pré, verger, jardin, parc, lac, rivière, montagne,
+vallée, pont, plage et côte. Les
 mentions retenues, par exemple « [image : un chien, une voiture] »,
 sont fusionnées dans le fichier WebVTT de la vidéo, créé s'il
 n'existait pas, sans écraser les phrases transcrites par les
@@ -214,14 +217,26 @@ liste déroulante, le plus léger ; ce réglage est préparé, mais
 l'analyse du direct n'est pas encore activée. En post-production,
 tous passent à chaque cycle : **XS 320** le plus léger, **S 320**
 l'équilibré, **XS 416** pour les petits sujets et **S 416** le plus
-précis mais plus lent.
-Ces modèles officiels PaddlePaddle/PaddleDetection (licence
-Apache-2.0) sont téléchargés une fois depuis la source officielle
-avec empreinte SHA-256 vérifiée, puis utilisés hors ligne. Maison et
-château ne sont pas détectés : ce sont des scènes, absentes des
-classes COCO de ces modèles. Vu d’un drone, les petits sujets en vue
-plongeante peuvent aussi échapper au modèle. Aucune personne n’est
-identifiée, la mention dit seulement « une personne ».
+précis mais plus lent, plus **Places365 ResNet18** pour les scènes
+du paysage, le plus lent des cinq : environ quatre secondes par
+image mesurées sur la carte en priorité basse, donc réservé à la
+post-production. Quand un nouveau modèle rejoint le catalogue, les
+vidéos déjà traitées repassent un cycle pour ce modèle seul, sans
+refaire les anciens.
+Les modèles PP-PicoDet officiels PaddlePaddle/PaddleDetection
+(licence Apache-2.0) sont téléchargés une fois depuis la source
+officielle avec empreinte SHA-256 vérifiée, puis utilisés hors
+ligne. Places365 est le modèle de scènes du projet CSAILVision
+(MIT CSAIL) : poids sous licence CC BY, conversion ONNX documentée,
+révision épinglée et empreinte vérifiée, puis usage hors ligne.
+Attribution : B. Zhou et al., « Places: A 10 Million Image Database
+for Scene Recognition », IEEE Transactions on Pattern Analysis and
+Machine Intelligence, 2017, et la page du projet Places365. Les
+arbres et buissons n’ont pas de classe propre : ils sont reconnus au
+niveau de la scène, forêt, verger, parc ou jardin, pas isolément.
+Vu d’un drone, les petits sujets en vue plongeante peuvent aussi
+échapper aux modèles. Aucune personne n’est identifiée, la mention
+dit seulement « une personne ».
 
 L’onglet **Météo** réunit les restrictions de vol à vérifier sur la source officielle et l’indice K planétaire, qui signale une précision GPS possiblement dégradée à partir de 5.
 

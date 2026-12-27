@@ -6374,7 +6374,8 @@ class Handler(BaseHTTPRequestHandler):
                     # Tous les modèles passent à chaque cycle.
                     "image_postproduction_models": [
                         "picodet-xs-320", "picodet-s-320",
-                        "picodet-xs-416", "picodet-s-416"],
+                        "picodet-xs-416", "picodet-s-416",
+                        "places365-resnet18"],
                     "image_postproduction_model": "picodet-s-320",
                     "image_model": "picodet-s-320",
                     "image_unchanged_cycles": bounded(

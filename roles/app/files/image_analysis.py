@@ -13,11 +13,13 @@ reprendra plus tard, elle n'est pas urgente. Le modèle rapide du
 direct est seulement retenu et réglable ici : aucun service
 d'analyse du direct ne tourne encore.
 
-Modèles PP-PicoDet officiels PaddlePaddle/PaddleDetection (Apache-2.0),
-téléchargés une fois depuis la source officielle, empreinte SHA-256
-vérifiée, puis utilisés hors ligne. Détections COCO utiles au récit du
-vol seulement ; ni maison ni château, absents de COCO. Aucune personne
-n'est identifiée : la classe dit seulement « personne ».
+Modèles PP-PicoDet officiels PaddlePaddle/PaddleDetection (Apache-2.0)
+pour les objets COCO, plus Places365 ResNet18 (poids CSAILVision sous
+CC BY, conversion ONNX documentée et épinglée par empreinte) pour les
+scènes : maison, château, immeuble, village, forêt, champ. Chaque
+modèle est téléchargé une fois, empreinte SHA-256 vérifiée, puis
+utilisé hors ligne. Aucune personne n'est identifiée : la classe dit
+seulement « personne ».
 """
 import hashlib
 import http.client
@@ -84,7 +86,28 @@ MODELS = {
         "size": 4810592,
         "sha256": "4b717e3f68f170fafd922c3c7978e52b6ad2ab3615d26b407e7d9aba44eb790f",
     },
+    "places365-resnet18": {
+        "label": "Places365 ResNet18 — post-production, scènes "
+                 "maison château village forêt",
+        "usage": ("postproduction",),
+        "kind": "places365",
+        "width": 224, "height": 224, "interval": 8,
+        "threshold": 0.10, "strong": 0.35,
+        "file": "places_fp16.onnx",
+        "size": 45500025,
+        "sha256": "c076eeab9d1cc9679ffa08f93c2e3cb5c74734577b2c7221a60f53c57567042a",
+        "url_key": "DV_PLACES365_MODEL_BASE_URL",
+    },
 }
+# PP-PicoDet : objets COCO en BGR lettreboxé, seuil et score fort
+# historiques. Les autres modèles déclarent les leurs dans MODELS.
+for _model in MODELS.values():
+    _model.setdefault("kind", "picodet")
+    if "side" in _model:
+        _model.setdefault("width", _model["side"])
+        _model.setdefault("height", _model["side"])
+    _model.setdefault("threshold", THRESHOLD)
+    _model.setdefault("strong", STRONG)
 MODEL_BASE = CONF["DV_IMAGE_MODEL_BASE_URL"]
 DEFAULT_LIVE_MODEL = "picodet-xs-320"
 DEFAULT_POSTPRODUCTION_MODEL = "picodet-s-320"
@@ -103,6 +126,47 @@ CLASSES = {
     8: "un bateau", 13: "un banc", 14: "un oiseau", 15: "un chat",
     16: "un chien", 17: "un cheval", 18: "un mouton", 19: "une vache",
 }
+
+# Classes de scène Places365 utiles au récit d'un vol, en français.
+# Indices de la liste officielle categories_places365.txt du projet
+# CSAILVision/places365. Les intérieurs et les scènes sans rapport
+# avec un vol sont exclus : vus du ciel, ils donnent surtout de
+# fausses mentions. Arbres et buissons n'ont pas de classe propre :
+# forêt, verger, parc et jardin les couvrent au niveau de la scène.
+SCENE_CLASSES = {
+    8: "un immeuble", 36: "une forêt", 40: "une grange",
+    48: "une plage", 49: "une maison", 62: "un jardin",
+    66: "un pont", 67: "un immeuble", 74: "un chalet",
+    78: "un canal", 84: "un château", 87: "un chalet",
+    91: "une église", 94: "une falaise", 97: "la côte",
+    104: "un champ", 107: "une maison", 110: "un ruisseau",
+    116: "un désert", 125: "un centre-ville", 138: "une ferme",
+    140: "un champ", 141: "un champ", 150: "une forêt",
+    151: "une forêt", 152: "une forêt", 153: "un jardin",
+    163: "un glacier", 164: "un golf", 166: "une serre",
+    171: "un port", 173: "un champ", 175: "une autoroute",
+    181: "un hôtel", 183: "une maison", 192: "une zone industrielle",
+    197: "un jardin", 204: "un lagon", 205: "un lac",
+    209: "une pelouse", 214: "un phare", 220: "une grande maison",
+    224: "un marais", 232: "une montagne", 233: "une montagne",
+    234: "une montagne enneigée", 242: "une maison",
+    243: "l'océan", 245: "un immeuble", 249: "un verger",
+    252: "un palais", 254: "un parc", 258: "un pré",
+    265: "une aire de pique-nique", 279: "une forêt",
+    283: "un quartier résidentiel",
+    288: "une rivière", 292: "des ruines", 296: "une école",
+    299: "une cabane", 305: "une piste de ski",
+    307: "un gratte-ciel", 310: "un terrain de sport",
+    319: "une rue", 326: "une piscine", 334: "une tour",
+    338: "des arbres", 339: "une cabane dans les arbres",
+    344: "une vallée", 345: "un potager", 348: "un village",
+    349: "un vignoble", 350: "un volcan", 355: "une cascade",
+    359: "un champ", 360: "des éoliennes", 361: "un moulin",
+    362: "un jardin",
+}
+for _model_id, _model in MODELS.items():
+    _model["classes"] = (SCENE_CLASSES
+                         if _model["kind"] == "places365" else CLASSES)
 
 
 def log(*a):
@@ -170,10 +234,53 @@ def load_state():
                 state["videos"] = {}
             state.setdefault("videos", {})
             state["version"] = 2
+            _migrate_model_set(state)
             return state
     except Exception:
         pass
     return {"version": 2, "videos": {}, "status": "en attente"}
+
+
+def _migrate_model_set(state):
+    """Nouveau modèle au catalogue : les vidéos traitées repassent.
+
+    Une vidéo déjà traitée rouvre un cycle où seuls les modèles
+    nouveaux restent à passer ; les anciens sont marqués faits, les
+    sous-titres accumulés sont conservés en union. Une vidéo en
+    plein cycle garde son cycle : la file y ajoute le nouveau
+    modèle. Sans trace d'ancien catalogue, rien ne bouge.
+    """
+    current = sorted(POSTPRODUCTION_MODELS)
+    previous = state.get("model_ids")
+    if not previous and state.get("videos"):
+        # État écrit avant l'arrivée de Places365 : le catalogue
+        # d'alors ne contenait que les quatre PP-PicoDet.
+        previous = ["picodet-s-320", "picodet-s-416",
+                    "picodet-xs-320", "picodet-xs-416"]
+    state["model_ids"] = current
+    if not previous or previous == current:
+        return
+    added = [m for m in current if m not in previous]
+    if not added:
+        return
+    for entry in state.get("videos", {}).values():
+        if not isinstance(entry, dict) or entry.get("current"):
+            continue
+        if not entry.get("treated"):
+            continue
+        cycle = int(entry.get("cycles_completed", 0)) + 1
+        entry["treated"] = False
+        entry["unchanged_cycles"] = 0
+        entry["current"] = {
+            "cycle": cycle,
+            "phase": sampling_phase(cycle),
+            "baseline_hash": subtitle_hash(
+                read_subtitles(entry.get("name", ""))),
+            "models_done": [m for m in previous if m in current],
+            "failed": {},
+            "attempts": {},
+            "started_at": int(time.time()),
+        }
 
 
 def save_state(state):
@@ -308,8 +415,9 @@ def ensure_model(model_id):
     tmp = path + ".tmp"
     digest = hashlib.sha256()
     total = 0
+    base = CONF.get(model.get("url_key", ""), MODEL_BASE)
     request = urllib.request.Request(
-        MODEL_BASE + model["file"],
+        base + model["file"],
         headers={"User-Agent": CONF.get("DV_USER_AGENT", "droneviewer")})
     with urllib.request.urlopen(request, timeout=60) as resp, \
             open(tmp, "wb") as f:
@@ -547,7 +655,7 @@ def record_task_failure(state, task, error_name, current_hash,
             entry, current, current_hash, unchanged_cycles)
     return attempts, summary
 
-def fuse(samples, interval):
+def fuse(samples, interval, class_labels=None, strong=STRONG):
     """Échantillons (instant, {classe: score}) -> mentions datées.
 
     Une classe est retenue si elle apparaît sur deux échantillons
@@ -562,7 +670,7 @@ def fuse(samples, interval):
                 if 0 <= other < len(samples) and \
                         class_id in samples[other][1]:
                     neighbour = True
-            if score >= STRONG or neighbour:
+            if score >= strong or neighbour:
                 kept.append((instant, class_id))
     mentions = []
     for instant, class_id in sorted(kept):
@@ -575,7 +683,8 @@ def fuse(samples, interval):
                              {class_id}, instant])
     cues = []
     for begin, finish, classes, _last in mentions:
-        labels = [CLASSES[c] for c in sorted(classes) if c in CLASSES]
+        table = class_labels or CLASSES
+        labels = [table[c] for c in sorted(classes) if c in table]
         if labels:
             cues.append((begin, finish,
                          "[image : %s]" % ", ".join(labels)))
@@ -822,7 +931,8 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
         model_id = (cfg.get("image_postproduction_model")
                     or cfg["image_model"])
     model = MODELS[model_id]
-    side = model["side"]
+    width = model["width"]
+    height = model["height"]
     interval = model["interval"] * cfg.get("image_sample_scale", 1.0)
     offset = interval * float(phase)
     video = os.path.join(MEDIA, name)
@@ -832,7 +942,7 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
     if not os.path.isfile(DETECTOR):
         raise RuntimeError("détecteur absent sur la carte")
     model_path = ensure_model(model_id)
-    frame_bytes = side * side * 3
+    frame_bytes = width * height * 3
     # Images clés seulement : le flux DJI en émet chaque seconde, donc
     # échantillonner ne décode pas toute la vidéo. Le décalage de
     # phase fait regarder chaque cycle entre les instants du cycle
@@ -840,17 +950,27 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
     filters = ""
     if offset > 0:
         filters += "trim=start=%.3f,setpts=PTS-STARTPTS," % offset
-    filters += ("fps=1/%.3f,scale=%d:%d:"
-                "force_original_aspect_ratio=decrease,"
-                "pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgr24"
-                % (interval, side, side, side, side))
+    if model["kind"] == "picodet":
+        filters += ("fps=1/%.3f,scale=%d:%d:"
+                    "force_original_aspect_ratio=decrease,"
+                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgr24"
+                    % (interval, width, height, width, height))
+    elif model["kind"] == "places365":
+        # Recadrage carré central, comme le prétraitement du modèle.
+        filters += ("fps=1/%.3f,crop=min(iw\\,ih):min(iw\\,ih),"
+                    "scale=%d:%d,format=rgb24"
+                    % (interval, width, height))
+    else:
+        filters += ("fps=1/%.3f,scale=%d:%d,format=rgb24"
+                    % (interval, width, height))
     extract = subprocess.Popen(
         ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
          "-filter_threads", "1", "-skip_frame", "nokey",
          "-i", video, "-vf", filters, "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     detector = subprocess.Popen(
-        [DETECTOR, model_path, str(side), str(THRESHOLD)],
+        [DETECTOR, model_path, str(width), str(height),
+         str(model["threshold"]), model["kind"]],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, text=True)
     samples = []
@@ -879,7 +999,7 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
             found = {}
             for item in json.loads(line):
                 class_id = int(item.get("class", -1))
-                if class_id in CLASSES:
+                if class_id in model["classes"]:
                     found[class_id] = max(
                         found.get(class_id, 0.0),
                         float(item.get("score", 0.0)))
@@ -899,7 +1019,7 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
                 pass
     if not samples:
         raise RuntimeError("aucune image échantillonnée")
-    cues = fuse(samples, interval)
+    cues = fuse(samples, interval, model["classes"], model["strong"])
     existing = read_subtitles(name)
     before_hash = subtitle_hash(existing)
     merged = merge_image_cues(existing, cues)

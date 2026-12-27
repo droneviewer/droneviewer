@@ -29,6 +29,14 @@ d'usage réels — voir le processus de release dans le wiki.
   la verbosité choisie.
 
 ### Ajouté
+- Modèle de scènes Places365 ResNet18 en post-production : maison,
+  château, immeuble, village, forêt, champ, lac, montagne et autres
+  paysages ajoutés aux sous-titres par les mêmes cycles, échantillonnés
+  à des instants différents à chaque cycle. Poids CSAILVision sous
+  CC BY, conversion ONNX épinglée et empreinte vérifiée, environ
+  4 s par image mesurées sur la carte en priorité basse. Les vidéos
+  déjà traitées repassent pour ce nouveau modèle seul. Arbres et
+  buissons sont reconnus au niveau de la scène, pas isolément.
 - Analyse d’image locale et post-production des vidéos de la
   galerie, cochée dans Enregistrement SD. File des vidéos anciennes
   et importées, travail quand la carte est libre ou à charge
