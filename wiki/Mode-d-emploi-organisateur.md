@@ -216,8 +216,14 @@ d'échantillonnage, le silence complet avant reprise, la température
 et la charge externe maximales, et permet de
 relancer tous les cycles, y compris les vidéos traitées.
 
-Pour un direct rapide, seul **PP-PicoDet-XS 320** est retenu dans la
-liste déroulante, le plus léger ; l'analyse live l'utilise pendant le vol, en priorité moindre que les spectateurs, et dépose ses mentions dans la même file que la transcription spectateur. En post-production,
+Dans **Enregistrement SD**, la case d'enrichissement par IA locale
+ne concerne que le **live** : elle utilise un modèle léger et
+rapide pendant le vol, en priorité moindre que les spectateurs, et
+dépose ses mentions dans la même file que la transcription
+spectateur. La liste des modèles live concernés est dans ce même
+bloc ; aujourd'hui, seul **PP-PicoDet-XS 320**, le plus léger, y est
+retenu. Cette case ne commande pas la post-production, qui garde
+son bloc et son réglage propres. En post-production,
 tous passent à chaque cycle : **XS 320** le plus léger, **S 320**
 l'équilibré, **XS 416** pour les petits sujets et **S 416** le plus
 précis mais plus lent, plus **Places365 ResNet18** pour les scènes

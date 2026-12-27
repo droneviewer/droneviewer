@@ -231,16 +231,37 @@ for needle in ('id="postproduction">Post-production image',
                'remplace la veille',
                'Toute activité suspend',
                'value="reset"',
-               "{post_image_live_model_options}",
+               "{rec_image_live_model_options}",
                "{post_image_status}", "_image_model_choice",
                '"image_postproduction_models"',
                "touch_admin_activity"):
     assert needle in admin, needle
 assert 'name="image_postproduction_model"' not in admin
-# Le bloc Enregistrement SD ne porte plus la post-production.
+# Le bloc Enregistrement SD ne porte que l'enrichissement live,
+# avec la liste des modèles légers et rapides concernés ; la
+# post-production garde son bloc et son réglage propres.
 recording_block = admin.split('id="enregistrement">', 1)[1].split(
     'id="postproduction">', 1)[0]
+post_block = admin.split('id="postproduction">', 1)[1].split(
+    'id="relais">', 1)[0]
 assert 'name="image_postproduction"' not in recording_block
+assert "Enrichissement live des sous-titres par IA locale" in recording_block
+assert "modèle léger et rapide" in recording_block
+assert "en direct et en post-production" not in recording_block
+assert 'name="image_live_model"' in recording_block
+assert "{rec_image_live_model_options}" in recording_block
+assert 'name="image_live_model"' not in post_block
+assert 'name="image_live_enabled"' not in post_block
+recording_handler = admin.split('elif path == "/recording":', 1)[1].split(
+    'elif path == "/image-postproduction":', 1)[0]
+assert '"image_live_enabled"' in recording_handler
+assert '"image_live_model"' in recording_handler
+assert '"image_postproduction"' not in recording_handler
+assert '"image_analysis"' not in recording_handler
+post_handler = admin.split('elif path == "/image-postproduction":', 1)[1].split(
+    'elif path == "/relay":', 1)[0]
+assert '"image_live_enabled"' not in post_handler
+assert '"image_live_model"' not in post_handler
 portal = open(os.path.join(os.path.dirname(__file__), "..", "roles",
                            "app", "files", "portal.py"),
               encoding="utf-8").read()
