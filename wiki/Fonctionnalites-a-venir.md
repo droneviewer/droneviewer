@@ -12,7 +12,7 @@ déjà livré, ce qui est seulement conçu et ce qui reste à mesurer ou
 | Batterie et autonomie | Conception et protocole de calibration | Mesures avec les batteries réelles |
 | Barre de statut portail et administration | Première version livrée, activée à 30 secondes | Confirmation visuelle et mesure pendant un flux réel |
 | Relais RTMP avec clé de diffusion séparée | Champs séparés livrés, expérimentaux | Test explicite sur une destination non publique |
-| Sous-titres `.srt` de contexte | Livrés en option d'enregistrement | Lecture avec un segment réel |
+| Sous-titres WebVTT de contexte | Livrés en option d'enregistrement | Lecture avec un segment réel |
 | Occupation de la carte SD dans la barre de statut | Livrée | Confirmation visuelle |
 | Protection du flux entrant par une clé | Décision séparée, non implémentée | Choix de l'opérateur avant tout changement d'adresse |
 | Android connecté en USB plutôt qu'en Wi-Fi | Conception, non implémentée | Essai câblé avec le téléphone de l'opérateur |
@@ -193,14 +193,8 @@ barre ne fait jamais : elle affiche alors « prêt », le nombre
 d'appareils liés, la visibilité, les erreurs du contrôleur et
 l'activité en événements par minute, relevés dans les compteurs
 du noyau. Quand un appareil est lié, la jauge devient le signal
-réel du lien le plus faible, lu sur le lien déjà tenu, sans
-scan. Sur un lien Bluetooth classique, le contrôleur ne donne
-pas un niveau en dBm mais l'écart à sa plage de réception
-idéale : zéro veut dire « dans la plage idéale », pas « aucun
-signal », un écart négatif dit de combien de dB le lien est
-sous la plage. Le pourcentage en est déduit, 80 % dans la
-plage, orange sous 60 % et rouge sous 35 % comme le Wi-Fi, et
-le panneau déplié dit l'écart en toutes lettres. Bluetooth est rouge
+réel du lien le plus faible, en dBm et en pourcentage, orange
+sous 60 % et rouge sous 35 % comme le Wi-Fi. Bluetooth est rouge
 s'il est bloqué, absent ou arrêté, orange s'il n'est plus visible
 ou connectable, ou si des erreurs nouvelles apparaissent. Aucune
 adresse ni aucun nom d'appareil n'est affiché ni conservé.
@@ -371,12 +365,23 @@ il est donc exclu pour ne jamais écouter le spectateur à son
 insu. La reconnaissance locale sur l'appareil
 (`processLocally`, Chrome bureau 139 ou plus, pack de langue
 français installé avec l'accord du spectateur) est demandée en
-premier ; à défaut, notamment sur Chrome Android, l'audio du
-flux part chez le service du fournisseur du navigateur et exige
-internet, ce qui est dit avant de commencer. En point d'accès
+premier ; à défaut, le service du fournisseur du navigateur n'est qu'un
+repli proposé explicitement au spectateur, jamais silencieux :
+s'il refuse, rien n'est envoyé. En point d'accès
 sans internet, seule la reconnaissance locale déjà installée
 peut fonctionner. Sans volontaire, le sous-titre reste le
-contexte en boucle. Il suit sa vidéo en suppression et en
+contexte en boucle.
+
+C'est aussi, à notre connaissance, une plus-value inédite :
+les spectateurs ne regardent plus seulement le vol, ils
+contribuent en direct, par la parole captée autour du pilote,
+à écrire le souvenir collectif de la session. Leurs phrases
+deviennent les sous-titres de l'enregistrement, relisibles
+avec la vidéo dans le lecteur intégré. Ce sont encore des
+balbutiements, en best efforts : selon les navigateurs, le
+bruit ambiant et la reconnaissance disponible, des phrases
+peuvent manquer ou être approximatives, sans jamais dégrader
+le direct. Il suit sa vidéo en suppression et en
 rotation FIFO.
 
 La barre de statut affiche aussi l'occupation de la carte SD en
