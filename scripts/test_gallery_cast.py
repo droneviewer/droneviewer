@@ -103,6 +103,13 @@ def test_cast_load_announces_fmp4():
     assert ".gallery-actions .cast-gallery" in admin_source
     assert "disableRemotePlayback" not in admin_source
     assert "disablePictureInPicture" not in admin_source
+    index = open(os.path.join(
+        ROOT, "roles", "app", "files", "portal", "index.html")).read()
+    # Les boutons Envoyer crees pendant la recherche sont reactives
+    # quand elle se termine, sinon ils restent grises.
+    assert "function setCastBusy(busy)" in index
+    assert "btn.disabled = busy" in index
+    assert "finally { setCastBusy(false); }" in index
 
 
 if __name__ == "__main__":

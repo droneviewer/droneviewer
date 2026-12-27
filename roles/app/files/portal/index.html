@@ -1500,6 +1500,12 @@ const castDevices = document.getElementById("castDevices");
 const castFallback = document.getElementById("castFallback");
 const castUrlEl = document.getElementById("castUrl");
 let castState = null, castBusy = false;
+function setCastBusy(busy) {
+  castBusy = busy;
+  castDevices.querySelectorAll("button").forEach(btn => {
+    btn.disabled = busy;
+  });
+}
 
 function castHlsUrl() {
   // Repli navigateur TV : la page video du portail, pas le
@@ -1881,7 +1887,7 @@ async function castRefresh(autoSend, refresh) {
   // choix a faire. Plusieurs ecrans : le spectateur choisit,
   // jamais le premier par defaut.
   if (autoSend && devices.length === 1 && !devices[0].active) {
-    castBusy = false;
+    setCastBusy(false);
     castSend(devices[0]);
     return;
   }
@@ -1892,7 +1898,7 @@ async function castRefresh(autoSend, refresh) {
 }
 async function castSend(device) {
   if (castBusy) return;
-  castBusy = true;
+  setCastBusy(true);
   castFallback.hidden = true;
   castShow("Envoi vers " + device.name + "…");
   try {
@@ -1902,7 +1908,7 @@ async function castSend(device) {
     const data = await resp.json();
     if (!resp.ok || !data.ok) throw new Error(data.error || "");
     dvLog(2, "event", "cast: vidéo envoyée à un écran");
-    castBusy = false;
+    setCastBusy(false);
     // Succes d'envoi et relecture d'etat separes : une relecture
     // ratee ne transforme pas un envoi reussi en echec affiche.
     try { await castRefresh(false); } catch (e) { /* etat a relire */ }
@@ -1915,11 +1921,11 @@ async function castSend(device) {
     dvLog(1, "warn", "cast: " + ((e && e.message) || "échec"));
     castShow((e && e.message) ||
       "La TV n'a pas pris la vidéo. Réessayez.");
-  } finally { castBusy = false; }
+  } finally { setCastBusy(false); }
 }
 async function castStop(device) {
   if (castBusy) return;
-  castBusy = true;
+  setCastBusy(true);
   castShow("Arrêt sur " + device.name + "…");
   try {
     const resp = await fetch("/api/cast/stop", {
@@ -1927,7 +1933,7 @@ async function castStop(device) {
       body: JSON.stringify({ id: device.id }) });
     const data = await resp.json();
     if (!resp.ok || !data.ok) throw new Error(data.error || "");
-    castBusy = false;
+    setCastBusy(false);
     dvLog(2, "event", "cast: arrêt sur un écran");
     try { await castRefresh(false); } catch (e) { /* etat a relire */ }
     castShow("Arrêté sur " + device.name + ".");
@@ -1935,11 +1941,11 @@ async function castStop(device) {
     dvLog(1, "warn",
       "cast arrêt: " + ((e && e.message) || "échec"));
     castShow((e && e.message) || "Arrêt impossible. Réessayez.");
-  } finally { castBusy = false; }
+  } finally { setCastBusy(false); }
 }
 async function castOpen() {
   if (castBusy) return;
-  castBusy = true;
+  setCastBusy(true);
   castDevices.textContent = "";
   castFallback.hidden = true;
   castShow("Recherche des écrans…");
@@ -1949,7 +1955,7 @@ async function castOpen() {
     castFallback.hidden = false;
     castUrlEl.textContent = castHlsUrl();
     castShow("Recherche impossible. Réessayez.");
-  } finally { castBusy = false; }
+  } finally { setCastBusy(false); }
 }
 
 btnCast.addEventListener("click", () => {
@@ -1962,11 +1968,11 @@ document.getElementById("btnCastClose").addEventListener(
 document.getElementById("btnCastRefresh").addEventListener(
   "click", async () => {
     if (castBusy) return;
-    castBusy = true;
+    setCastBusy(true);
     castShow("Recherche des écrans…");
     try { await castRefresh(false, true); }
     catch (e) { castShow("Recherche impossible. Réessayez."); }
-    finally { castBusy = false; }
+    finally { setCastBusy(false); }
   });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !castPanel.hidden) closeCastPanel();
