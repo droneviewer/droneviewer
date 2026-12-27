@@ -124,6 +124,21 @@ def _dns_name(data, pos):
     return ".".join(labels), end
 
 
+def _cast_video_capable(txt):
+    """Capacite video annoncee dans le TXT mDNS Cast.
+
+    Le champ ca est un masque : bit 0 = sortie video, bit 2 =
+    sortie audio. Une enceinte audio seule annonce ca sans le
+    bit video ; on ne la propose pas pour envoyer une video.
+    Champ absent ou illisible : on garde l'appareil, mieux vaut
+    proposer un ecran incertain que cacher une vraie TV.
+    """
+    try:
+        return bool(int(txt.get("ca")) & 1)
+    except (TypeError, ValueError):
+        return True
+
+
 def _cast_discover(board_ip, seconds=2.5):
     """TV Cast du reseau maison : [{id, name, model, ip, port}]."""
     query = bytearray(struct.pack(">HHHHHH", 0, 0, 1, 0, 0, 0))
@@ -192,6 +207,8 @@ def _cast_discover(board_ip, seconds=2.5):
         ip = hosts.get(inst.get("host", ""))
         if not ip or not inst.get("port"):
             continue
+        if not _cast_video_capable(txt):
+            continue            # enceinte audio seule, pas d'ecran
         ident = hashlib.sha256(("%s:%s:%s" % (
             ip, inst["port"], txt.get("id", ""))).encode()
             ).hexdigest()[:12]

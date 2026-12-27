@@ -112,8 +112,20 @@ def test_cast_load_announces_fmp4():
     assert "finally { setCastBusy(false); }" in index
 
 
+def test_cast_video_capable():
+    # ca : bit 0 video, bit 2 audio. Enceinte seule exclue,
+    # TV et Chromecast gardes, inconnu garde par prudence.
+    assert portal._cast_video_capable({"ca": "5"})
+    assert portal._cast_video_capable({"ca": "4101"})
+    assert not portal._cast_video_capable({"ca": "4"})
+    assert not portal._cast_video_capable({"ca": "199428"})
+    assert portal._cast_video_capable({})
+    assert portal._cast_video_capable({"ca": "illisible"})
+
+
 if __name__ == "__main__":
     test_playlist()
     test_cap_range()
     test_cast_load_announces_fmp4()
+    test_cast_video_capable()
     print("test_gallery_cast: OK")
