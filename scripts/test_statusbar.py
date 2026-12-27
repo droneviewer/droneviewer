@@ -226,6 +226,10 @@ for text in (admin_script, public_script, index):
     assert "function diskDetail(disk)" in text
     assert "detail('dvDetailDisk',diskDetail(disk));" in text
     assert "Go libres sur" in text
+    # Saut de ligne echappe : un vrai retour a la ligne dans la
+    # chaine JS casse tout le script et la barre disparait.
+    assert "occupé" + chr(92) + "n" in text
+    assert "occupé" + chr(10) not in text
 for css in (statusbar.CSS, style):
     assert "white-space:pre-line" in css
 disk = statusbar._disk()

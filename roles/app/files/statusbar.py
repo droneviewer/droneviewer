@@ -812,7 +812,7 @@ if(!disk||disk.percent===null||disk.percent===undefined||
 disk.free_gb===null||disk.free_gb===undefined||
 disk.total_gb===null||disk.total_gb===undefined)
 return (disk&&disk.detail)||'Occupation inconnue';
-return Math.round(disk.percent)+' %% occupé\n'+
+return Math.round(disk.percent)+' %% occupé\\n'+
 goNum(disk.free_gb)+' Go libres sur '+goNum(disk.total_gb)+' Go';}
 
 function apply(d){current=d;if(!d.enabled){setOpen(false);bar.hidden=true;
