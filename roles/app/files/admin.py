@@ -4785,7 +4785,7 @@ def gallery_page_html():
             "#dvtoast.err{background:#b91c1c}"
             "button.dv-busy{opacity:.55;pointer-events:none}"
             + statusbar.CSS +
-            "</style></head><body>" + statusbar.HTML +
+            "</style></head><body>" + statusbar.html() +
             statusbar.script("status.json", admin_links=True) +
             "<header><h1>🎞️ Galerie vidéos</h1>"
             "<a class='back' href='/?tab=direct&sub=galerie'>"
@@ -5169,6 +5169,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send(503, "Admin verrouillée : mot de passe de secours "
                             "non défini. Connectez-vous en SSH par clé puis "
                             "lancez : sudo droneviewer-set-password")
+            return False
+        if "dv-logout=1" in self.headers.get("Cookie", ""):
+            # Deconnexion demandee : malgre le mot de passe garde
+            # par le navigateur, on le redemande au retour dans
+            # l'admin. Le temoin est efface dans cette reponse,
+            # donc la ressaisie reconnecte normalement.
+            self.send_response(401)
+            self.send_header("WWW-Authenticate",
+                             'Basic realm="droneviewer"')
+            self.send_header("Set-Cookie",
+                             "dv-logout=; Path=/; Max-Age=0; "
+                             "HttpOnly; SameSite=Lax")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return False
         hdr = self.headers.get("Authorization", "")
         if hdr.startswith("Basic "):
@@ -5994,7 +6008,7 @@ class Handler(BaseHTTPRequestHandler):
         status_settings = statusbar.settings()
         self._send(200, PAGE.format(
             status_css=statusbar.CSS,
-            status_html=statusbar.HTML + statusbar.script(
+            status_html=statusbar.html() + statusbar.script(
                 "status.json", admin_links=True),
             status_enabled_checked=(" checked" if status_settings["enabled"] else ""),
             status_refresh_30=(" selected" if status_settings["refresh_sec"] == 30 else ""),
@@ -6196,10 +6210,15 @@ class Handler(BaseHTTPRequestHandler):
         if self._temp_gate(path):
             return
         if path == "/logout":
+            # Retour immediat au portail public. Le temoin force
+            # la redemande du mot de passe au prochain retour
+            # dans l'admin, voir _auth. Adresse absolue pour ne
+            # pas etre reecrite sous /admin par le relais.
             self.send_response(303)
-            self.send_header("Location", "/logout")
+            self.send_header("Location",
+                             self._called_links().get("portal", "/"))
             self.send_header("Set-Cookie",
-                             "dv-logout=1; Path=/; Max-Age=120; "
+                             "dv-logout=1; Path=/; Max-Age=86400; "
                              "HttpOnly; SameSite=Lax")
             self.send_header("Content-Length", "0")
             self.end_headers()

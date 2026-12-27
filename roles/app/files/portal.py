@@ -96,7 +96,7 @@ CAPTIVE_PAGE = '<!doctype html><html lang="fr"><head><meta charset="utf-8">\n<me
 # Adresse/SSID affiches : depuis droneviewer.conf, jamais en dur.
 CAPTIVE_PAGE = (CAPTIVE_PAGE
     .replace("__DV_STATUS_CSS__", statusbar.CSS)
-    .replace("__DV_STATUS_HTML__", statusbar.HTML)
+    .replace("__DV_STATUS_HTML__", statusbar.html())
     .replace("__DV_STATUS_SCRIPT__",
              statusbar.script("/api/status.json"))
     .replace("__DV_AP_IP__", CONF["DV_AP_IP"])
@@ -1507,7 +1507,7 @@ class Handler(BaseHTTPRequestHandler):
                         "color:#eef4f9;font-weight:700;text-decoration:none}"
                         ".intro{color:#c9d6e2;margin:.4rem 0 0}"
                         + gallery.CSS + statusbar.CSS +
-                        "</style></head><body>" + statusbar.HTML +
+                        "</style></head><body>" + statusbar.html() +
                         "<header>"
                         "<h1>🎞️ Vidéos enregistrées</h1>"
                         "<a class='back' href='/'>← Retour au direct</a>"

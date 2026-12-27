@@ -47,10 +47,16 @@ def req(method, path, headers=None):
 status, headers, _ = req("POST", "/logout")
 assert status == 401 and "WWW-Authenticate" in headers, status
 
-# Bouton : cookie temoin pose, redirection page de deconnexion.
+# Bouton : cookie temoin pose, retour portail public.
 status, headers, _ = req("POST", "/logout", AUTH)
-assert status == 303 and headers["Location"] == "/logout", headers
+assert status == 303 and headers["Location"].startswith("http") and headers["Location"].endswith("/"), headers
 assert "dv-logout=1" in headers["Set-Cookie"], headers
+
+# Retour admin avec mot de passe memorise et temoin : redemande.
+status, headers, _ = req(
+    "GET", "/", {**AUTH, "Cookie": "dv-logout=1"})
+assert status == 401 and "WWW-Authenticate" in headers, status
+assert "dv-logout=;" in headers["Set-Cookie"], headers
 
 # Page de deconnexion : 401 malgre le mot de passe memorise,
 # cookie temoin efface, corps visible apres annulation.

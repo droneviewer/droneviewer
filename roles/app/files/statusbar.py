@@ -714,6 +714,21 @@ def payload():
         return dict(data)
 
 
+def html():
+    """Barre visible des le HTML servi quand elle est activee.
+
+    Elle ne doit pas attendre le premier sondage reussi pour
+    apparaitre : un fetch lent, refuse ou en cache navigateur
+    laissait l'administration sans barre alors que le reglage
+    etait actif et persistant. Le script ne fait ensuite que
+    remplir les valeurs, ou masquer si le reglage est coupe.
+    """
+    if settings().get("enabled"):
+        return HTML.replace('id="dvStatusbar" role="status"\n aria-label="État de la carte" hidden>',
+                            'id="dvStatusbar" role="status"\n aria-label="État de la carte">', 1)
+    return HTML
+
+
 def script(endpoint, admin_links=False):
     """Script autonome, sans bibliotheque, borné par le reglage.
 
@@ -868,10 +883,14 @@ if(!isOpen())armHide();}
 var endpoint=%r;
 if(endpoint.charAt(0)!=='/'){endpoint=(location.pathname.indexOf('/admin')===0
 ?'/admin/':'/')+endpoint;}
-function poll(){fetch(endpoint,{cache:'no-store'}).then(function(r){return r.json();})
+function poll(){fetch(endpoint,{cache:'no-store',credentials:'same-origin'})
+.then(function(r){if(!r.ok)throw new Error(r.status);return r.json();})
 .then(function(d){apply(d);clearTimeout(timer);
 timer=setTimeout(poll,Math.max(2,d.refresh_sec||30)*1000);})
-.catch(function(){clearTimeout(timer);timer=setTimeout(poll,30000);});}
+.catch(function(){if(endpoint!=='/api/status.json'){
+endpoint='/api/status.json';clearTimeout(timer);
+timer=setTimeout(poll,1000);return;}
+clearTimeout(timer);timer=setTimeout(poll,10000);});}
 poll();})();
 </script>
 """ % (bool(admin_links), endpoint)

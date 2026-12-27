@@ -262,3 +262,16 @@ for needle in ("Alimentation", "capacity_mah", "5000",
 assert "DV_BATTERY_CAPACITY_MAH=" + chr(34) + "5000" + chr(34) in open(
     "config/droneviewer.conf").read()
 print("Bloc Alimentation 5000 mAh par défaut OK.")
+
+# Barre visible des le HTML servi quand activee, sans attendre
+# le premier sondage ; masquee si le reglage est coupe.
+_saved_settings = statusbar.settings
+try:
+    statusbar.settings = lambda: {"enabled": True}
+    assert 'id="dvStatusbar"' in statusbar.html()
+    assert 'aria-label="État de la carte" hidden' not in statusbar.html()
+    statusbar.settings = lambda: {"enabled": False}
+    assert 'aria-label="État de la carte" hidden' in statusbar.html()
+finally:
+    statusbar.settings = _saved_settings
+assert "/api/status.json" in statusbar.script("status.json", True)
