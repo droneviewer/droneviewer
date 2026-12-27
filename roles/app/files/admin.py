@@ -647,10 +647,10 @@ def effective_client_ip(client_ip, forwarded):
     vide. L'en-tête posé par le portail n'est cru que venant de
     loopback ; en accès direct port 8080, il est ignoré, donc
     non falsifiable depuis le réseau."""
-    if client_ip in ("127.0.0.1", "::1") and forwarded and \
+    if request_origin.is_loopback(client_ip) and forwarded and \
             re.fullmatch(r"[0-9a-fA-F:.]{3,45}", forwarded.strip()):
-        return forwarded.strip()
-    return client_ip
+        return request_origin.normalize_client_ip(forwarded)
+    return request_origin.normalize_client_ip(client_ip)
 
 
 def _seen_macs_by_source():
@@ -5432,7 +5432,7 @@ class Handler(BaseHTTPRequestHandler):
         fallback = (CONF["DV_AP_IP"]
                     if current_mode() in ("ap", "ap_client")
                     else CONF["DV_LOCAL_HOSTNAME"])
-        if self.client_address[0] in ("127.0.0.1", "::1"):
+        if request_origin.is_loopback(self.client_address[0]):
             scheme = self.headers.get(
                 "X-Droneviewer-Called-Scheme", "")
             host = self.headers.get(

@@ -14,6 +14,32 @@ _HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
+def normalize_client_ip(value):
+    """Adresse cliente lisible, IPv4-mappée ramenée en IPv4.
+
+    L'écoute double pile présente les clients IPv4 sous la
+    forme ::ffff:192.168.1.27, et le relais local du portail
+    sous ::ffff:127.0.0.1. Sans cette normalisation, la boucle
+    locale n'est plus reconnue et l'origine appelée transmise
+    par le portail est ignorée.
+    """
+    try:
+        address = ipaddress.ip_address(str(value).strip())
+    except ValueError:
+        return str(value).strip()
+    if address.version == 6 and address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return address.compressed
+
+
+def is_loopback(value):
+    try:
+        return ipaddress.ip_address(
+            normalize_client_ip(value)).is_loopback
+    except ValueError:
+        return False
+
+
 def _valid_port(value):
     try:
         port = int(value)

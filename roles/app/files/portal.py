@@ -788,7 +788,9 @@ class Handler(BaseHTTPRequestHandler):
         headers = {k: v for k, v in self.headers.items()
                    if k.lower() not in blocked}
         base = self._called_base()
-        headers["X-Droneviewer-Client-IP"] = self.client_address[0]
+        headers["X-Droneviewer-Client-IP"] = \
+            request_origin.normalize_client_ip(
+                self.client_address[0])
         headers["X-Droneviewer-Called-Scheme"] = base["scheme"]
         headers["X-Droneviewer-Called-Host"] = base["host"]
         headers["X-Droneviewer-Called-Port"] = str(base["port"])
@@ -1575,7 +1577,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         rec = {k: data[k] for k in BEACON_FIELDS if k in data}
         ua = self.headers.get("User-Agent", "")[:300]
-        rec["ip"] = self.client_address[0]
+        rec["ip"] = request_origin.normalize_client_ip(
+            self.client_address[0])
         rec["ua"] = ua
         rec["os"], rec["browser"] = parse_ua(ua)
         rec["ualang"] = self.headers.get("Accept-Language", "")[:40]
