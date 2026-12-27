@@ -122,7 +122,7 @@ Le prototype de référence sait notamment :
   signaler son mode par la LED : fixe en cliente, clignotante en point d’accès ;
 - enregistrer la session de vol sur la carte SD sans transcodage, avec quota
   dynamique et rotation FIFO, puis servir une galerie web et DLNA hors vol ;
-  en option, chaque segment reçoit un fichier de sous-titres `.srt` du même
+  en option, chaque segment reçoit un fichier de sous-titres `.vtt` WebVTT du même
   nom, faisant défiler en boucle le contexte connu de la carte (date, heure,
   lieu et coordonnées de la session d'invitation si elle est active, format
   du flux, mode Wi-Fi) ;

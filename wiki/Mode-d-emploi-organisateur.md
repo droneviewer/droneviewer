@@ -167,7 +167,7 @@ le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouv
 
 ![Galerie de l’administration, segment de test avec sous-titres](images/galerie-admin.jpg)
 
-*Galerie de l’administration : lecture, téléchargement de la vidéo et de ses sous-titres .srt, suppression du segment fermé.*
+*Galerie de l’administration : lecture, téléchargement de la vidéo et de ses sous-titres .vtt, suppression du segment fermé.*
 
 L’onglet **Météo** réunit les restrictions de vol à vérifier sur la source officielle et l’indice K planétaire, qui signale une précision GPS possiblement dégradée à partir de 5.
 
@@ -440,7 +440,7 @@ Réglages principaux : réseaux Wi-Fi connus et colonne Internet Gateway
 (radio exclusif, « Aucun » possible, hotspot téléphone en 2,4 GHz),
 enregistrement SD (quota, rotation FIFO, go2rtc seulement ; un segment
 apparaît dans la galerie à sa fermeture, à la fin du segment ou dès
-l'arrêt du flux ; case « Sous-titres (.srt) » pour un fichier de
+l'arrêt du flux ; case « Sous-titres WebVTT (.vtt) » pour un fichier de
 contexte du même nom, à télécharger dans la galerie), relais RTMP
 sortant YouTube / Facebook (adresse du serveur et clé de diffusion
 saisies séparément, clé jamais réaffichée, case « piste audio

@@ -10,6 +10,13 @@ d'usage réels — voir le processus de release dans le wiki.
 
 ## [Non publié]
 
+### Changé
+- Sous-titres au format WebVTT (.vtt), lisibles directement par
+  le lecteur intégré public et administration, piste du direct
+  transmise au récepteur Cast standard. Transcription
+  navigateur locale et privée d abord ; service du navigateur
+  seulement en repli explicitement accepté.
+
 ### Corrigé
 - Debug navigateur : les journaux copiés à la main étaient
   presque vides, même pendant la démo, car seuls le chargement

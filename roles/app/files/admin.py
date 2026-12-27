@@ -4029,13 +4029,13 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" name="enabled" value="1"{rec_checked}> Enregistrer le flux en tâche de fond</label><br>
-<label><input type="checkbox" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres (.srt) de contexte avec chaque segment</label><br>
-<label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même .srt</label><br>
+<label><input type="checkbox" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres WebVTT (.vtt) de contexte avec chaque segment</label><br>
+<label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur (Chrome/Edge récent, HTTPS) vers le même fichier WebVTT</label><br>
 <label>Quota Go (0 = max 70 % de la SD) <input name="quota_gb" type="number" step="0.1" min="0" value="{rec_quota}"></label><br>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
 <button>Enregistrer les réglages</button></form>
-<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement. Les sous-titres font défiler en boucle date, heure, lieu et coordonnées de la session d'invitation si elle est active, format du flux et mode Wi-Fi ; ils se téléchargent avec la vidéo dans la galerie. Transcription navigateur : jamais le micro du spectateur, seulement la piste audio du flux ; le spectateur consent en touchant l'icône, l'audio peut partir chez le fournisseur du navigateur sauf reconnaissance locale disponible, et les phrases reviennent fusionnées dans l'unique .srt.</p>
+<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement. Les sous-titres font défiler en boucle date, heure, lieu et coordonnées de la session d'invitation si elle est active, format du flux et mode Wi-Fi ; ils se téléchargent avec la vidéo dans la galerie. Transcription navigateur : reconnaissance locale sur l'appareil du spectateur d'abord, privée et sans bande passante ; le service du navigateur n'est qu'un repli proposé explicitement si le local est indisponible, jamais silencieux. Jamais le micro du spectateur, seulement la piste audio du flux ; les phrases reviennent fusionnées dans l'unique WebVTT, lisible par le lecteur intégré.</p>
 </details>
 <details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
@@ -4618,15 +4618,19 @@ def gallery_cards_html():
         quoted = urllib.parse.quote(name)
         date = time.strftime("%d/%m/%Y %H:%M:%S",
                              time.localtime(st.st_mtime))
-        srt = name[:-4] + ".srt"
+        vtt = name[:-4] + ".vtt"
+        has_vtt = os.path.isfile(os.path.join(MEDIA, vtt))
+        track = ("<track kind='subtitles' srclang='fr' "
+                 "label='Français' default "
+                 "src='/media/file/%s'>"
+                 % urllib.parse.quote(vtt) if has_vtt else "")
         srt_link = (
-            "<a href='/media/download/%s'>Sous-titres (.srt)</a>"
-            % urllib.parse.quote(srt)
-            if os.path.isfile(os.path.join(MEDIA, srt)) else "")
+            "<a href='/media/download/%s'>Sous-titres (.vtt)</a>"
+            % urllib.parse.quote(vtt) if has_vtt else "")
         rows += (
             "<li class='gallery-card'>"
             "<video controls preload='none' playsinline "
-            "src='/media/file/%s'></video>"
+            "src='/media/file/%s'>%s</video>"
             "<div class='gallery-meta'><b>%s</b>"
             "<span>%s · %.1f Mio</span>"
             "<div class='gallery-actions'>"
@@ -4638,7 +4642,7 @@ def gallery_cards_html():
             "<input type='hidden' name='_sub' value='galerie'>"
             "<button>Supprimer</button></form>"
             "</div></div></li>"
-            % (quoted, html.escape(name), date,
+            % (quoted, track, html.escape(name), date,
                st.st_size / 1048576, quoted, srt_link,
                html.escape(name, quote=True)))
     if not rows:
@@ -5483,7 +5487,7 @@ class Handler(BaseHTTPRequestHandler):
                 path.startswith("/media/file/"):
             name = os.path.basename(urllib.parse.unquote(path))
             fp = os.path.join(MEDIA, name)
-            if not name.endswith((".mp4", ".srt")) \
+            if not name.endswith((".mp4", ".vtt", ".srt")) \
                     or not os.path.isfile(fp):
                 self._send(404, "absent")
                 return
@@ -5496,12 +5500,23 @@ class Handler(BaseHTTPRequestHandler):
                            "<body style='margin:0;background:#000'>"
                            "<video controls autoplay playsinline "
                            "style='width:100vw;height:100vh' "
-                           "src='/media/file/" + name + "'></video>"
+                           "src='/media/file/" + name + "'>"
+                           + ("<track kind='subtitles' srclang='fr' "
+                              "label='Français' default "
+                              "src='/media/file/"
+                              + name[:-4] + ".vtt'>"
+                              if name.endswith(".mp4") and
+                              os.path.isfile(os.path.join(
+                                  MEDIA, name[:-4] + ".vtt"))
+                              else "")
+                           + "</video>"
                            "</body></html>")
                 return
             self._send_file(
                 fp, download=path.startswith("/media/download/"),
-                ctype=("text/plain; charset=utf-8"
+                ctype=("text/vtt; charset=utf-8"
+                       if name.endswith(".vtt") else
+                       "text/plain; charset=utf-8"
                        if name.endswith(".srt") else "video/mp4"))
             return
         if path == "/internet.json":
@@ -6186,11 +6201,12 @@ class Handler(BaseHTTPRequestHandler):
                     done = True
                 except OSError:
                     pass
-                try:
-                    os.unlink(os.path.join(
-                        MEDIA, name[:-4] + ".srt"))
-                except OSError:
-                    pass
+                for ext in (".vtt", ".srt"):
+                    try:
+                        os.unlink(os.path.join(
+                            MEDIA, name[:-4] + ext))
+                    except OSError:
+                        pass
             msg = urllib.parse.quote(
                 "Vidéo supprimée : " + name if done
                 else "Suppression impossible : " + name)

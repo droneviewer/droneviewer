@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relais RTMP (adresse + cle separees), sous-titres .srt de
+"""Relais RTMP (adresse + cle separees), sous-titres WebVTT de
 contexte, occupation SD et ON AIR demo de la barre de statut."""
 import json
 import os
@@ -67,7 +67,7 @@ assert 'name="stream_key" type="password"' in admin
 assert "relay_key_placeholder" in admin
 assert "html.escape(relay_key" not in admin
 assert 'name="subtitles"' in admin
-assert "Sous-titres (.srt)" in admin
+assert "Sous-titres WebVTT (.vtt)" in admin
 
 # --- Sous-titres : boucle teletext de contexte ---
 ctx = {
@@ -80,35 +80,35 @@ ctx = {
     "temp_c": 42.0, "codec": "H264 1280x720", "audio": "AAC",
     "viewers": 2,
 }
-srt = recorder.build_srt(ctx, 120, 45_000_000)
-assert srt.startswith("1\n00:00:00,000 --> 00:00:04,000\n")
-assert "25/12/2026" in srt and "Heure 12:00:00" in srt
-assert "plaine de jeux" in srt and "avec pilote" in srt
-assert "48.580000, 2.250000" in srt
-assert "H264 1280x720" in srt and "audio AAC" in srt
-assert "point d'accès" in srt and "2 spectateur(s) AP" in srt
-assert "a.rtmp.youtube.com" in srt
-assert "42.0 °C" in srt
+vtt = recorder.build_vtt(ctx, 120, 45_000_000)
+assert vtt.startswith("WEBVTT\n\n00:00:00.000 --> 00:00:04.000\n")
+assert "25/12/2026" in vtt and "Heure 12:00:00" in vtt
+assert "plaine de jeux" in vtt and "avec pilote" in vtt
+assert "48.580000, 2.250000" in vtt
+assert "H264 1280x720" in vtt and "audio AAC" in vtt
+assert "point d'accès" in vtt and "2 spectateur(s) AP" in vtt
+assert "a.rtmp.youtube.com" in vtt
+assert "42.0 °C" in vtt
 # La boucle revient a la premiere page et couvre tout le segment.
-assert srt.count("droneviewer —") >= 4
-assert "00:01:56,000 --> 00:02:00,000" in srt
+assert vtt.count("droneviewer —") >= 4
+assert "00:01:56.000 --> 00:02:00.000" in vtt
 # Segment court ferme tot : duree reelle, pas nominale.
-short = recorder.build_srt(ctx, 9, 1_000_000)
-assert "00:00:08,000 --> 00:00:09,000" in short
+short = recorder.build_vtt(ctx, 9, 1_000_000)
+assert "00:00:08.000 --> 00:00:09.000" in short
 assert "00:00:12,000" not in short
 # Sans session : coordonnees dites non renseignees, rien invente.
 ctx2 = dict(ctx, place="", pseudo="", lat=None, lon=None)
-assert "non renseignées" in recorder.build_srt(ctx2, 30, 1000)
+assert "non renseignées" in recorder.build_vtt(ctx2, 30, 1000)
 # Aucun identifiant technique dans le sous-titre.
 for forbidden in ("192.168.", "Livebox", "CLE"):
-    assert forbidden not in srt
+    assert forbidden not in vtt
 
 with tempfile.TemporaryDirectory() as tmp:
     recorder.MEDIA = tmp
     video = os.path.join(tmp, "drone-test.mp4")
     open(video, "wb").write(b"x" * 10)
     assert recorder.write_subtitles(video, ctx, 30, 1000)
-    sidecar = os.path.join(tmp, "drone-test.srt")
+    sidecar = os.path.join(tmp, "drone-test.vtt")
     assert os.path.isfile(sidecar)
     assert "plaine de jeux" in open(sidecar, encoding="utf-8").read()
     recorder._unlink_sidecar("drone-test.mp4")

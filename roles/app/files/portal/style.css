@@ -94,6 +94,7 @@ body.sbs #castHttpsNote { display: none; }
 #hud button { background: rgba(20,20,20,.85); color: #fff; border: 1px solid #555;
   border-radius: 999px; padding: .65rem 1.2rem; font-size: 1rem; }
 #hud button[aria-pressed="true"] { background: #1c6dd9; border-color: #1c6dd9; }
+#hud button.icon-btn[hidden] { display: none !important; }
 #hud button.icon-btn { width: 3.5rem; height: 3.5rem; padding: 0; display: inline-flex;
   align-items: center; justify-content: center; border-radius: 50%; }
 #hud button.icon-btn svg { display: block; }

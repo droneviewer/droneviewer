@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Transcription navigateur spectateur vers l'unique .srt."""
+"""Transcription navigateur spectateur vers l'unique WebVTT."""
 import json
 import os
 import sys
@@ -17,7 +17,11 @@ assert 'addTransceiver("audio"' in portal
 assert "CriOS" in portal and ">= 135" in portal
 assert "isSecureContext" in portal
 assert "processLocally" in portal and "SR.available" in portal
-assert "Votre microphone n'est pas utilisé" in portal
+assert "microphone n'est pas utilisé" in portal
+assert "transcription locale n'est pas disponible" in portal
+assert "Accepter ce repli" in portal
+assert "[hidden] { display: none !important; }" in open("roles/app/files/portal/style.css",encoding="utf-8").read()
+assert '/subtitles/live.vtt' in portal
 assert "/api/transcription/logs" in portal
 assert 'id="btnTranscribe"' in portal
 admin = open("roles/app/files/admin.py", encoding="utf-8").read()
@@ -60,9 +64,9 @@ ctx = {"name": "drone-test.mp4", "started": started, "mode": "ap",
        "viewers": 1}
 spoken = [{"start": started + 10, "end": started + 14,
            "text": "On décolle maintenant"}]
-srt = recorder.build_srt(ctx, 30, 1000, spoken)
-assert "00:00:10,000 --> 00:00:14,000\nOn décolle maintenant" in srt
-assert "droneviewer — 26/12/2026" in srt
-assert srt.count("-->") >= 5
-assert "On décolle" not in recorder.build_srt(ctx, 30, 1000)
+vtt = recorder.build_vtt(ctx, 30, 1000, spoken)
+assert "00:00:10.000 --> 00:00:14.000\nOn décolle maintenant" in vtt
+assert "droneviewer — 26/12/2026" in vtt
+assert vtt.count("-->") >= 5
+assert "On décolle" not in recorder.build_vtt(ctx, 30, 1000)
 print("transcription OK")

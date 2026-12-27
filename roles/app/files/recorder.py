@@ -11,14 +11,14 @@ retention by video count, system reserve kept free, recording stops
 rather than filling the disk.
 
 Optional subtitles (admin checkbox): each closed segment gets a
-same-name .srt sidecar looping the context known on the board,
+same-name WebVTT (.vtt) sidecar looping the context known on the board,
 teletext style -- date and clock, place and coordinates when an
 invitation session provides them, stream format, Wi-Fi mode,
 spectators, relay host, temperature. No speech transcription is
 attempted on the board. If the operator also allows it, volunteer
 spectator browsers transcribe the stream audio track (never their
 microphone) and send final phrases back in bounded batches; all
-transcriptions merge, deduplicated, into this same single .srt,
+transcriptions merge, deduplicated, into this same single WebVTT file,
 with context pages filling the silences.
 """
 import http.client
@@ -141,12 +141,15 @@ def demo_active():
 
 
 def _unlink_sidecar(video_name):
-    """Le .srt suit sa video, y compris en rotation FIFO."""
+    """Le WebVTT suit sa video, y compris en rotation FIFO.
+    L'ancien .srt eventuel suit aussi, pour les segments
+    enregistres avant le passage a WebVTT."""
     if video_name.endswith(".mp4"):
-        try:
-            os.unlink(os.path.join(MEDIA, video_name[:-4] + ".srt"))
-        except OSError:
-            pass
+        for ext in (".vtt", ".srt"):
+            try:
+                os.unlink(os.path.join(MEDIA, video_name[:-4] + ext))
+            except OSError:
+                pass
 
 
 def _json_file(path):
@@ -226,10 +229,10 @@ def subtitle_context(name, started):
     return ctx
 
 
-def _srt_time(seconds):
+def _vtt_time(seconds):
     seconds = max(0.0, float(seconds))
     whole = int(seconds)
-    return "%02d:%02d:%02d,%03d" % (
+    return "%02d:%02d:%02d.%03d" % (
         whole // 3600, (whole // 60) % 60, whole % 60,
         int(round((seconds - whole) * 1000)) % 1000)
 
@@ -283,8 +286,8 @@ def _subtitle_pages(ctx, elapsed, duration, written):
     return pages
 
 
-def build_srt(ctx, duration, written, spoken=None):
-    """Sous-titre .srt unique : phrases transcrites par les
+def build_vtt(ctx, duration, written, spoken=None):
+    """Sous-titre WebVTT unique : phrases transcrites par les
     navigateurs spectateurs volontaires a leur instant, pages
     de contexte teletext toutes les 4 secondes dans les
     silences. Sans transcription, boucle de contexte seule."""
@@ -315,8 +318,8 @@ def build_srt(ctx, duration, written, spoken=None):
         if pos < len(merged) and merged[pos][0] <= elapsed + 0.01:
             begin, finish, text, _ = merged[pos]
             pos += 1
-            cues.append("%d\n%s --> %s\n%s\n" % (
-                index, _srt_time(elapsed), _srt_time(finish), text))
+            cues.append("%s --> %s\n%s\n" % (
+                _vtt_time(elapsed), _vtt_time(finish), text))
             index += 1
             elapsed = finish
             continue
@@ -327,27 +330,27 @@ def build_srt(ctx, duration, written, spoken=None):
         pages = _subtitle_pages(ctx, elapsed, duration, written)
         page = pages[page_no % len(pages)]
         page_no += 1
-        cues.append("%d\n%s --> %s\n%s\n%s\n" % (
-            index, _srt_time(elapsed), _srt_time(end),
+        cues.append("%s --> %s\n%s\n%s\n" % (
+            _vtt_time(elapsed), _vtt_time(end),
             page[0], page[1]))
         index += 1
         elapsed = end
-    return "\n".join(cues)
+    return "WEBVTT\n\n" + "\n".join(cues)
 
 
 def write_subtitles(video_path, ctx, duration, written):
-    """Ecrit le .srt a cote de la video, atomiquement."""
-    srt_path = video_path[:-4] + ".srt"
-    tmp = srt_path + ".tmp"
+    """Ecrit le WebVTT a cote de la video, atomiquement."""
+    vtt_path = video_path[:-4] + ".vtt"
+    tmp = vtt_path + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             spoken = transcription.cues_between(
                 ctx["started"], ctx["started"] + duration)
-            f.write(build_srt(ctx, duration, written, spoken))
+            f.write(build_vtt(ctx, duration, written, spoken))
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, srt_path)
-        log("subtitles", os.path.basename(srt_path))
+        os.replace(tmp, vtt_path)
+        log("subtitles", os.path.basename(vtt_path))
         return True
     except OSError as e:
         log("subtitles error", type(e).__name__)

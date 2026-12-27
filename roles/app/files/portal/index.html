@@ -97,7 +97,9 @@ window.__dvDebugClientId = "c" + Math.random().toString(36).slice(2, 12);
        pause des que le direct joue (un seul decodage a la fois). -->
   <video id="waitVideo" src="attente.mp4" autoplay muted loop playsinline
          aria-hidden="true"></video>
-  <video id="video" autoplay muted playsinline></video>
+  <video id="video" autoplay muted playsinline>
+    <track kind="subtitles" srclang="fr" label="Français" default src="/subtitles/live.vtt">
+  </video>
   <canvas id="sbsCanvas"></canvas>
   <!-- Cible regard Cardboard : boutons fixes dans chaque oeil, la
        cible suit la tete (gyroscope). Viser un bouton environ une
@@ -612,12 +614,13 @@ const btnSbs = document.getElementById("btnSbs");
    jamais le microphone du spectateur. Chrome/Edge 135+ savent
    transcrire une piste ; Safari ignore l'argument et écouterait
    le micro, donc il est exclu par construction. Contexte
-   sécurisé (HTTPS) exigé. Reconnaissance locale demandée quand
-   le navigateur la propose (Chrome bureau 139+, pack de langue
-   installé sur consentement) ; sinon l'audio part chez le
-   fournisseur du navigateur, dit avant de commencer. Les
+   sécurisé (HTTPS) exigé. Reconnaissance locale d'abord,
+   privée et sans bande passante (Chrome bureau 139+, pack de
+   langue installé sur consentement) ; le service du navigateur
+   n'est qu'un repli explicitement accepté, jamais silencieux.
+   Les
    phrases finales reviennent à la carte par lots bornés, comme
-   les journaux debug, vers l'unique .srt du segment. */
+   les journaux debug, vers l'unique WebVTT du segment. */
 const btnTranscribe = document.getElementById("btnTranscribe");
 let transcribeAllowed = false;
 let transcribeWanted = false;
@@ -759,15 +762,19 @@ async function toggleTranscription() {
       transcribeLocal = state === "available";
     } catch (e) { transcribeLocal = false; }
   }
-  const consent = transcribeLocal
-    ? "Transcrire l'audio du flux sur cet appareil ? " +
-      "Votre microphone n'est pas utilisé. Les phrases " +
-      "rejoindront les sous-titres de l'enregistrement."
-    : "Transcrire l'audio du flux avec le service de votre " +
-      "navigateur ? L'audio du flux lui sera envoyé. Votre " +
-      "microphone n'est pas utilisé. Les phrases rejoindront " +
-      "les sous-titres de l'enregistrement.";
-  if (!confirm(consent)) return;
+  if (transcribeLocal) {
+    if (!confirm("Transcrire l'audio du flux sur cet appareil ? " +
+        "C'est local et privé, sans envoi réseau. Votre " +
+        "microphone n'est pas utilisé. Les phrases rejoindront " +
+        "les sous-titres de l'enregistrement.")) return;
+  } else if (!confirm(
+      "La transcription locale n'est pas disponible sur cet " +
+      "appareil. Repli possible : le service de votre navigateur, " +
+      "à qui l'audio du flux serait envoyé. Votre microphone " +
+      "n'est pas utilisé. Accepter ce repli ?")) {
+    setStatus("", "Transcription locale indisponible ici");
+    return;
+  }
   transcribeWanted = true;
   btnTranscribe.setAttribute("aria-pressed", "true");
   if (transcribeTrack && transcribeTrack.readyState === "live")

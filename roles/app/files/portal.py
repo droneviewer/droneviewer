@@ -440,7 +440,7 @@ def _cast_wait(sock, wanted, seconds=15):
     raise OSError("TV sans reponse")
 
 
-def cast_send_to(device, media_url):
+def cast_send_to(device, media_url, subtitles_url=None):
     """Ouvre le recepteur media de la TV et lance le direct."""
     sock = _cast_connect(device)
     try:
@@ -479,7 +479,18 @@ def cast_send_to(device, media_url):
                 "streamType": "LIVE",
                 "contentType": "application/x-mpegURL",
                 "metadata": {"metadataType": 0,
-                             "title": "droneviewer — direct"}}},
+                             "title": "droneviewer — direct"},
+                # Piste WebVTT du direct : le recepteur Cast
+                # standard sait l'afficher ; un recepteur qui
+                # l'ignore joue simplement sans sous-titres.
+                "tracks": ([{
+                    "trackId": 1, "type": "TEXT",
+                    "trackContentId": subtitles_url,
+                    "trackContentType": "text/vtt",
+                    "name": "Français", "language": "fr-FR",
+                    "subtype": "SUBTITLES"}]
+                    if subtitles_url else [])},
+            "activeTrackIds": [1] if subtitles_url else []},
             transport)
         _cast_wait(sock, ("MEDIA_STATUS",))
         return session
@@ -1026,7 +1037,9 @@ class Handler(BaseHTTPRequestHandler):
             media_url = "http://%s%s" % (
                 board_ip, CONF.get("DV_CAST_HLS_PATH",
                                    "/cast/live.m3u8"))
-            session = cast_send_to(device, media_url)
+            session = cast_send_to(
+                device, media_url,
+                "http://%s/subtitles/live.vtt" % state.get("ip"))
             with _cast_lock:
                 _cast_sessions[device["id"]] = {
                     "name": device["name"],
@@ -1249,6 +1262,35 @@ class Handler(BaseHTTPRequestHandler):
 
     MEDIA_DIR = "/var/lib/droneviewer/media"
 
+    def _live_subtitles(self):
+        """WebVTT du direct pour lecteur et recepteur Cast.
+
+        Phrases transcrites recentes, relatives a maintenant :
+        le recepteur les affiche au fil de l'eau. Sans phrase,
+        une page de contexte suffit a garder la piste valide.
+        Aucune adresse, aucun identifiant."""
+        now = time.time()
+        cues = []
+        try:
+            import transcription as _tr
+            for cue in _tr.cues_between(now - 120, now + 30):
+                begin = max(0.0, cue["start"] - (now - 120))
+                finish = max(begin + 1.0, cue["end"] - (now - 120))
+                def _t(sec):
+                    sec = max(0.0, sec)
+                    return "%02d:%02d:%02d.%03d" % (
+                        int(sec) // 3600, (int(sec) // 60) % 60,
+                        int(sec) % 60, int(round((sec % 1) * 1000)) % 1000)
+                cues.append("%s --> %s\n%s\n" % (
+                    _t(begin), _t(finish), cue["text"]))
+        except Exception:
+            cues = []
+        if not cues:
+            cues.append("00:00:00.000 --> 00:02:00.000\n"
+                        "droneviewer — direct\n")
+        self._send(200, "WEBVTT\n\n" + "\n".join(cues),
+                   "text/vtt; charset=utf-8")
+
     def _media_list(self):
         """Page media publique : meme style sombre et cartes que
         la galerie admin, sans action de suppression."""
@@ -1270,15 +1312,27 @@ class Handler(BaseHTTPRequestHandler):
                 size = 0
                 date = ""
             q = urllib.parse.quote(n)
+            vtt = n[:-4] + ".vtt"
+            track = ("<track kind='subtitles' srclang='fr' "
+                     "label='Français' default "
+                     "src='/media/file?name=%s'>"
+                     % urllib.parse.quote(vtt)
+                     if os.path.isfile(os.path.join(
+                         self.MEDIA_DIR, vtt)) else "")
+            sub_link = ("<a class='download' "
+                        "href='/media/file?name=%s&dl=1'>"
+                        "Sous-titres (.vtt)</a>"
+                        % urllib.parse.quote(vtt) if track else "")
             rows += ("<li class='card'><video controls preload='none' "
-                     "playsinline src='/media/file?name=%s'></video>"
+                     "playsinline src='/media/file?name=%s'>%s</video>"
                      "<div class='meta'><b>%s</b>"
                      "<span>%s%s%.1f Mio</span>"
                      "<a class='download' "
                      "href='/media/file?name=%s&dl=1'>Télécharger</a>"
-                     "</div></li>"
-                     % (q, html_mod.escape(n), date,
-                        " · " if date else "", size / 1048576, q))
+                     "%s</div></li>"
+                     % (q, track, html_mod.escape(n), date,
+                        " · " if date else "", size / 1048576, q,
+                        sub_link))
         if not rows:
             rows = ("<li class='empty'>Aucune vidéo enregistrée "
                     "pour le moment.</li>")
@@ -1332,7 +1386,8 @@ class Handler(BaseHTTPRequestHandler):
     def _media_file(self, query):
         name = os.path.basename(query.get("name", [""])[0])
         full = os.path.join(self.MEDIA_DIR, name)
-        if not name.endswith(".mp4") or name.endswith(".part.mp4") \
+        if not name.endswith((".mp4", ".vtt", ".srt")) \
+                or name.endswith(".part.mp4") \
                 or not os.path.isfile(full):
             self._send(404, "introuvable", "text/plain")
             return
@@ -1347,7 +1402,11 @@ class Handler(BaseHTTPRequestHandler):
         start, end, code = parsed
         length = end - start + 1
         self.send_response(code)
-        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Type",
+                         "text/vtt; charset=utf-8"
+                         if name.endswith(".vtt") else
+                         "text/plain; charset=utf-8"
+                         if name.endswith(".srt") else "video/mp4")
         self.send_header("Content-Length", str(length))
         self.send_header("Accept-Ranges", "bytes")
         if code == 206:
@@ -1416,7 +1475,7 @@ class Handler(BaseHTTPRequestHandler):
         """Phrases finales des navigateurs spectateurs volontaires.
 
         Meme forme que les journaux debug : lots JSON bornes,
-        meme origine seulement. Le texte part dans l'unique .srt
+        meme origine seulement. Le texte part dans l'unique WebVTT
         du segment ; aucun identifiant spectateur n'est garde.
         """
         ctype = self.headers.get("Content-Type", "").split(";", 1)[0]
@@ -1521,6 +1580,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/media":
             self._media_list()
+            return
+        if path == "/subtitles/live.vtt":
+            self._live_subtitles()
             return
         if path == "/media/file":
             self._media_file(urllib.parse.parse_qs(

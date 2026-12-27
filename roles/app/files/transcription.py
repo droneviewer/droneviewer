@@ -7,7 +7,7 @@ le microphone du spectateur. Les phrases finales reviennent par
 lots JSON bornes, comme les journaux debug, et sont gardees en
 memoire volatile (/run) le temps que l'enregistreur ferme le
 segment et fusionne toutes les transcriptions recues dans
-l'unique fichier .srt du segment, avec le contexte teletext
+l'unique fichier WebVTT du segment, avec le contexte teletext
 dans les silences. Aucune adresse, aucun identifiant spectateur
 n'est conserve : seulement debut, fin et texte, plafonnes.
 """
@@ -119,7 +119,7 @@ def cues_between(start, end):
 
     Plusieurs spectateurs peuvent transcrire la meme phrase :
     a texte egal ou quasi egal dans une fenetre de trois
-    secondes, une seule occurrence entre dans le .srt unique.
+    secondes, une seule occurrence entre dans le WebVTT unique.
     """
     with _lock:
         cues = _read_cues()
