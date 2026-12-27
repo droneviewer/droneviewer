@@ -79,15 +79,13 @@ SCRIPT = """<script>
   }
 
   document.querySelectorAll("video[data-hls]").forEach(function(v){
-    // HLS VOD seulement la ou le navigateur le lit nativement
-    // sans autre choix (Safari et navigateurs iOS). Dans Chrome,
-    // on garde la source MP4 : c'est elle que le Cast natif sait
-    // envoyer au recepteur, et la lecture par tranches demarre
-    // deja avant d'avoir recu tout le fichier.
-    var apple = /(iPhone|iPad|iPod)/.test(navigator.userAgent) ||
-      /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-    if (apple &&
-        v.canPlayType("application/vnd.apple.mpegurl"))
+    // HLS VOD des que le navigateur le lit nativement, Chrome
+    // Android compris. Le MP4 fragmente brut obligeait le
+    // navigateur a parcourir les fragments pour trouver duree
+    // et premiere image : apercu lent. La playlist donne duree
+    // et segments d'environ une seconde, donc l'apercu demarre
+    // sur le premier segment. Sans HLS natif, repli MP4.
+    if (v.canPlayType("application/vnd.apple.mpegurl"))
       v.src = v.dataset.hls;
     watchRemote(v);
     v.addEventListener("loadedmetadata", function(){
@@ -200,7 +198,7 @@ def cards_html(media_dir, admin=False):
         rows += (
             "<li class='dv-gallery-card'>"
             "<video controls preload='metadata' playsinline "
-            "data-hls='/media/hls/%s' "
+            "data-hls='/media/hls/%s.m3u8' "
             "src='/media/file/%s'>%s</video>"
             "<div class='dv-gallery-meta'><b>%s</b>"
             "<span>%s · %.1f Mio</span>"

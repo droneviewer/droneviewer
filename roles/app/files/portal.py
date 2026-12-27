@@ -636,15 +636,16 @@ def parse_range(header, size):
 
 # Lecture galerie par tranches : un navigateur qui demande
 # "bytes=0-" ne doit pas recevoir tout le fichier avant de
-# demarrer. Deux Mio suffisent a demarrer et a chercher, puis
-# le navigateur demande la tranche suivante. Le telechargement
-# explicite (dl=1) n'est pas borne.
-MEDIA_CHUNK = 2 * 1024 * 1024
+# demarrer. Une demi-Mio suffit a la premiere image, puis le
+# navigateur demande la tranche suivante. Une plage explicite
+# "bytes=debut-fin" est honoree telle quelle : c'est celle des
+# segments HLS de l'apercu. Telechargement explicite non borne.
+MEDIA_CHUNK = 512 * 1024
 
 
-def cap_range(parsed, size, limit=MEDIA_CHUNK):
-    if parsed is None:
-        return None
+def cap_range(parsed, size, limit=MEDIA_CHUNK, explicit=False):
+    if parsed is None or explicit:
+        return parsed
     start, end, code = parsed
     if end - start + 1 > limit:
         return (start, start + limit - 1, 206)
@@ -1494,6 +1495,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _media_hls(self, query):
         name = os.path.basename(query.get("name", [""])[0])
+        if name.endswith(".mp4.m3u8"):
+            name = name[:-5]
         full = os.path.join(self.MEDIA_DIR, name)
         if not name.endswith(".mp4") or \
                 name.endswith(".part.mp4") or \
@@ -1533,7 +1536,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if name.endswith(".mp4") and not query.get("dl"):
-            parsed = cap_range(parsed, size)
+            explicit = bool(re.fullmatch(
+                r"bytes=\d+-\d+",
+                self.headers.get("Range", "").strip()))
+            parsed = cap_range(parsed, size, explicit=explicit)
         start, end, code = parsed
         length = end - start + 1
         self.send_response(code)

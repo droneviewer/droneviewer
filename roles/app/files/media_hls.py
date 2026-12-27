@@ -183,7 +183,7 @@ def segments(path):
     """[(début, longueur, durée)] HLS, ou None si MP4 classique.
 
     Le premier élément décrit l'initialisation ftyp/moov, les
-    suivants des groupes moof/mdat d'environ quatre secondes,
+    suivants des groupes moof/mdat d'environ une seconde,
     coupés seulement avant une image clé vidéo.
     """
     st = os.stat(path)
@@ -216,7 +216,7 @@ def segments(path):
                         top[index + 1][0] == "mdat":
                     frag_length += top[index + 1][2]
                     index += 1
-                if start is not None and duration >= 3.9 and keyframe:
+                if start is not None and duration >= 0.9 and keyframe:
                     groups.append((start, length, duration))
                     start, length, duration = None, 0, 0.0
                 if start is None:

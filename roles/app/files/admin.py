@@ -5299,15 +5299,19 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         parsed = parse_range(self.headers.get("Range", ""), size)
-        # Lecture par tranches de deux Mio : demarrage avant
-        # d'avoir recu tout le fichier. Telechargement libre.
+        # Premiere image sur une demi-Mio en demande ouverte ;
+        # plage explicite honoree telle quelle, c'est celle des
+        # segments HLS de l'apercu. Telechargement libre.
+        explicit = bool(re.fullmatch(
+            r"bytes=\d+-\d+",
+            self.headers.get("Range", "").strip()))
         if parsed is not None and ctype == "video/mp4" \
-                and not download:
+                and not download and not explicit:
             start, end, code = parsed
-            if end - start + 1 > 2 * 1024 * 1024:
-                parsed = (start, start + 2 * 1024 * 1024 - 1, 206)
-            elif code == 200 and size > 2 * 1024 * 1024:
-                parsed = (0, 2 * 1024 * 1024 - 1, 206)
+            if end - start + 1 > 512 * 1024:
+                parsed = (start, start + 512 * 1024 - 1, 206)
+            elif code == 200 and size > 512 * 1024:
+                parsed = (0, 512 * 1024 - 1, 206)
         if parsed is None:
             self.send_response(416)
             self.send_header("Content-Range", "bytes */%d" % size)
@@ -5586,6 +5590,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/hls/"):
             name = os.path.basename(urllib.parse.unquote(path))
+            if name.endswith(".mp4.m3u8"):
+                name = name[:-5]
             fp = os.path.join(MEDIA, name)
             if not name.endswith(".mp4") or \
                     name.endswith(".part.mp4") or \
@@ -5618,7 +5624,7 @@ class Handler(BaseHTTPRequestHandler):
                            "<body style='margin:0;background:#000'>"
                            "<video controls autoplay playsinline "
                            "preload='metadata' "
-                           "data-hls='/media/hls/" + name + "' "
+                           "data-hls='/media/hls/" + name + ".m3u8' "
                            "style='width:100vw;height:100vh' "
                            "src='/media/file/" + name + "'>"
                            + ("<track kind='subtitles' srclang='fr' "

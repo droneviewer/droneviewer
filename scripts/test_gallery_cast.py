@@ -83,6 +83,10 @@ def test_cap_range():
         portal.MEDIA_CHUNK - 1
     assert portal.cap_range((size - 100, size - 1, 206), size) == \
         (size - 100, size - 1, 206)
+    # Plage explicite honoree : segments HLS de l'apercu.
+    assert portal.cap_range(
+        (0, 3 * 1024 * 1024, 206), size, explicit=True) == \
+        (0, 3 * 1024 * 1024, 206)
     assert portal.cap_range(None, size) is None
 
 
@@ -99,10 +103,13 @@ def test_cast_load_announces_fmp4():
     assert "disablePictureInPicture" not in source
     assert "watchAvailability" in gallery.SCRIPT
     assert "loadedmetadata" in gallery.SCRIPT
-    # Dans Chrome, la source reste le MP4 castable ; le HLS VOD
-    # est reserve a Safari et aux navigateurs iOS.
-    assert "iPhone|iPad|iPod" in gallery.SCRIPT
-    assert "data-hls='/media/hls/%s'" in open(os.path.join(
+    # HLS VOD des que le navigateur le lit, Chrome Android
+    # compris : le MP4 fragmente brut faisait scanner tout le
+    # fichier avant la premiere image de l'apercu.
+    assert "iPhone|iPad|iPod" not in gallery.SCRIPT
+    assert 'canPlayType("application/vnd.apple.mpegurl")' in \
+        gallery.SCRIPT
+    assert "data-hls='/media/hls/%s.m3u8'" in open(os.path.join(
         ROOT, "roles", "app", "files", "gallery.py")).read()
     admin_source = open(os.path.join(
         ROOT, "roles", "app", "files", "admin.py")).read()
