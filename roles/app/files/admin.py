@@ -2787,13 +2787,11 @@ def cert_info_html(called_links=None):
     state = _cert_state_cached()
     rows = [
         ("none", "Pas de certificat",
-         "spectateurs en HTTP sans alerte, aucun lien HTTPS "
-         "proposé, l'écoute HTTPS reste provisionnée", False),
+         "spectateurs en HTTP", False),
         ("selfsigned", "Certificat auto-signé",
-         "liens HTTPS proposés à l'opérateur et au masque, "
-         "alerte du navigateur, spectateurs en HTTP", False),
+         "opérateur et masque, alerte navigateur", False),
         ("standard", "Certificat standard",
-         "toutes fonctionnalités sans alertes — coming soon",
+         "coming soon",
          True),
     ]
     radios = ""
@@ -2817,11 +2815,8 @@ def cert_info_html(called_links=None):
             https_admin = base + "/admin"
             https_mask = base + "/"
         voluntary = (
-            "<p>Les spectateurs restent en HTTP, sans alerte. "
-            "Pour l'opérateur et le masque, ouvrez volontairement "
-            '<a href="%s">l’administration en HTTPS</a> ou '
-            '<a href="%s">la vue masque en HTTPS</a>, puis '
-            "acceptez l'alerte du navigateur.</p>"
+            '<p><a href="%s">Administration HTTPS</a> · '
+            '<a href="%s">Vue masque HTTPS</a></p>'
             % (html.escape(https_admin, quote=True),
                html.escape(https_mask, quote=True)))
     # Parentheses autour de toute la concatenation : sans elles,
@@ -2962,21 +2957,8 @@ def debug_info_html():
     return (
         '<section class="panel-card debug-card">'
         '<h2 id="debug">Debug <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Depannage-et-FAQ&quot;);return false">Wiki</a></h2>'
-        "<p>Jamais démarré par défaut : seulement à la demande "
-        "de l'administrateur. Enregistre, sur une même horloge, "
-        "les navigateurs "
-        "spectateurs, les services droneviewer, le système et "
-        "des instantanés réseau (Wi-Fi, Bluetooth, compteurs, sockets). "
-        "Aucune capture de paquets et aucun contenu réseau. "
-        "Le portail affiche seulement « Debug en cours ». "
-        "Base SQLite éphémère en mémoire volatile, jamais sur "
-        "la carte SD : plafond %.0f Mio, %d événements, "
-        "%d événements/min, durée %s. Un nouveau départ efface "
-        "le journal précédent.</p>"
-        % (state["journal_max_bytes"] / 1048576.0,
-           state["journal_max_events"],
-           state["max_events_per_min"],
-           _debug_duration(state["max_duration_sec"]))
+        "<p>Jamais démarré par défaut. Journal en mémoire "
+        "volatile ; nouveau départ efface le précédent.</p>"
         + status
         + '<form method="post" action="/debug-recording" '
           'class="debug-controls">'
@@ -3818,10 +3800,6 @@ padding:.55rem .65rem;border-bottom:2px solid #2c4258;white-space:nowrap}}
 color:#c9d6e2;vertical-align:top}}
 .wiki-table tbody tr:nth-child(even){{background:#0e1620}}
 .wiki-table tbody tr:last-child td{{border-bottom:0}}
-#wiki-top{{position:fixed;z-index:48;
-right:max(1rem,calc((100vw - 44rem)/2 + 1rem));
-bottom:calc(4.75rem + env(safe-area-inset-bottom));
-box-shadow:0 4px 18px rgba(0,0,0,.55);min-height:2.75rem}}
 .subtabs{{display:flex;gap:.4rem;margin:.1rem 0 .65rem;flex-wrap:wrap}}
 .subtabs button{{flex:1 1 8rem;background:var(--dv-inset);
 color:var(--dv-muted);border:1px solid var(--dv-border-soft);
@@ -3926,24 +3904,21 @@ hidden aria-hidden="true"></span></button>
 <p><label>Latitude <input id="meteo-lat" size="10"></label>
 <label>Longitude <input id="meteo-lon" size="10"></label>
 <button onclick="meteoManual()">Utiliser cette position</button><br>
-<small>GPS souvent refusé en HTTP local : corrigez si besoin,
-position mémorisée sur ce téléphone.</small></p>
+<small>Position mémorisée sur ce téléphone.</small></p>
 </div>
 </div>
 <div id="tab-wiki" class="tabpanel" hidden>
 <h2>Wiki</h2>
-<p>Documentation embarquée, lisible hors ligne.</p>
 <div class="panel-card">
 <div id="wiki-list"></div>
 <div id="wiki-body"></div>
 </div>
-<button id="wiki-top" type="button" hidden onclick="wikiHaut()">↑ Menu wiki</button>
 </div>
 <div id="tab-news" class="tabpanel" hidden>
 <h2>News drone <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></h2>
 <div class="panel-card">
 <p>🌐 <a href="{social_server}" target="_blank"
-rel="noopener">droneviewer server</a> — sessions et invitations.</p>
+rel="noopener">droneviewer server</a></p>
 <h3>Projet droneviewer — derniers commits GitHub</h3>
 <div id="news-commits"><p>Chargement…</p></div>
 </div>
@@ -3952,15 +3927,13 @@ rel="noopener">droneviewer server</a> — sessions et invitations.</p>
 <h2 id="social">Social — inviter des spectateurs <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Social-et-serveur&quot;);return false">Wiki</a></h2>
 <div class="panel-card">
 <p>État : <b>{social_state}</b></p>
-<p>Convives simultanés selon les performances de la carte :
-invitez en conséquence.</p>
 <form method="post" action="/social" id="socialform">
 <label>Pseudo public<br><input type="text" name="pseudo" maxlength="32" required
 placeholder="votre pseudo de pilote"></label><br>
 <label>Votre email (obligatoire)<br>
 <input class="wide" type="email" name="organizer_email" required
 placeholder="vous@exemple.fr"></label>
-<small>Pour votre .ics et les notifications. Jamais partagé.</small><br>
+<small>Jamais partagé.</small><br>
 <label>URL du serveur d'invitations<br>
 <input class="wide" type="text" name="server" value="{social_server}"
 placeholder="https://… (serveur droneviewer-server)"></label>
@@ -3988,8 +3961,7 @@ placeholder="latitude" inputmode="decimal">
 <input type="text" id="sociallon" name="lon" size="14"
 placeholder="longitude" inputmode="decimal"></label>
 <button type="button" id="socialgps">📍 Ma position actuelle</button>
-<small>Déplacez la carte sous la cible H, ou saisissez les
-coordonnées. Sinon, position du téléphone à la publication.</small>
+<small>Déplacez la carte sous la cible H.</small>
 <div id="socialmap" class="social-map"></div>
 <div class="map-actions"><button type="button" id="socialzoomin">＋</button>
 <button type="button" id="socialzoomout">－</button>
@@ -3998,14 +3970,12 @@ coordonnées. Sinon, position du téléphone à la publication.</small>
 Contribuer à <a href="{drone_spot_url}" target="_blank"
 rel="noopener">drone-spot.tech</a> (ouvrir leur site sur la zone)</label><br>
 <p>Pseudo et position publics. Lieu dégagé et autorisé, jamais
-en zone urbanisée ni au-dessus du public, spectateurs à vos
-côtés. Sous votre responsabilité.</p>
+en zone urbanisée ni au-dessus du public.</p>
 <button id="socialpublish" data-needs="internet">Publier mon invitation</button>
 </form>
 <form method="post" action="/social/stop" class="inline-form">
 <button>Terminer ma session</button></form>
-<p>Publication : internet requis (IG en AP, box en client —
-<a href="#ssid" onclick="return dvGo(&quot;direct&quot;,&quot;ssid&quot;)">Wi-Fi connus</a>).</p>
+<p>Publication : internet requis.</p>
 <script>
 
 (function(){{
@@ -4111,7 +4081,7 @@ function pollInet(){{fetch(location.pathname.replace(/\\/$/,"")+"/internet.json"
 pollInet();setInterval(pollInet,5000);
 </script>
 <details class="card" open>
-<summary id="now-playing">▶ Now playing <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
+<summary id="now-playing">Now playing <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <div id="now">chargement…</div>
 </details>
 <script>
@@ -4176,19 +4146,11 @@ if(e.persisted)location.reload();}});</script>
 </table>
 <button>Enregistrer l'internet gateway</button></form>
 <p>État internet gateway : <b id="igstate">{ig_state}</b></p>
-<p>IG = internet pour la carte seule en mode AP (hotspot du
-téléphone) : <a href="#relais"
-onclick="return dvGo(&quot;direct&quot;,&quot;relais&quot;)">relais</a>,
-<a href="#social" onclick="showTab(&quot;social&quot;)">Social</a>,
-<a href="#maj" onclick="return dvGo(&quot;systeme&quot;,&quot;maj&quot;)">mise à jour</a>, météo. Le direct local n'en a
-pas besoin.</p>
 <form method="post" action="/networks/add">
 <input name="ssid" placeholder="SSID" required>
 <input name="psk" type="password" placeholder="Mot de passe Wi-Fi">
 <button>Ajouter</button></form>
-<p>Démarrage : cliente si une box connue est vue, sinon point
-d'accès. <b>Hotspot IG en 2,4 GHz</b> (pas de 5 GHz sur la carte).
-Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
+<p><b>Hotspot IG en 2,4 GHz.</b></p></details>
 <details class="card" style="order:{ord_mode}"><summary id="mode">Mode Wi-Fi <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/toggle" onsubmit="return confirm('Appliquer ce mode Wi-Fi ? Un changement de canal peut couper brièvement les spectateurs.')">
 <label><input type="radio" name="wifi_mode" value="client"{wifi_client_checked}> Client</label><br>
@@ -4196,7 +4158,7 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <label><input type="radio" name="wifi_mode" value="ap_client"{wifi_ap_client_checked}> Point d’accès + client</label><br>
 <button>Appliquer le mode Wi-Fi</button>
 </form>
-<p>Le choix coché est le mode en cours. Point d’accès + client : spectateurs sur le Wi-Fi droneviewer, carte aussi cliente d'une box connue, même canal. Démarrage inchangé : cliente si une box connue est vue, sinon point d'accès. Bouton PWR, appui court : mode suivant du cycle client → point d'accès → point d'accès + client → client. LED : fixe en client, clignotante en point d'accès, trois éclats courts puis un long en boucle en point d'accès + client. Sans box connue attachée, l'administration recommande après un court délai de basculer en point d'accès seul, car les recherches répétées peuvent perturber les spectateurs.</p></details>
+</details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/recording">
 <label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Enregistrer le flux en tâche de fond</label><br>
@@ -4206,7 +4168,7 @@ Bascule : bouton PWR ou Mode Wi-Fi ci-dessous.</p></details>
 <label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
 <label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
 <button>Enregistrer les réglages</button></form>
-<p>SD détectée : {sd_gb} Go, plafond 70 % = {cap_gb} Go, galerie : {media_used} Go utilisés. Un segment apparaît dans la galerie à sa fermeture, à la fin du segment ou dès l’arrêt du flux. Enregistrement avec go2rtc seulement. Les sous-titres font défiler en boucle date, heure, lieu et coordonnées de la session d'invitation si elle est active, format du flux et mode Wi-Fi ; ils se téléchargent avec la vidéo dans la galerie. Transcription navigateur : reconnaissance locale sur l'appareil du spectateur d'abord, privée et sans bande passante ; le service du navigateur n'est qu'un repli proposé explicitement si le local est indisponible, jamais silencieux. Jamais le micro du spectateur, seulement la piste audio du flux ; les phrases reviennent fusionnées dans l'unique WebVTT, lisible par le lecteur intégré.</p>
+<p>SD : {sd_gb} Go, plafond {cap_gb} Go, galerie {media_used} Go. Segment visible à sa fermeture.</p>
 </details>
 <details class="card"{open_relay} style="order:{ord_relais}"><summary id="relais">Relais RTMP sortant (YouTube, Facebook…) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Fonctionnalites-a-venir&quot;);return false">Wiki</a></summary>
 <p>État : <b>{relay_state}</b>{relay_host}</p>
@@ -4221,14 +4183,7 @@ placeholder="{relay_key_placeholder}"></label>
 Piste audio silencieuse (YouTube)</label><br>
 <button>Enregistrer la destination</button>
 <button name="action" value="clear" onclick="return confirm('Effacer la destination du relais ?')">Effacer</button></form>
-<p>Adresse et clé comme la plateforme les donne, réunies par la
-carte au moment de publier. Clé vide = clé enregistrée conservée,
-jamais réaffichée. Adresse vide = relais désactivé. Destination
-enregistrée = relais sans transcodage dès flux + internet, à la
-résolution et au débit envoyés par DJI Fly. <b>Consomme la 5G</b>
-(~3 Mbit/s en 720P). YouTube : cocher la piste audio silencieuse.
-Fonction expérimentale tant qu'un test vers une diffusion non
-publique n'a pas été fait.</p></details>
+<p>Clé jamais réaffichée. Adresse vide = relais désactivé. <b>Consomme la 5G</b> (~3 Mbit/s en 720P).</p></details>
 <details class="card" style="order:{ord_dlna}"><summary id="dlna">DLNA — galerie sur TV (hors vol) <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-spectateur&quot;);return false">Wiki</a></summary>
 <p>Arrêté pendant un flux ; démarrage forcé ici si besoin.</p>
 <table><tr><th>Service</th><th>État</th><th></th></tr>{svc_dlna_rows}</table>
@@ -4245,7 +4200,6 @@ publique n'a pas été fait.</p></details>
 </div>
 <div id="sub-direct-galerie" class="subpanel" hidden>
 <h2 id="galerie">Galerie vidéos enregistrées <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-spectateur&quot;);return false">Wiki</a></h2>
-<p>Lecture, téléchargement et suppression des segments fermés.</p>
 {gallery_html}
 </div>
 </div>
@@ -4259,7 +4213,7 @@ aria-selected="false" onclick="showSub('systeme','analytics')">📊 Analytics</b
 aria-selected="false" onclick="showSub('systeme','debug')">🐞 Debug</button>
 </nav>
 <div id="sub-systeme-main" class="subpanel">
-<div class="panel-state">
+<div class="panel-state" style="order:-2">
 <p>État carte : <b>{mode}</b> — IP : <b>{ip}</b> — moteur vidéo :
 <b>{engine}</b> — flux actif : {stream}{clients_note}</p>
 <p>Adresse sur ce réseau : {url_line}</p>
@@ -4282,7 +4236,6 @@ aria-selected="false" onclick="showSub('systeme','debug')">🐞 Debug</button>
 <label>Délai de masquage (secondes)
 <input type="number" name="hide_after" min="3" max="60" value="{status_hide_after}"></label>
 <button>Enregistrer</button></form>
-<p>Collecte locale en cache, sans commande externe. Batterie affichée seulement si une jauge est mesurée.</p>
 </details>
 <details class="card" style="order:1"><summary id="maj">Mise à jour <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Processus-de-release&quot;);return false">Wiki</a>
 · <span id="updpending">vérification…</span>
@@ -4307,8 +4260,7 @@ placeholder="{update_repo_url}"></label>
 <button name="action" value="save-source">Enregistrer l'URL source</button>
 </form>
 <details class="card subcard"><summary id="retour-arriere">Retour en arrière <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Depannage-et-FAQ&quot;);return false">Wiki</a></summary>
-<p>Commit précédent, non releasé. Sauvegarde avant, retour si
-échec. Refusé pendant un flux.</p>
+<p>Refusé pendant un flux.</p>
 <form method="post" action="/update"
 onsubmit="return confirm('Repartir sur ce commit ? Les services redémarreront, ne pas lancer pendant un vol.')">
 {rollback_rows}
@@ -4360,13 +4312,11 @@ pollUpd(true);setInterval(function(){{pollUpd(false);}},3000);
 <select name="engine"><option value="go2rtc"{sel_go2rtc}>go2rtc (défaut, latence minimale)</option>
 <option value="mediamtx"{sel_mediamtx}>MediaMTX (test comparatif)</option></select>
 <button title="Redémarre le serveur vidéo : à éviter pendant un flux, les spectateurs perdront l'image quelques secondes">Basculer (redémarre le serveur vidéo)</button></form>
-<p>Flux <b>DrVr</b> — droneviewer, côté masque VR. Adresse RTMP
-personnalisée à saisir dans l'application de vol :
-<code>{rtmp_ap_url}</code> (en mode AP) ou
-<code>{rtmp_local_url}</code> (en mode client).</p><p>MediaMTX sert au test comparatif du direct. Enregistrement, relais, démo et Cast restent avec go2rtc.</p></details>
+<p>RTMP : <code>{rtmp_ap_url}</code> (AP) ou
+<code>{rtmp_local_url}</code> (client). Enregistrement, relais,
+démo et Cast : go2rtc.</p></details>
 <details class="card" style="order:3"><summary id="services">Services techniques <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Depannage-et-FAQ&quot;);return false">Wiki</a></summary>
-<p>Bluetooth arrêté pendant un flux ; démarrage forcé ici si
-besoin. Le DLNA (galerie sur TV) est dans l'onglet Direct.</p>
+<p>Bluetooth arrêté pendant un flux.</p>
 <table><tr><th>Service</th><th>État</th><th></th></tr>{svc_sys_rows}</table>
 </details>
 <details class="card" style="order:4"><summary id="motdepasse">Accès à l'administration <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Securite&quot;);return false">Wiki</a></summary>
@@ -4374,12 +4324,7 @@ besoin. Le DLNA (galerie sur TV) est dans l'onglet Direct.</p>
 <label><input type="checkbox" name="expose" value="1"{admin_port_checked}>
 Exposer aussi l'admin sur le port {admin_port}</label>
 <button>Enregistrer</button></form>
-<p>Coché (défaut) : accès direct port {admin_port} aussi.
-Décoché : <code>/admin</code> seulement. Mot de passe dans les
-deux cas.</p>
-<p>Même mot de passe pour l'admin et SSH. La clé SSH reste
-recommandée et fonctionne sans mot de passe ; le mot de passe
-reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
+<p>Même mot de passe admin et SSH.</p>
 <fieldset{password_disabled} class="plain-fieldset">
 <form method="post" action="/password">
 <input name="current" type="password" placeholder="Mot de passe actuel" required>
@@ -4402,7 +4347,6 @@ reste autorisé, à choisir robuste, il ouvre aussi SSH.</p>
 </div>
 <div id="sub-systeme-analytics" class="subpanel" hidden>
 <h2 id="analytics">Analytics <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Architecture-technique&quot;);return false">Wiki</a></h2>
-<p>Collecte locale, utile au diagnostic du direct et des spectateurs.</p>
 <iframe id="analytics-frame" title="Analytics droneviewer"
 data-src="/analytics" loading="lazy"></iframe>
 </div>
@@ -4422,7 +4366,6 @@ document.getElementById("btn-"+n).setAttribute(
 }});
 if(name==="meteo")loadMeteo();
 if(name==="wiki")loadWikiList();
-document.getElementById("wiki-top").hidden=name!=="wiki";
 if(name==="news")loadNews();
 if(name==="social"&&window.socialMapDraw)window.socialMapDraw();
 if(name==="direct"||name==="systeme")showSub(name,
@@ -4478,10 +4421,6 @@ var wikiLabels={{"Mode-d-emploi-organisateur":"Mode d'emploi organisateur",
 "Gestion-de-projet":"Gestion de projet",
 "Fonctionnalites-a-venir":"Fonctionnalités à venir",
 "Processus-de-release":"Processus de release"}};
-function wikiHaut(){{
-document.getElementById("wiki-list").scrollIntoView(
-{{behavior:"smooth",block:"start"}});
-}}
 function openWikiPage(page){{
 wikiWanted=page;showTab("wiki");
 if(wikiListLoaded&&document.querySelector("#wiki-list button"))loadWiki(page);

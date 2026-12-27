@@ -63,12 +63,9 @@ def test_navigation():
     rendered = admin.PAGE.format(**{name: "x" for name in fields})
     # Clic sur un bouton : defilement jusqu'au contenu, sous les boutons.
     assert "body.scrollIntoView" in rendered
-    # Bouton permanent en bas d'ecran, retour au menu des boutons.
-    assert 'id="wiki-top"' in rendered
-    assert "position:fixed" in rendered
-    assert 'document.getElementById("wiki-list").scrollIntoView' \
-        in rendered
-    assert 'getElementById("wiki-top").hidden=name!=="wiki"' in rendered
+    # Pas de bouton retour menu : le bouton flottant Haut suffit.
+    assert 'id="wiki-top"' not in rendered
+    assert "Menu wiki" not in rendered
     # Premiere page = premier mode d'emploi, sans defilement initial.
     assert "loadWiki(wikiWanted||d.pages[0],!wikiWanted)" in rendered
     assert "Mode d'emploi organisateur" in rendered

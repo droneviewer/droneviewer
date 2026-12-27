@@ -57,6 +57,8 @@ def test_network_addresses():
     assert 'HttpsServer(\n                ("::", certmode.https_port())' in portal_source
     assert 'DualStackHTTPServer(("::", 80)' in portal_source
     assert 'id="reseau">Réseau' in admin.PAGE
+    assert '<div class="panel-state" style="order:-2">' in admin.PAGE
+    assert 'style="order:-1"><summary id="reseau"' in admin.PAGE
     assert "{network_addresses}" in admin.PAGE
 
 

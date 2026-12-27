@@ -54,9 +54,7 @@ def test_subtabs():
             'id="btnHaut" type="button" hidden',
             'b.hidden=window.scrollY<400',
             'window.scrollTo({top:0,behavior:doux?"smooth":"auto"})',
-            # Le bouton menu wiki s'empile au-dessus, sans le
-            # recouvrir.
-            'bottom:calc(4.75rem + env(safe-area-inset-bottom))'):
+):
         assert needle in rendered, needle
     # Le bloc debug vit dans son sous-onglet, pas dans Système
     # principal : son emplacement suit le panneau Analytics.
@@ -88,7 +86,7 @@ def test_subtabs():
             ".tabpanel{background:var(--dv-panel);",
             ".panel-state{background:var(--dv-inset);",
             'class="panel-card"',
-            '<summary id="now-playing">▶ Now playing',
+            '<summary id="now-playing">Now playing',
             '<details class="card subcard"><summary>'
             "Se déconnecter de l'admin</summary>",
             'class="social-map"',
