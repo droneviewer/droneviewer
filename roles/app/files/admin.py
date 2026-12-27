@@ -4181,13 +4181,13 @@ if(e.persisted)location.reload();}});</script>
 </details>
 <details class="card"{open_rec} style="order:{ord_rec}"><summary id="enregistrement">Enregistrement SD <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <form method="post" action="/recording">
-<label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true"> Enregistrer le flux en tâche de fond</label><br>
-<label><input type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres de contexte avec chaque segment</label><br>
-<label><input type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur</label><br>
-<label><input type="checkbox" name="image_ai_enrichment" value="1"{rec_ai_checked}> Enrichissement des sous-titres par IA locale, en direct et en post-production</label><br>
-<label>Vidéos max (FIFO) <input name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
-<label>Segment secondes <input name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
-<button>Enregistrer les réglages</button></form>
+<label><input type="checkbox" id="recording-enabled" name="enabled" value="1"{rec_checked} onchange="if(this.checked)document.getElementById(&quot;recording-subtitles&quot;).checked=true;document.querySelectorAll(&quot;.recording-option&quot;).forEach(function(e){e.disabled=!this.checked}.bind(this))"> Enregistrer le flux en tâche de fond</label><br>
+<label><input class="recording-option" type="checkbox" id="recording-subtitles" name="subtitles" value="1"{rec_subtitles_checked}> Sous-titres de contexte avec chaque segment</label><br>
+<label><input class="recording-option" type="checkbox" name="transcription_browser" value="1"{rec_transcription_checked}> Autoriser un spectateur volontaire à transcrire l'audio du flux depuis son navigateur</label><br>
+<label><input class="recording-option" type="checkbox" name="image_ai_enrichment" value="1"{rec_ai_checked}> Enrichissement des sous-titres par IA locale, en direct et en post-production</label><br>
+<label>Vidéos max (FIFO) <input class="recording-option" name="max_videos" type="number" min="1" value="{rec_max}"></label><br>
+<label>Segment secondes <input class="recording-option" name="segment_sec" type="number" min="15" max="300" value="{rec_seg}"></label><br>
+<button>Enregistrer les réglages</button></form><script>(function(){var r=document.getElementById("recording-enabled");document.querySelectorAll(".recording-option").forEach(function(e){e.disabled=!r.checked});})();</script>
 <p>SD : {sd_gb} Go, plafond {cap_gb} Go, galerie {media_used} Go. Segment visible à sa fermeture.</p>
 </details>
 <details class="card" style="order:{ord_post}"><summary id="postproduction">Post-production image <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
@@ -6334,30 +6334,29 @@ class Handler(BaseHTTPRequestHandler):
                 get("service"),
                 "démarré" if get("action") == "start" else "arrêté")
         elif path == "/recording":
-            try:
-                quota = max(0.0, float(get("quota_gb") or 0))
-            except ValueError:
-                quota = 0
             cfg = load(RECORDING, {})
-            cfg.update({
-                "enabled": get("enabled") == "1",
-                # Enregistrement SD coche = sous-titres d office,
-                # meme si la case a ete decochee dans le navigateur.
-                "subtitles": (get("enabled") == "1"
-                              or get("subtitles") == "1"),
-                "transcription_browser":
-                    get("transcription_browser") == "1",
-                "image_live_enabled":
-                    get("image_ai_enrichment") == "1",
-                "image_postproduction":
-                    get("image_ai_enrichment") == "1",
-                "image_analysis":
-                    get("image_ai_enrichment") == "1",
-                "quota_gb": quota,
-                "max_videos": max(1, int(get("max_videos") or 50)),
-                "segment_sec": max(15, min(300,
-                                           int(get("segment_sec") or 120))),
-            })
+            enabled = get("enabled") == "1"
+            cfg["enabled"] = enabled
+            if enabled:
+                # Options grisées quand l'enregistrement est décoché :
+                # elles ne sont alors pas envoyées et restent intactes.
+                cfg.update({
+                    # Enregistrement SD coché = sous-titres d'office.
+                    "subtitles": True,
+                    "transcription_browser":
+                        get("transcription_browser") == "1",
+                    "image_live_enabled":
+                        get("image_ai_enrichment") == "1",
+                    "image_postproduction":
+                        get("image_ai_enrichment") == "1",
+                    "image_analysis":
+                        get("image_ai_enrichment") == "1",
+                    "max_videos": max(1, int(
+                        get("max_videos") or cfg.get("max_videos") or 50)),
+                    "segment_sec": max(15, min(300, int(
+                        get("segment_sec") or cfg.get("segment_sec")
+                        or 120))),
+                })
             save(RECORDING, cfg, 0o644)
             self._flash_msg = "Réglages d'enregistrement enregistrés."
         elif path == "/image-postproduction":
