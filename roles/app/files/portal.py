@@ -682,6 +682,47 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def handle_one_request(self):
+        self._cors_sent = False
+        super().handle_one_request()
+
+    def end_headers(self):
+        """CORS très permissif sur toutes les réponses.
+
+        La carte est joignable sous plusieurs noms et adresses
+        (point d'accès, cliente, .local, IPv4, IPv6, HTTP,
+        HTTPS, portail et administration directe) : une page
+        ouverte sous une adresse charge souvent média,
+        sous-titres ou flux Cast sous une autre. Réfléchir
+        l'origine demandée, avec identifiants, évite les refus
+        « origine » du navigateur et du récepteur Cast, y
+        compris l'accès au réseau privé depuis une origine
+        publique. Les actions d'administration restent
+        protégées par leur authentification et leur contrôle
+        d'origine propre aux POST.
+        """
+        if not getattr(self, "_cors_sent", False):
+            self._cors_sent = True
+            origin = self.headers.get("Origin", "").strip()
+            self.send_header(
+                "Access-Control-Allow-Origin", origin or "*")
+            if origin:
+                self.send_header(
+                    "Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
+            self.send_header(
+                "Access-Control-Allow-Methods",
+                "GET, HEAD, POST, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                self.headers.get(
+                    "Access-Control-Request-Headers", "*") or "*")
+            self.send_header("Access-Control-Expose-Headers", "*")
+            self.send_header(
+                "Access-Control-Allow-Private-Network", "true")
+            self.send_header("Access-Control-Max-Age", "86400")
+        super().end_headers()
+
     def _send(self, code, body, ctype="text/html; charset=utf-8",
               extra=None):
         data = body.encode() if isinstance(body, str) else body
@@ -1135,9 +1176,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             ctype = resp.getheader(
                 "Content-Type", "application/vnd.apple.mpegurl")
-            extra = {"Access-Control-Allow-Origin": "*",
-                     "Access-Control-Allow-Methods":
-                         "GET, HEAD, OPTIONS"}
+            extra = {}
             if parsed.path.endswith(".m3u8"):
                 data = resp.read(262145)
                 if len(data) > 262144:
@@ -1192,13 +1231,9 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
     def do_OPTIONS(self):
-        if urllib.parse.urlparse(self.path).path.startswith("/cast/"):
-            self._send(204, "", "text/plain", {
-                "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-                "Access-Control-Allow-Headers": "*"})
-            return
-        self._send(404, "", "text/plain")
+        # Préflight accepté partout : portail, média, sous-titres,
+        # Cast, debug et transcription spectateur.
+        self._send(204, "", "text/plain")
 
     def do_HEAD(self):
         path = urllib.parse.urlparse(self.path).path
@@ -1450,26 +1485,15 @@ class Handler(BaseHTTPRequestHandler):
     def _debug_logs(self):
         """Reception d'un lot debug, meme origine seulement.
 
-        Le navigateur envoie par fetch/sendBeacon en JSON. Un
-        site tiers ne peut pas produire ce type de requete sans
-        preflight CORS, que le portail n'accorde jamais ; Origin
-        et Sec-Fetch-Site sont verifies en plus quand presents.
+        Le navigateur envoie par fetch/sendBeacon en JSON. Le
+        CORS permissif accepte aussi une page ouverte sous une
+        autre adresse de la carte ; les lots restent bornes et
+        nettoyes cote serveur.
         """
         ctype = self.headers.get("Content-Type", "").split(";", 1)[0]
         if ctype.strip().lower() != "application/json":
             self._send(415, "", "text/plain")
             return
-        site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
-        if site in ("cross-site", "same-site"):
-            self._send(403, "", "text/plain")
-            return
-        origin = self.headers.get("Origin", "").strip()
-        if origin:
-            parsed = urllib.parse.urlparse(origin)
-            if parsed.netloc.lower() != \
-                    self.headers.get("Host", "").strip().lower():
-                self._send(403, "", "text/plain")
-                return
         raw = self._read_body(debugjournal.batch_max_bytes())
         if raw is None:
             return
@@ -1492,24 +1516,14 @@ class Handler(BaseHTTPRequestHandler):
         """Phrases finales des navigateurs spectateurs volontaires.
 
         Meme forme que les journaux debug : lots JSON bornes,
-        meme origine seulement. Le texte part dans l'unique WebVTT
+        autre adresse de la carte acceptee. Le texte part dans
+        l'unique WebVTT
         du segment ; aucun identifiant spectateur n'est garde.
         """
         ctype = self.headers.get("Content-Type", "").split(";", 1)[0]
         if ctype.strip().lower() != "application/json":
             self._send(415, "", "text/plain")
             return
-        site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
-        if site in ("cross-site", "same-site"):
-            self._send(403, "", "text/plain")
-            return
-        origin = self.headers.get("Origin", "").strip()
-        if origin:
-            parsed = urllib.parse.urlparse(origin)
-            if parsed.netloc.lower() != \
-                    self.headers.get("Host", "").strip().lower():
-                self._send(403, "", "text/plain")
-                return
         raw = self._read_body(transcription.MAX_BYTES)
         if raw is None:
             return

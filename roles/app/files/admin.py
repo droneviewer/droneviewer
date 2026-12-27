@@ -5051,6 +5051,52 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def handle_one_request(self):
+        self._cors_sent = False
+        super().handle_one_request()
+
+    def end_headers(self):
+        """CORS très permissif sur toutes les réponses.
+
+        La carte est joignable sous plusieurs noms et adresses
+        (point d'accès, cliente, .local, IPv4, IPv6, HTTP,
+        HTTPS, portail et administration directe) : une page
+        ouverte sous une adresse charge souvent média,
+        sous-titres ou flux Cast sous une autre. Réfléchir
+        l'origine demandée, avec identifiants, évite les refus
+        « origine » du navigateur et du récepteur Cast, y
+        compris l'accès au réseau privé depuis une origine
+        publique. Les actions d'administration restent
+        protégées par leur authentification et leur contrôle
+        d'origine propre aux POST.
+        """
+        if not getattr(self, "_cors_sent", False):
+            self._cors_sent = True
+            origin = self.headers.get("Origin", "").strip()
+            self.send_header(
+                "Access-Control-Allow-Origin", origin or "*")
+            if origin:
+                self.send_header(
+                    "Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
+            self.send_header(
+                "Access-Control-Allow-Methods",
+                "GET, HEAD, POST, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                self.headers.get(
+                    "Access-Control-Request-Headers", "*") or "*")
+            self.send_header("Access-Control-Expose-Headers", "*")
+            self.send_header(
+                "Access-Control-Allow-Private-Network", "true")
+            self.send_header("Access-Control-Max-Age", "86400")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        # Préflight sans authentification, comme les navigateurs
+        # l'envoient avant une requête média ou sous-titres.
+        self._send(204, "", "text/plain")
+
     def _auth(self):
         """Authentification admin. Deux sortes de mot de passe :
         permanent, acces complet ; temporaire de recuperation,
