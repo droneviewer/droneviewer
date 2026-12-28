@@ -131,12 +131,19 @@ venu mais pas d'organisateur / super, j'ai découvert une
 chouette activité.
 
 La boîte email du projet (`project_email` dans `/admin`) est
-l'organisateur iTIP qui reçoit les réponses Accepter/Refuser.
-Elle reçoit aussi sa propre invitation personnalisée, avec
-coordonnées exactes. Un déplacement réémet `METHOD:REQUEST`
-avec `SEQUENCE` incrémentée ; une annulation émet
-`METHOD:CANCEL` vers l'organisateur, les spectateurs inscrits
-et la boîte du projet.
+l'organisateur qui reçoit les réponses Accepter/Refuser.
+Avec un jeton API Infomaniak limité au calendrier et
+l'identifiant du calendrier du projet réglés dans `/admin` du
+serveur, chaque session est créée directement dans l'agenda
+kSuite du projet dès sa publication : un email iTIP envoyé à
+la boîte du projet par elle-même ne suffit pas à y créer
+l'événement. Organisateur et spectateurs inscrits sont
+participants à confirmer et reçoivent l'invitation Infomaniak
+à accepter ou refuser ; inscription, déplacement et annulation
+mettent à jour ou suppriment ce même événement en les
+notifiant. Sans ces réglages, repli sur les invitations iTIP
+par email (`METHOD:REQUEST`, `SEQUENCE` incrémentée au
+déplacement, `METHOD:CANCEL` à l'annulation).
 
 ## Lieu exact
 
