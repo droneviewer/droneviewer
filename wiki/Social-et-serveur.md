@@ -56,7 +56,7 @@ Rien d'autre.
 - Chaque rendez-vous : pseudo, position, horaires, invités
   annoncés, notes moyennes, et lien « Ajouter à mon agenda »
   (.ics avec rappel 30 min par défaut).
-- Aucun .ics en téléchargement public : l'invitation ne part que par email depuis l'adresse du projet.
+- Aucun .ics en téléchargement public : l'invitation ne part que par email depuis l'adresse du projet. Ce n'est pas un simple fichier à importer : organisateur et spectateur reçoivent chacun une invitation iTIP `METHOD:REQUEST`, avec eux-mêmes en participant et `RSVP=TRUE`, à accepter ou refuser depuis leur agenda.
 - Aucune donnée personnelle au-delà du pseudo choisi et de la
   position publiée volontairement.
 
@@ -109,9 +109,10 @@ sans leur accord. À confirmer avec eux si le projet avance.
 
 ## Email et notifications push
 
-Email opérateur optionnel pour recevoir son `.ics`, lien
-« Recevoir l'invitation » dans le `.ics` vers un formulaire email
-spectateur (email stocké pour l'invitation et le retour
+Email opérateur pour recevoir sa propre invitation iTIP à
+accepter ou refuser, lien « Recevoir l'invitation » vers un
+formulaire email spectateur, qui reçoit lui aussi son
+invitation iTIP personnalisée (email stocké pour l'invitation et le retour
 d'expérience, supprimé par la purge 30 jours après la fin ;
 notification de téléchargement à l'organisateur
 avec l'email du spectateur s'il a laissé le sien), et notifications push natives du
@@ -129,10 +130,13 @@ spectateur inscrit / des inscriptions mais lapin / tout le monde
 venu mais pas d'organisateur / super, j'ai découvert une
 chouette activité.
 
-La boîte email du projet (`project_email` dans `/admin`) reçoit
-en copie tous les événements `.ics` : invitations des
-organisateurs et inscriptions des spectateurs, avec coordonnées
-exactes, pour intégration dans l'agenda Google du projet.
+La boîte email du projet (`project_email` dans `/admin`) est
+l'organisateur iTIP qui reçoit les réponses Accepter/Refuser.
+Elle reçoit aussi sa propre invitation personnalisée, avec
+coordonnées exactes. Un déplacement réémet `METHOD:REQUEST`
+avec `SEQUENCE` incrémentée ; une annulation émet
+`METHOD:CANCEL` vers l'organisateur, les spectateurs inscrits
+et la boîte du projet.
 
 ## Lieu exact
 
