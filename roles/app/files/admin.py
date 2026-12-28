@@ -271,7 +271,7 @@ def now_playing():
            "relay": relay.get("state") or "désactivé",
            "relay_host": relay.get("host"),
            "recording": bool(load(RECORDING, {}).get("enabled")),
-           "qr_text": (CONF["DV_AP_SSID"] if state.get("mode") in ("ap", "ap_client") else CONF["DV_PORTAL_LOCAL_URL"])}
+           "qr_text": CONF["DV_AP_SSID"]}
     try:
         with urllib.request.urlopen(
                 CONF["DV_GO2RTC_API_STREAMS_URL"], timeout=2) as r:
@@ -3640,13 +3640,10 @@ def update_status(force_pending=False):
 
 
 def operator_qr_payload(state=None):
-    """Contenu du QR visiteur : rejoindre le Wi-Fi en AP, sinon
-    ouvrir le portail sur le reseau connu."""
-    state = load("/run/droneviewer/state.json", {}) if state is None else state
-    if state.get("mode") in ("ap", "ap_client"):
-        ssid = CONF["DV_AP_SSID"].replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:")
-        return "WIFI:T:nopass;S:%s;;" % ssid
-    return CONF["DV_PORTAL_LOCAL_URL"]
+    """Contenu du QR visiteur : partager le SSID Wi-Fi ouvert,
+    jamais un lien URL. Le portail captif prend ensuite le relais."""
+    ssid = CONF["DV_AP_SSID"].replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:")
+    return "WIFI:T:nopass;S:%s;;" % ssid
 
 
 def operator_qr_svg(state=None):
@@ -3665,36 +3662,46 @@ def operator_qr_svg(state=None):
 
 OPERATOR_HTML = """<style>
 #operatorView{position:fixed;inset:0;z-index:46;background:#05080c;color:#fff;
-display:grid;grid-template-columns:2fr 1fr;gap:1rem;
+display:grid;grid-template-columns:minmax(0,var(--op-split,66.7%)) 3rem minmax(0,1fr);gap:.5rem;
 padding:calc(3.4rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom))}
 #operatorView[hidden]{display:none!important}
 body.dv-operator-on #btnPortail,body.dv-operator-on #btnHaut{display:none!important}
-#operatorActions{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;align-content:center}
-#operatorActions button{min-height:28vh;margin:0;border-radius:1.4rem;
+#operatorActions{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:1rem;min-height:0;min-width:0}
+#operatorActions button{display:flex;flex-direction:column;align-items:center;
+justify-content:center;gap:.7rem;min-height:0;height:100%;margin:0;border-radius:1.4rem;
 background:#16222f;border:2px solid #2c4258;color:#fff}
+#operatorActions button span{font-size:clamp(1rem,2.6vw,1.5rem);font-weight:800;line-height:1.1}
 #operatorActions button[aria-pressed="true"]{background:#7f1d1d;border-color:#ef4444}
-#operatorActions svg{width:min(18vw,7rem);height:min(18vw,7rem)}
+#operatorActions svg{width:min(18vw,7rem,20vh);height:min(18vw,7rem,20vh)}
+#operatorSplit{display:flex;align-items:center;justify-content:center;min-width:3rem;min-height:3rem;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+#operatorSplit span{display:block;width:.5rem;height:5rem;border-radius:999px;background:#7dd3fc;box-shadow:0 0 0 2px rgba(125,211,252,.25)}
+#operatorSplit:focus-visible{outline:3px solid #7dd3fc;outline-offset:-3px;border-radius:1rem}
 #btnAdminDetail{position:fixed;z-index:48;top:calc(3.2rem + env(safe-area-inset-top));
 right:max(.6rem,env(safe-area-inset-right));display:inline-flex;align-items:center;gap:.4rem;
 min-height:2.75rem;padding:.5rem .8rem;border-radius:999px;background:rgba(10,14,18,.72);
 color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;font-weight:700;opacity:.9}
-#operatorQr{display:flex;flex-direction:column;align-items:center;justify-content:center;
+#operatorQr{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;min-width:0;overflow:hidden;
 background:#fff;color:#111;border-radius:1.4rem;padding:1rem;text-align:center}
-#operatorQr img{width:min(100%,70vh);height:auto}
+#operatorQr img{width:min(100%,70vh);max-height:82%;object-fit:contain;height:auto}
 #operatorQr p{color:#111;font-weight:800;font-size:clamp(1rem,2.4vw,1.6rem);margin:.6rem 0 0;overflow-wrap:anywhere}
-@media (orientation:portrait){#operatorView{grid-template-columns:1fr;grid-template-rows:2fr 1fr}
-#operatorActions button{min-height:18vh}#operatorQr img{width:min(55vw,32vh)}}
+@media (orientation:portrait){#operatorView{grid-template-columns:1fr;grid-template-rows:minmax(0,var(--op-split,58%)) 3rem minmax(0,1fr)}
+#operatorActions{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(3,1fr);gap:.7rem}
+#operatorActions button{gap:.35rem}#operatorActions svg{width:min(15vw,4.2rem);height:min(15vw,4.2rem)}
+#operatorActions button span{font-size:clamp(.95rem,4vw,1.25rem)}
+#operatorSplit{cursor:row-resize}#operatorSplit span{width:5rem;height:.5rem}
+#operatorQr{padding:.7rem}#operatorQr img{width:min(62vw,100%);max-height:78%}}
 </style>
 <section id="operatorView" hidden aria-label="Vue opérateur">
 <button type="button" id="btnAdminDetail" aria-label="Retour à l'administration détaillée" title="Administration détaillée"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>Admin</button>
 <div id="operatorActions">
-<button type="button" id="opRecord" aria-label="Enregistrer le flux" title="Enregistrer le flux" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="#ef4444"/></svg></button>
-<button type="button" id="opPortal" aria-label="Portail spectateurs" title="Portail spectateurs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" stroke="none"/></svg></button>
-<button type="button" id="opGallery" aria-label="Galerie vidéos" title="Galerie vidéos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg></button>
-<button type="button" id="opWifi" aria-label="Mode Wi-Fi" title="Mode Wi-Fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.6 16a6 6 0 0 1 6.8 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor" stroke="none"/></svg></button>
-<button type="button" id="opAdmin" aria-label="Administration complète" title="Administration complète"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg></button>
-<button type="button" id="opExit" aria-label="Quitter la vue opérateur" title="Quitter la vue opérateur"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+<button type="button" id="opRecord" aria-label="Enregistrer le flux" title="Enregistrer le flux" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="#ef4444"/></svg><span id="opRecordLabel">Enregistrer</span></button>
+<button type="button" id="opPortal" aria-label="Portail spectateurs" title="Portail spectateurs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" stroke="none"/></svg><span>Portail</span></button>
+<button type="button" id="opGallery" aria-label="Galerie vidéos" title="Galerie vidéos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg><span>Galerie</span></button>
+<button type="button" id="opWifi" aria-label="Mode Wi-Fi" title="Mode Wi-Fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.6 16a6 6 0 0 1 6.8 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor" stroke="none"/></svg><span>Wi-Fi</span></button>
+<button type="button" id="opAdmin" aria-label="Administration complète" title="Administration complète"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg><span>Admin</span></button>
+<button type="button" id="opExit" aria-label="Quitter la vue opérateur" title="Quitter la vue opérateur"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg><span>Quitter</span></button>
 </div>
+<div id="operatorSplit" role="separator" tabindex="0" aria-label="Régler la proportion entre les boutons et le QR code" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="80" aria-valuenow="67" title="Glisser pour régler la proportion"><span aria-hidden="true"></span></div>
 <div id="operatorQr"><img id="operatorQrImg" alt="QR code pour rejoindre le portail spectateurs"><p id="operatorQrText"></p></div>
 </section>
 <script>(function(){
@@ -3709,11 +3716,36 @@ if(document.fullscreenElement&&document.exitFullscreen)
 document.exitFullscreen().catch(function(){});}
 window.dvOperatorStream=function(live,rec,qrText){recording=!!rec;
 document.getElementById("opRecord").setAttribute("aria-pressed",String(recording));
+document.getElementById("opRecordLabel").textContent=recording?"Arrêter":"Enregistrer";
 if(qrText)document.getElementById("operatorQrText").textContent=qrText;
 if(live&&!wasLive&&!dismissed)openView();
 if(!live)dismissed=false;
 wasLive=!!live;};
 window.dvOperatorOpen=function(){dismissed=false;openView();};
+var splitHandle=document.getElementById("operatorSplit"),splitSaved=false,splitValue=portrait()?58:66.7;
+function portrait(){return window.matchMedia("(orientation:portrait)").matches;}
+function setSplit(value,save){splitValue=Math.max(35,Math.min(80,value));
+view.style.setProperty("--op-split",splitValue+"%");
+splitHandle.setAttribute("aria-valuenow",String(Math.round(splitValue)));
+splitHandle.setAttribute("aria-orientation",portrait()?"horizontal":"vertical");
+if(save){splitSaved=true;try{localStorage.setItem("dvOperatorSplit",String(splitValue));}catch(e){}}}
+try{var savedSplit=parseFloat(localStorage.getItem("dvOperatorSplit"));
+if(isFinite(savedSplit)){splitSaved=true;setSplit(savedSplit,false);}
+else setSplit(splitValue,false);}catch(e){setSplit(splitValue,false);}
+function splitFromPointer(event){var r=view.getBoundingClientRect();
+setSplit(portrait()?(event.clientY-r.top)/r.height*100:
+(event.clientX-r.left)/r.width*100,true);}
+splitHandle.addEventListener("pointerdown",function(event){
+splitHandle.setPointerCapture(event.pointerId);splitFromPointer(event);});
+splitHandle.addEventListener("pointermove",function(event){
+if(event.buttons)splitFromPointer(event);});
+splitHandle.addEventListener("dblclick",function(){setSplit(portrait()?58:66.7,true);});
+splitHandle.addEventListener("keydown",function(event){
+var step=event.shiftKey?5:2;
+if(event.key==="ArrowLeft"||event.key==="ArrowUp"){setSplit(splitValue-step,true);event.preventDefault();}
+else if(event.key==="ArrowRight"||event.key==="ArrowDown"){setSplit(splitValue+step,true);event.preventDefault();}
+else if(event.key==="Home"){setSplit(portrait()?58:66.7,true);event.preventDefault();}});
+window.addEventListener("resize",function(){setSplit(splitSaved?splitValue:(portrait()?58:66.7),false);});
 document.getElementById("opExit").addEventListener("click",closeView);
 document.getElementById("opAdmin").addEventListener("click",closeView);
 document.getElementById("btnAdminDetail").addEventListener("click",closeView);
@@ -3723,7 +3755,8 @@ document.getElementById("opPortal").addEventListener("click",function(){location
 document.getElementById("opRecord").addEventListener("click",function(){
 var data=new FormData();data.append("action","toggle");
 fetch(base+"/recording",{method:"POST",body:data}).then(function(){recording=!recording;
-document.getElementById("opRecord").setAttribute("aria-pressed",String(recording));});});
+document.getElementById("opRecord").setAttribute("aria-pressed",String(recording));
+document.getElementById("opRecordLabel").textContent=recording?"Arrêter":"Enregistrer";});});
 })();
 </script>
 """

@@ -21,12 +21,15 @@ Quand l'appareil de gestion a déjà une session d'administration
 ouverte, la vue opérateur simplifiée démarre d'elle-même à
 l'arrivée du flux du drone, en plein écran. La barre de statut
 reste affichée. Les deux tiers de l'écran portent de grands
-boutons icônes, sans texte à lire : enregistrer, portail
+boutons icônes labellisés d'un texte court : enregistrer, portail
 spectateurs, galerie, mode Wi-Fi, administration complète,
-quitter la vue. Le tiers restant affiche un QR code que les
-visiteurs flashent pour rejoindre le portail : en point d'accès,
-il rejoint le Wi-Fi ouvert ; en mode client, il ouvre l'adresse
-du portail.
+quitter la vue. Une poignée bien visible entre les boutons et
+le QR code se glisse au doigt ou à la souris pour régler leur
+proportion, surtout sur mobile ; le réglage est mémorisé sur
+l'appareil. Le reste affiche un QR code que les
+visiteurs flashent pour rejoindre le Wi-Fi ouvert droneviewer ;
+ce n'est pas un lien URL, le portail captif prend ensuite le
+relais.
 
 Depuis l'administration détaillée, le bouton **Opérateur** en
 haut à droite affiche cette vue à tout moment. Dans la vue

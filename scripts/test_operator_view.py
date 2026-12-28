@@ -9,15 +9,24 @@ import admin  # noqa: E402
 
 html = admin.OPERATOR_HTML
 # Plein ecran 2/3 operateur, 1/3 QR ; portrait empile.
-assert "grid-template-columns:2fr 1fr" in html
-assert "grid-template-rows:2fr 1fr" in html
+assert "grid-template-columns:minmax(0,var(--op-split,66.7%)) 3rem" in html
+assert "grid-template-rows:minmax(0,var(--op-split,58%)) 3rem" in html
+assert 'id="operatorSplit"' in html
+assert "touch-action:none" in html
+assert "dvOperatorSplit" in html
+assert "setPointerCapture" in html
 assert 'id="operatorQrImg"' in html
-# Boutons icones sans texte visible, libelles accessibles.
+# Boutons icones avec texte court visible sous chaque icone.
 for label in ("Enregistrer le flux", "Portail spectateurs",
               "Galerie vidéos", "Mode Wi-Fi",
               "Administration complète",
               "Quitter la vue opérateur"):
     assert 'aria-label="%s"' % label in html, label
+for label in ("Enregistrer", "Portail", "Galerie", "Wi-Fi",
+              "Admin", "Quitter"):
+    assert ("<span>%s</span>" % label in html or
+            '>%s</span>' % label in html), label
+assert 'opRecordLabel").textContent=recording?"Arrêter":"Enregistrer"' in html
 # Demarrage auto au flux, plein ecran demande, sortie sans
 # reouverture avant fin du flux.
 assert 'dvOperatorStream=function(live' in html
@@ -34,12 +43,10 @@ assert "body.dv-operator-on #btnPortail" in html
 assert "Vue opérateur simplifiée" in admin.PAGE
 assert "dvOperatorOpen" in admin.PAGE
 assert "{operator_html}" in admin.PAGE
-# QR : Wi-Fi ouvert en AP, URL portail en client.
-assert admin.operator_qr_payload({"mode": "ap"}) == \
-    "WIFI:T:nopass;S:%s;;" % admin.CONF["DV_AP_SSID"]
-assert admin.operator_qr_payload({"mode": "ap_client"}).startswith("WIFI:")
-assert admin.operator_qr_payload({"mode": "client"}) == \
-    admin.CONF["DV_PORTAL_LOCAL_URL"]
+# QR : toujours le SSID Wi-Fi ouvert, jamais un lien URL.
+for mode in ("ap", "ap_client", "client"):
+    assert admin.operator_qr_payload({"mode": mode}) == \
+        "WIFI:T:nopass;S:%s;;" % admin.CONF["DV_AP_SSID"], mode
 svg = admin.operator_qr_svg({"mode": "client"})
 assert "<svg" in svg
 # Paquet QR installe par Ansible et install.sh.
