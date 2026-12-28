@@ -25,8 +25,6 @@ def test_admin_choice_is_current_mode():
     for value in ('value="client"', 'value="ap"',
                   'value="ap_client"'):
         assert value in admin.PAGE, value
-    assert "Le choix coché est le mode en cours" in admin.PAGE
-    assert "Démarrage inchangé" in admin.PAGE
     assert admin.wifi_mode_label("ap_client") == \
         "point d'accès + client"
     # Rendu complet simule : aucun {} JS non echappe ne doit

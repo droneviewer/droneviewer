@@ -187,7 +187,8 @@ for mode in ("none", "selfsigned"):
     certmode.save_mode(mode)
     bloc = admin.cert_info_html()
     assert "Certificat" in bloc and "Enregistrer" in bloc, bloc
-    assert ("volontairement" in bloc) == (mode == "selfsigned"), bloc
+    assert ("Administration HTTPS" in bloc) == \
+        (mode == "selfsigned"), bloc
 # Liens HTTPS volontaires : même nom que l'URL appelée, pas
 # retour au nom local déduit du réseau.
 import request_origin

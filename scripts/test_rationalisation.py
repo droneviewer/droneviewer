@@ -110,7 +110,7 @@ def test_updater():
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.join(tmp, "droneviewer-main")
         src = os.path.join(root, "roles", "app", "files")
-        for name in updater.APP_FILES:
+        for name in updater.APP_FILES + updater.BINARY_FILES:
             path = os.path.join(src, name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             open(path, "w").write("# test\n")

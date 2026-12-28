@@ -3707,7 +3707,7 @@ background:#fff;color:#111;border-radius:1.4rem;padding:1rem;text-align:center}
 </section>
 <script>(function(){
 var view=document.getElementById("operatorView"),wasLive=false,dismissed=false,recording=false;
-var base=location.pathname.replace(/\/$/,"");
+var base=location.pathname.replace(/\\/$/,"");
 function openView(){view.hidden=false;document.body.classList.add("dv-operator-on");
 document.getElementById("operatorQrImg").src=base+"/operator-qr.svg?t="+Date.now();
 if(document.documentElement.requestFullscreen)
