@@ -152,6 +152,8 @@ def _unlink_sidecar(video_name):
                 os.unlink(os.path.join(MEDIA, video_name[:-4] + ext))
             except OSError:
                 pass
+        shutil.rmtree(os.path.join(MEDIA, video_name[:-4]),
+                      ignore_errors=True)
 
 
 def _json_file(path):

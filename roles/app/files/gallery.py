@@ -7,7 +7,9 @@ suppression. Le lecteur garde les contrôles natifs du navigateur, PiP et
 Cast compris ; l'envoi par la carte reste un repli.
 """
 import html
+import json
 import os
+import re
 import time
 import urllib.parse
 
@@ -19,8 +21,25 @@ CSS = (
     ".dv-gallery-card{background:#121c26;border:1px solid #22344a;"
     "border-radius:.8rem;overflow:hidden;"
     "box-shadow:0 10px 28px rgba(0,0,0,.32)}"
+    ".dv-gallery-player{position:relative;background:#000}"
     ".dv-gallery-card video{display:block;width:100%;"
     "aspect-ratio:16/9;object-fit:cover;background:#000}"
+    ".dv-capture-popups{position:absolute;top:.6rem;right:.6rem;"
+    "display:flex;flex-direction:column;gap:.5rem;align-items:flex-end;"
+    "pointer-events:none;z-index:3;max-width:min(46%,15rem)}"
+    ".dv-capture-popup{margin:0;background:rgba(8,14,20,.88);"
+    "border:1px solid rgba(255,255,255,.35);border-radius:.7rem;"
+    "overflow:hidden;box-shadow:0 10px 28px rgba(0,0,0,.45);"
+    "opacity:0;transform:translateY(-.4rem) scale(.96);"
+    "transition:opacity .25s ease,transform .25s ease}"
+    ".dv-capture-popup.dv-show{opacity:1;transform:none}"
+    ".dv-capture-popup img{display:block;width:100%;height:auto;"
+    "max-height:9rem;object-fit:cover}"
+    ".dv-capture-popup figcaption{padding:.3rem .55rem;"
+    "font-size:.82rem;font-weight:700;color:#fff;white-space:nowrap;"
+    "overflow:hidden;text-overflow:ellipsis}"
+    "@media (prefers-reduced-motion:reduce){"
+    ".dv-capture-popup{transition:none}}"
     ".dv-gallery-meta{padding:.8rem .9rem 1rem}"
     ".dv-gallery-meta b{display:block;overflow-wrap:anywhere;"
     "line-height:1.35}"
@@ -97,6 +116,84 @@ SCRIPT = """<script>
     });
   });
 
+
+  // Captures de post-production : popup ephemere au moment ou le
+  // sujet a ete detecte, pendant la lecture en galerie. La capture
+  // ne bloque ni les controles ni les sous-titres, elle disparait
+  // seule apres quelques secondes. Un retour en arriere la rejoue.
+  var mediaBase = location.pathname.indexOf('/admin') === 0
+    ? '/admin/media' : '/media';
+  function captureLabel(capture){
+    var total = Math.max(0, Math.round(capture.t));
+    var clock = Math.floor(total / 60) + ':' +
+      ('0' + (total % 60)).slice(-2);
+    return capture.label + ' · ' + clock;
+  }
+  document.querySelectorAll("video[data-captures]").forEach(function(v){
+    var captures = [];
+    try { captures = JSON.parse(v.dataset.captures || "[]"); }
+    catch (e) { captures = []; }
+    if (!captures.length) return;
+    var box = v.parentElement.querySelector(".dv-capture-popups");
+    if (!box) return;
+    var shown = {};
+    var lastTime = 0;
+    function show(capture){
+      var key = capture.src;
+      if (shown[key]) return;
+      shown[key] = true;
+      while (box.children.length >= 3)
+        box.removeChild(box.firstChild);
+      var figure = document.createElement("figure");
+      figure.className = "dv-capture-popup";
+      var img = document.createElement("img");
+      img.src = mediaBase + "/capture/" + capture.src;
+      img.alt = captureLabel(capture);
+      var caption = document.createElement("figcaption");
+      caption.textContent = captureLabel(capture);
+      figure.appendChild(img);
+      figure.appendChild(caption);
+      box.appendChild(figure);
+      requestAnimationFrame(function(){
+        figure.classList.add("dv-show");
+      });
+      setTimeout(function(){
+        figure.classList.remove("dv-show");
+        setTimeout(function(){
+          if (figure.parentElement === box)
+            box.removeChild(figure);
+        }, 300);
+      }, 3500);
+    }
+    function check(){
+      var now = v.currentTime || 0;
+      if (now < lastTime - 1) {
+        captures.forEach(function(capture){
+          if (capture.t > now) delete shown[capture.src];
+        });
+      }
+      captures.forEach(function(capture){
+        if (now >= capture.t && now <= capture.t + 2.5)
+          show(capture);
+      });
+      lastTime = now;
+    }
+    v.addEventListener("timeupdate", check);
+    v.addEventListener("seeked", check);
+    v.addEventListener("play", function(){
+      // Precharge seulement les captures proches, pour ne pas
+      // charger toute la galerie a l'ouverture de la page.
+      captures.forEach(function(capture){
+        if (capture.t >= v.currentTime &&
+            capture.t <= v.currentTime + 45) {
+          var preload = new Image();
+          preload.src = mediaBase + "/capture/" + capture.src;
+        }
+      });
+      check();
+    });
+  });
+
   // Repli : envoi par la carte, si le recepteur ne sait pas
   // ouvrir l'adresse du navigateur (administration authentifiee,
   // HTTPS auto-signe).
@@ -167,6 +264,45 @@ def entries(media_dir):
     return found
 
 
+
+CAPTURE_MODELS = (
+    "picodet-xs-320", "picodet-s-320", "picodet-xs-416",
+    "picodet-s-416", "places365-resnet18")
+
+
+def captures_for(media_dir, name):
+    """Captures de post-production d'une vidéo, par instant.
+
+    Elles vivent dans le répertoire du même nom que le fichier
+    sous-titres, sans extension, et leur nom commence par
+    l'instant dans la vidéo en secondes.
+    """
+    stem = name[:-4]
+    directory = os.path.join(media_dir, stem)
+    try:
+        files = sorted(os.listdir(directory))
+    except OSError:
+        return []
+    captures = []
+    for filename in files:
+        match = re.match(r"^(\d+\.\d+)s-(.+)-(\d+)\.jpg$", filename)
+        if not match:
+            continue
+        slug = match.group(2)
+        for model_id in CAPTURE_MODELS:
+            if slug.startswith(model_id + "-"):
+                slug = slug[len(model_id) + 1:]
+                break
+        label = slug.replace("-", " ").strip() or "sujet détecté"
+        captures.append({
+            "t": float(match.group(1)),
+            "src": urllib.parse.quote(stem) + "/" +
+                   urllib.parse.quote(filename),
+            "label": label,
+        })
+    return sorted(captures, key=lambda item: (item["t"], item["src"]))
+
+
 def cards_html(media_dir, admin=False, progress=None):
     """Cartes galerie, identiques en public et en administration.
 
@@ -213,11 +349,19 @@ def cards_html(media_dir, admin=False, progress=None):
                 "<button class='gallery-delete'>"
                 "Supprimer</button></form>"
                 % html.escape(name, quote=True))
+        captures = captures_for(media_dir, name)
+        captures_attr = (
+            " data-captures='%s'" % html.escape(
+                json.dumps(captures, ensure_ascii=False), quote=True)
+            if captures else "")
         rows += (
             "<li class='dv-gallery-card'>"
+            "<div class='dv-gallery-player'>"
             "<video controls preload='metadata' playsinline "
-            "data-hls='/media/hls/%s.m3u8' "
+            "data-hls='/media/hls/%s.m3u8'%s "
             "src='/media/file/%s'>%s</video>"
+            "<div class='dv-capture-popups' aria-live='polite'></div>"
+            "</div>"
             "<div class='dv-gallery-meta'><b>%s</b>"
             "<span>%s · %.1f Mio</span>%s"
             "<div class='dv-gallery-actions'>"
@@ -227,7 +371,8 @@ def cards_html(media_dir, admin=False, progress=None):
             "%s%s"
             "<span class='cast-state' aria-live='polite'></span>"
             "</div></div></li>"
-            % (quoted, quoted, track, html.escape(name), date,
+            % (quoted, captures_attr, quoted, track,
+               html.escape(name), date,
                st.st_size / 1048576, progress_html, quoted,
                html.escape(name, quote=True), subtitle_link, delete))
     if not rows:

@@ -20,6 +20,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import threading
 import urllib.request
@@ -5976,6 +5977,23 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, text,
                        "application/vnd.apple.mpegurl")
             return
+        if path.startswith("/media/capture/"):
+            rest = urllib.parse.unquote(path[len("/media/capture/"):])
+            parts = rest.split("/")
+            if len(parts) != 2:
+                self._send(404, "absent")
+                return
+            stem, filename = parts
+            fp = os.path.join(MEDIA, stem, filename)
+            if stem != os.path.basename(stem) or \
+                    filename != os.path.basename(filename) or \
+                    not re.fullmatch(
+                        r"\d+\.\d+s-[a-z0-9-]+-\d+\.jpg", filename) or \
+                    not os.path.isfile(fp):
+                self._send(404, "absent")
+                return
+            self._send_file(fp, ctype="image/jpeg")
+            return
         if path.startswith("/media/view/") or \
                 path.startswith("/media/download/") or \
                 path.startswith("/media/file/"):
@@ -5986,16 +6004,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, "absent")
                 return
             if path.startswith("/media/view/"):
+                captures = gallery.captures_for(MEDIA, name) \
+                    if name.endswith(".mp4") else []
+                captures_attr = (
+                    " data-captures='%s'" % html.escape(
+                        json.dumps(captures, ensure_ascii=False),
+                        quote=True) if captures else "")
                 self._send(200, "<!doctype html><html lang='fr'><head>"
                            "<meta charset='utf-8'><meta name='viewport' "
                            "content='width=device-width,initial-scale=1'>"
                            "<title>" + html.escape(name) + "</title>"
-                           "<link rel='icon' type='image/x-icon' href='/favicon.ico'></head>"
+                           "<link rel='icon' type='image/x-icon' href='/favicon.ico'>"
+                           "<style>" + gallery.CSS + "</style></head>"
                            "<body style='margin:0;background:#000'>"
+                           "<div class='dv-gallery-player'>"
                            "<video controls autoplay playsinline "
                            "preload='metadata' "
-                           "data-hls='/media/hls/" + name + ".m3u8' "
-                           "style='width:100vw;height:100vh' "
+                           "data-hls='/media/hls/" + name + ".m3u8'"
+                           + captures_attr +
+                           " style='width:100vw;height:100vh' "
                            "src='/media/file/" + name + "'>"
                            + ("<track kind='subtitles' srclang='fr' "
                               "label='Français' default "
@@ -6005,7 +6032,10 @@ class Handler(BaseHTTPRequestHandler):
                               os.path.isfile(os.path.join(
                                   MEDIA, name[:-4] + ".vtt"))
                               else "")
-                           + "</video>" + gallery.SCRIPT +
+                           + "</video>"
+                           "<div class='dv-capture-popups' "
+                           "aria-live='polite'></div></div>"
+                           + gallery.SCRIPT +
                            "</body></html>")
                 return
             self._send_file(
@@ -6804,6 +6834,10 @@ class Handler(BaseHTTPRequestHandler):
                             MEDIA, name[:-4] + ext))
                     except OSError:
                         pass
+                # Captures de post-production : repertoire du
+                # meme nom que le fichier sous-titres, sans extension.
+                shutil.rmtree(os.path.join(MEDIA, name[:-4]),
+                              ignore_errors=True)
             msg = urllib.parse.quote(
                 "Vidéo supprimée : " + name if done
                 else "Suppression impossible : " + name)

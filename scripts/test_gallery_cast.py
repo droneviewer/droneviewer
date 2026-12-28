@@ -140,9 +140,43 @@ def test_cast_video_capable():
     assert portal._cast_video_capable({"ca": "illisible"})
 
 
+
+def test_capture_popups():
+    with tempfile.TemporaryDirectory() as tmp:
+        fragmented_mp4(os.path.join(tmp, "vol.mp4"))
+        os.makedirs(os.path.join(tmp, "vol"))
+        for name in ("000012.000s-picodet-s-320-une-personne-1.jpg",
+                     "000004.500s-places365-resnet18-une-maison-1.jpg",
+                     "autre.jpg"):
+            with open(os.path.join(tmp, "vol", name), "wb") as f:
+                f.write(b"jpeg")
+        captures = gallery.captures_for(tmp, "vol.mp4")
+        assert [item["t"] for item in captures] == [4.5, 12.0]
+        assert [item["label"] for item in captures] == [
+            "une maison", "une personne"]
+        public = gallery.cards_html(tmp)
+        admin = gallery.cards_html(tmp, admin=True)
+        for page in (public, admin):
+            assert "data-captures=" in page
+            assert "dv-capture-popups" in page
+            assert "une personne" in page
+        # Popup ephemere au moment de la capture, rejoue apres
+        # retour en arriere, sans bloquer les controles.
+        assert "capture.t + 2.5" in gallery.SCRIPT
+        assert "3500" in gallery.SCRIPT
+        assert "pointer-events:none" in gallery.CSS
+        assert "/capture/" in gallery.SCRIPT
+        source = open(os.path.join(
+            ROOT, "roles", "app", "files", "portal.py")).read()
+        admin_source = open(os.path.join(
+            ROOT, "roles", "app", "files", "admin.py")).read()
+        assert 'path.startswith("/media/capture/")' in source
+        assert 'path.startswith("/media/capture/")' in admin_source
+
 if __name__ == "__main__":
     test_playlist()
     test_cap_range()
     test_cast_load_announces_fmp4()
     test_cast_video_capable()
+    test_capture_popups()
     print("test_gallery_cast: OK")

@@ -36,6 +36,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.request
 
 import dvconfig
@@ -58,6 +59,7 @@ ADMIN_QUIET_SECONDS = 20
 THRESHOLD = 0.55
 STRONG = 0.85
 MAX_IMAGE_CUE_SECONDS = 16.0
+MAX_CAPTURES_PER_TASK = 240
 # En vue aérienne, ces classes sont confondues avec des toits, des
 # routes ou le drone lui-même : seuil haut et voisin obligatoire.
 STRICT_CLASS_THRESHOLDS = {4: 0.75, 5: 0.70, 6: 0.75, 8: 0.75}
@@ -774,17 +776,27 @@ def record_task_failure(state, task, error_name, current_hash,
             selected_models)
     return attempts, summary
 
-def fuse(samples, interval, class_labels=None, strong=STRONG):
-    """Échantillons (instant, {classe: score}) -> mentions datées.
+def _detection_score(value):
+    if isinstance(value, dict):
+        return float(value.get("score", 0.0))
+    return float(value)
 
-    Une classe est retenue si elle apparaît sur deux échantillons
-    voisins ou avec un score fort ; les apparitions proches fusionnent
-    en une seule mention de quelques secondes.
+
+def confirmed_detections(samples, class_labels=None, strong=STRONG):
+    """Détections retenues par la même règle que les mentions.
+
+    Chaque échantillon est (instant, {classe: score}) et peut
+    porter un troisième élément : la liste des détections brutes
+    {class, score, box}, qui permet de capturer chaque zone. Sans
+    ce détail, une détection synthétique sans boîte est rendue.
     """
     table = class_labels or CLASSES
     kept = []
-    for index, (instant, found) in enumerate(samples):
-        for class_id, score in found.items():
+    for index, sample in enumerate(samples):
+        instant, found = sample[0], sample[1]
+        raw = sample[2] if len(sample) > 2 else None
+        for class_id, value in found.items():
+            score = _detection_score(value)
             strict = (STRICT_CLASS_THRESHOLDS.get(class_id)
                       if table is CLASSES else None)
             if strict is not None and score < strict:
@@ -796,10 +808,63 @@ def fuse(samples, interval, class_labels=None, strong=STRONG):
                     neighbour = True
             # Un score fort isolé ne suffit plus pour les classes
             # trompeuses ; les autres gardent cette voie rapide.
-            if neighbour or (strict is None and score >= strong):
-                kept.append((instant, class_id))
+            if not (neighbour or (strict is None and score >= strong)):
+                continue
+            boxes = []
+            if raw:
+                for item in raw:
+                    if int(item.get("class", -1)) != class_id:
+                        continue
+                    item_score = float(item.get("score", 0.0))
+                    if strict is not None and item_score < strict:
+                        continue
+                    boxes.append({"class": class_id,
+                                  "score": item_score,
+                                  "box": item.get("box")})
+            if not boxes:
+                boxes = [{"class": class_id, "score": score,
+                          "box": value.get("box")
+                          if isinstance(value, dict) else None}]
+            # Doublons du détecteur : boîtes presque confondues
+            # pour le même sujet, on garde le meilleur score.
+            selected = []
+            for item in sorted(boxes, key=lambda b: -b["score"]):
+                duplicate = False
+                for other in selected:
+                    if not item.get("box") or not other.get("box"):
+                        duplicate = item.get("box") == other.get("box")
+                    else:
+                        ax1, ay1, ax2, ay2 = item["box"]
+                        bx1, by1, bx2, by2 = other["box"]
+                        inter = (max(0.0, min(ax2, bx2) - max(ax1, bx1)) *
+                                 max(0.0, min(ay2, by2) - max(ay1, by1)))
+                        union = ((ax2 - ax1) * (ay2 - ay1) +
+                                 (bx2 - bx1) * (by2 - by1) - inter)
+                        duplicate = union > 0 and inter / union > 0.45
+                    if duplicate:
+                        break
+                if not duplicate:
+                    selected.append(item)
+            for item in selected:
+                kept.append({"instant": float(instant),
+                             "class": class_id,
+                             "score": item["score"],
+                             "box": item.get("box")})
+    return kept
+
+
+def fuse(samples, interval, class_labels=None, strong=STRONG):
+    """Échantillons (instant, {classe: score}) -> mentions datées.
+
+    Une classe est retenue si elle apparaît sur deux échantillons
+    voisins ou avec un score fort ; les apparitions proches fusionnent
+    en une seule mention de quelques secondes.
+    """
+    table = class_labels or CLASSES
+    kept = [(item["instant"], item["class"])
+            for item in confirmed_detections(samples, table, strong)]
     mentions = []
-    for instant, class_id in sorted(kept):
+    for instant, class_id in sorted(set(kept)):
         # Bornée : sans plafond, des mentions voisines se chaînaient
         # en un seul sous-titre de toute la vidéo, et une étiquette
         # vue à la fin s'affichait dès le début.
@@ -996,7 +1061,7 @@ class _PriorityWatchdog(threading.Thread):
     def __init__(self, cfg, processes, live=False):
         super().__init__(daemon=True, name="image-priority")
         self.cfg = cfg
-        self.processes = processes
+        self.processes = list(processes)
         self.stop_event = threading.Event()
         self.paused = False
         self.reason = ""
@@ -1021,6 +1086,18 @@ class _PriorityWatchdog(threading.Thread):
             self._spectator_checked = now
             self._spectator_reason = ("" if self.live else idle_reason(for_start=False))
         return self._spectator_reason
+
+    def add(self, proc):
+        self.processes.append(proc)
+        if self.paused:
+            try:
+                os.kill(proc.pid, signal.SIGSTOP)
+            except OSError:
+                pass
+
+    def remove(self, proc):
+        if proc in self.processes:
+            self.processes.remove(proc)
 
     def _signal(self, sig):
         for proc in self.processes:
@@ -1159,6 +1236,201 @@ def _live_loop():
             time.sleep(15)
 
 
+
+def _capture_slug(label):
+    text = unicodedata.normalize("NFKD", label)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return text or "sujet"
+
+
+def capture_directory(name):
+    """Répertoire des captures : même nom que le fichier sous-titres.
+
+    Pour drone-….mp4 et drone-….vtt, les images vont dans le
+    répertoire drone-…, à côté de la vidéo et des sous-titres :
+    même nom que le fichier sous-titres, sans son extension, les
+    deux ne pouvant pas porter exactement le même nom au même
+    endroit.
+    """
+    return os.path.join(MEDIA, name[:-4])
+
+
+def _run_capture_command(command, watchdog=None):
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    if watchdog is not None:
+        watchdog.add(proc)
+    try:
+        out, _ = proc.communicate(timeout=180)
+        return proc.returncode, out
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+        return -1, b""
+    finally:
+        if watchdog is not None:
+            watchdog.remove(proc)
+
+
+def _video_dimensions(video, watchdog=None):
+    if not shutil.which("ffprobe"):
+        return None
+    code, out = _run_capture_command(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height", "-of", "csv=p=0",
+         video], watchdog)
+    if code != 0:
+        return None
+    try:
+        width, height = out.decode().strip().split(",")[:2]
+        return int(width), int(height)
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def _capture_crop(model, detection, dimensions):
+    """Zone à capturer, en pixels de la vidéo d'origine.
+
+    PP-PicoDet voit une image lettreboxée : sa boîte est ramenée
+    dans l'image d'origine, puis élargie pour garder du contexte
+    autour du sujet. Places365 juge la scène entière : la capture
+    est le recadrage carré central que le modèle a vu.
+    """
+    video_w, video_h = dimensions
+    if model["kind"] == "places365" or not detection.get("box"):
+        side = min(video_w, video_h)
+        return side, side, (video_w - side) // 2, (video_h - side) // 2
+    scale = min(model["width"] / video_w, model["height"] / video_h)
+    pad_x = (model["width"] - video_w * scale) / 2
+    pad_y = (model["height"] - video_h * scale) / 2
+    x1, y1, x2, y2 = [float(v) for v in detection["box"]]
+    left = (x1 - pad_x) / scale / video_w
+    right = (x2 - pad_x) / scale / video_w
+    top = (y1 - pad_y) / scale / video_h
+    bottom = (y2 - pad_y) / scale / video_h
+    left, right = sorted((max(0.0, min(1.0, left)),
+                          max(0.0, min(1.0, right))))
+    top, bottom = sorted((max(0.0, min(1.0, top)),
+                          max(0.0, min(1.0, bottom))))
+    # Contexte : au moins le double du sujet, et jamais une
+    # vignette illisible pour un petit sujet lointain.
+    width = max((right - left) * 2, 0.18)
+    height = max((bottom - top) * 2, 0.18)
+    centre_x = (left + right) / 2
+    centre_y = (top + bottom) / 2
+    left = max(0.0, min(1.0 - width, centre_x - width / 2))
+    top = max(0.0, min(1.0 - height, centre_y - height / 2))
+    crop_w = max(16, min(video_w, int(round(width * video_w))))
+    crop_h = max(16, min(video_h, int(round(height * video_h))))
+    crop_x = max(0, min(video_w - crop_w, int(round(left * video_w))))
+    crop_y = max(0, min(video_h - crop_h, int(round(top * video_h))))
+    return crop_w, crop_h, crop_x, crop_y
+
+
+def save_detection_captures(name, model_id, samples, interval,
+                            watchdog=None, force=False):
+    """Capture chaque zone détectée et confirmée, en JPEG.
+
+    Le nom commence par l'instant dans la vidéo, en secondes, puis
+    le modèle et le sujet : deux sujets au même instant, ou le même
+    sujet vu par deux modèles, ne s'écrasent pas. Un échec de
+    capture ne fait pas échouer l'analyse ni les sous-titres.
+    """
+    model = MODELS[model_id]
+    detections = confirmed_detections(
+        samples, model["classes"], model["strong"])
+    if not detections:
+        return 0, 0
+    video = os.path.join(MEDIA, name)
+    dimensions = _video_dimensions(video, watchdog)
+    if not dimensions:
+        log(name, "captures impossibles : dimensions inconnues")
+        return 0, len(detections)
+    directory = capture_directory(name)
+    os.makedirs(directory, exist_ok=True)
+    created = failed = 0
+    ranks = {}
+    jobs = []
+    for detection in detections[:MAX_CAPTURES_PER_TASK]:
+        label = model["classes"].get(detection["class"], "sujet")
+        key = (round(detection["instant"], 3), detection["class"])
+        ranks[key] = ranks.get(key, 0) + 1
+        filename = "%010.3fs-%s-%s-%d.jpg" % (
+            detection["instant"], model_id, _capture_slug(label),
+            ranks[key])
+        target = os.path.join(directory, filename)
+        if os.path.isfile(target) and os.path.getsize(target) > 0:
+            continue
+        jobs.append((detection, target))
+    # Un seul décodage par instant : plusieurs sujets vus sur la
+    # même image partagent l'image pleine, recadrée ensuite. Sans
+    # cela, chaque capture redécodait jusqu'à l'image clé, très
+    # coûteux sur cette carte pour une vidéo 1080p.
+    instants = {}
+    for detection, target in jobs:
+        instants.setdefault(round(detection["instant"], 3),
+                            []).append((detection, target))
+    for instant, group in sorted(instants.items()):
+        if not force and not load_config().get("image_postproduction"):
+            raise InterruptedError("post-production désactivée")
+        frame_path = None
+        source = video
+        seek = ["-ss", "%.3f" % instant]
+        if len(group) > 1:
+            frame_path = os.path.join(
+                directory, ".frame-%010.3fs.jpg" % instant)
+            code, _ = _run_capture_command(
+                ["ffmpeg", "-nostdin", "-v", "error", "-threads", "2",
+                 "-filter_threads", "1"] + seek +
+                ["-i", video, "-frames:v", "1", "-q:v", "3",
+                 "-y", frame_path], watchdog)
+            if code != 0 or not os.path.isfile(frame_path) or \
+                    os.path.getsize(frame_path) == 0:
+                failed += len(group)
+                try:
+                    os.unlink(frame_path)
+                except OSError:
+                    pass
+                continue
+            source = frame_path
+            seek = []
+        try:
+            for detection, target in group:
+                crop_w, crop_h, crop_x, crop_y = _capture_crop(
+                    model, detection, dimensions)
+                filters = ("crop=%d:%d:%d:%d,"
+                           "scale=min(iw\\,960):min(ih\\,960):"
+                           "force_original_aspect_ratio=decrease"
+                           % (crop_w, crop_h, crop_x, crop_y))
+                tmp = target + ".tmp.jpg"
+                code, _ = _run_capture_command(
+                    ["ffmpeg", "-nostdin", "-v", "error",
+                     "-threads", "2", "-filter_threads", "1"] + seek +
+                    ["-i", source, "-frames:v", "1", "-vf", filters,
+                     "-q:v", "3", "-y", tmp], watchdog)
+                try:
+                    if code == 0 and os.path.getsize(tmp) > 0:
+                        os.replace(tmp, target)
+                        created += 1
+                    else:
+                        failed += 1
+                        os.unlink(tmp)
+                except OSError:
+                    failed += 1
+        finally:
+            if frame_path:
+                try:
+                    os.unlink(frame_path)
+                except OSError:
+                    pass
+    if len(detections) > MAX_CAPTURES_PER_TASK:
+        failed += len(detections) - MAX_CAPTURES_PER_TASK
+        log(name, "captures bornées à", MAX_CAPTURES_PER_TASK,
+            "pour cette tâche")
+    return created, failed
+
+
 def analyse_video_detailed(name, cfg, force=False, model_id=None,
                            phase=0.0):
     """Analyse une vidéo avec un modèle, à la phase du cycle.
@@ -1238,18 +1510,24 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
             if not line:
                 raise RuntimeError("détecteur arrêté")
             found = {}
+            raw = []
             for item in json.loads(line):
                 class_id = int(item.get("class", -1))
                 if class_id in model["classes"]:
-                    found[class_id] = max(
-                        found.get(class_id, 0.0),
-                        float(item.get("score", 0.0)))
-            samples.append((offset + index * interval, found))
+                    score = float(item.get("score", 0.0))
+                    found[class_id] = max(found.get(class_id, 0.0), score)
+                    raw.append({"class": class_id, "score": score,
+                                "box": item.get("box")})
+            samples.append((offset + index * interval, found, raw))
             index += 1
-    finally:
+    except BaseException:
         if watchdog is not None:
             watchdog.close()
+        raise
+    finally:
         for proc in (extract, detector):
+            if watchdog is not None:
+                watchdog.remove(proc)
             try:
                 proc.kill()
             except Exception:
@@ -1258,9 +1536,16 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
                 proc.wait(timeout=5)
             except Exception:
                 pass
-    if not samples:
-        raise RuntimeError("aucune image échantillonnée")
-    cues = fuse(samples, interval, model["classes"], model["strong"])
+    try:
+        if not samples:
+            raise RuntimeError("aucune image échantillonnée")
+        cues = fuse(samples, interval, model["classes"],
+                    model["strong"])
+        captures, capture_failures = save_detection_captures(
+            name, model_id, samples, interval, watchdog, force)
+    finally:
+        if watchdog is not None:
+            watchdog.close()
     existing = read_subtitles(name)
     before_hash = subtitle_hash(existing)
     merged = merge_image_cues(existing, cues)
@@ -1273,12 +1558,15 @@ def analyse_video_detailed(name, cfg, force=False, model_id=None,
             os.fsync(f.fileno())
         os.replace(tmp, vtt_path)
     log(name, model_id, "phase %.3f" % phase, len(samples),
-        "images,", len(cues), "mention(s),",
+        "images,", len(cues), "mention(s),", captures,
+        "capture(s),",
         "sous-titres modifiés" if after_hash != before_hash
         else "sous-titres inchangés")
     return {
         "samples": len(samples),
         "cues": len(cues),
+        "captures": captures,
+        "capture_failures": capture_failures,
         "changed": after_hash != before_hash,
         "hash": after_hash,
         "model_id": model_id,

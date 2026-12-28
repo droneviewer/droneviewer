@@ -9,7 +9,9 @@
  *
  * Input on stdin: raw frames back to back, width x height x 3 bytes.
  * Output on stdout: one JSON array per frame,
- * [{"class":15,"score":0.91}]. For segmentation the score is the
+ * [{"class":15,"score":0.91,"box":[x1,y1,x2,y2]}] for
+ * PP-PicoDet, coordinates in the letterboxed model frame. For
+ * segmentation the score is the
  * fraction of pixels carrying the class. Only entries at or above
  * the threshold are printed. The Python service owns scheduling
  * (no spectator, temperature, priority); this helper only loads
@@ -201,8 +203,10 @@ int main(int argc, char **argv) {
                 int class_id = (int)box[0];
                 if (class_id >= 0 && class_id < 80 &&
                     box[1] >= threshold) {
-                    printf("%s{\"class\":%d,\"score\":%.3f}",
-                           first ? "" : ",", class_id, box[1]);
+                    printf("%s{\"class\":%d,\"score\":%.3f,"
+                           "\"box\":[%.1f,%.1f,%.1f,%.1f]}",
+                           first ? "" : ",", class_id, box[1],
+                           box[2], box[3], box[4], box[5]);
                     first = 0;
                 }
             }

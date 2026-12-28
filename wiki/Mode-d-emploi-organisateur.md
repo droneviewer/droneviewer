@@ -264,6 +264,18 @@ porte son indicateur de complétude : pourcentage vers l'état
 traitée, cycle en cours, modèles terminés dans ce cycle et cycles
 sans changement. Seule une vidéo traitée affiche 100 % ; si un
 cycle enrichit encore les sous-titres, le pourcentage peut reculer.
+Quand un modèle de post-production détecte un sujet confirmé,
+la zone correspondante est capturée en JPEG dans la vidéo
+d’origine, avec du contexte autour du sujet. Les captures vont
+dans un répertoire du même nom que le fichier sous-titres,
+sans son extension : pour `drone-….mp4` et `drone-….vtt`,
+le répertoire est `drone-…`.
+Chaque image est nommée par l’instant dans la vidéo, en secondes,
+puis le modèle et le sujet, par exemple
+`000012.000s-picodet-s-320-une-personne-1.jpg`. Pour une scène
+Places365, la capture est le recadrage central que le modèle a vu.
+Les captures suivent la vidéo en suppression et en rotation FIFO.
+Pendant la lecture dans les galeries publique et d’administration, chaque capture apparaît en popup éphémère au moment où le sujet a été détecté, avec son libellé et son instant, puis disparaît seule après quelques secondes. Un retour en arrière dans la vidéo la rejoue.
 Le bloc règle aussi la finesse
 d'échantillonnage, le silence complet avant reprise, la température
 et la charge externe maximales, et permet de

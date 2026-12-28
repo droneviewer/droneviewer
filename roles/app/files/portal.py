@@ -1601,6 +1601,39 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 remaining -= len(chunk)
 
+
+    def _media_capture(self, path):
+        """Capture de post-production, JPEG d'une zone detectee.
+
+        Adresse /media/capture/<video sans extension>/<image> :
+        les deux noms sont bornes, aucune sortie du repertoire
+        media n'est possible.
+        """
+        rest = urllib.parse.unquote(path[len("/media/capture/"):])
+        parts = rest.split("/")
+        if len(parts) != 2:
+            self._send(404, "introuvable", "text/plain")
+            return
+        stem, filename = parts
+        if stem != os.path.basename(stem) or \
+                filename != os.path.basename(filename) or \
+                not re.fullmatch(r"\d+\.\d+s-[a-z0-9-]+-\d+\.jpg",
+                                 filename):
+            self._send(404, "introuvable", "text/plain")
+            return
+        full = os.path.join(self.MEDIA_DIR, stem, filename)
+        if not os.path.isfile(full):
+            self._send(404, "introuvable", "text/plain")
+            return
+        with open(full, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _debug_state(self):
         self._send(200, json.dumps(debug_public_state()),
                    "application/json")
@@ -1743,6 +1776,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/media/hls" or path.startswith("/media/hls/"):
             self._media_hls(self._media_query(path))
+            return
+        if path.startswith("/media/capture/"):
+            self._media_capture(path)
             return
         if path == "/media/file" or path.startswith("/media/file/") \
                 or path.startswith("/media/download/"):

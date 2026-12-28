@@ -192,6 +192,59 @@ scene_cues = ia.fuse(scene_samples, 8, ia.SCENE_CLASSES, 0.35)
 assert scene_cues == [(0, 16, "[image : une maison, un village]")], \
     scene_cues
 
+# Captures de post-production : zone de chaque sujet confirmé,
+# répertoire du même nom que le fichier sous-titres, image nommée
+# par l'instant dans la vidéo.
+capture_samples = [
+    (0, {15: 0.60}, [{"class": 15, "score": 0.60,
+                       "box": [140, 140, 180, 180]}]),
+    (4, {15: 0.62, 2: 0.50},
+     [{"class": 15, "score": 0.62, "box": [150, 140, 190, 180]},
+      {"class": 2, "score": 0.50, "box": [20, 20, 60, 60]}]),
+]
+confirmed = ia.confirmed_detections(capture_samples)
+assert [(d["instant"], d["class"]) for d in confirmed] == [
+    (0.0, 15), (4.0, 15)], confirmed
+# Boîte lettreboxée 320 ramenée dans une vidéo 1920x1080, élargie.
+crop = ia._capture_crop(ia.MODELS["picodet-s-320"], confirmed[0],
+                        (1920, 1080))
+assert crop[0] >= 345 and crop[1] >= 194, crop
+assert 0 <= crop[2] < 960 < crop[2] + crop[0], crop
+assert ia._capture_crop(ia.MODELS["places365-resnet18"],
+                        {"box": None}, (1920, 1080)) == (
+    1080, 1080, 420, 0)
+with tempfile.TemporaryDirectory() as tmp:
+    old_media = ia.MEDIA
+    ia.MEDIA = tmp
+    old_dimensions = ia._video_dimensions
+    old_run = ia._run_capture_command
+    ia._video_dimensions = lambda video, watchdog=None: (1920, 1080)
+    def fake_capture(command, watchdog=None):
+        with open(command[-1], "wb") as f:
+            f.write(b"jpeg")
+        return 0, b""
+    ia._run_capture_command = fake_capture
+    try:
+        open(os.path.join(tmp, "vol.mp4"), "wb").write(b"video")
+        created, failed = ia.save_detection_captures(
+            "vol.mp4", "picodet-s-320", capture_samples, 4,
+            force=True)
+        assert (created, failed) == (2, 0), (created, failed)
+        directory = os.path.join(tmp, "vol")
+        assert os.path.isdir(directory)
+        assert sorted(os.listdir(directory)) == [
+            "000000.000s-picodet-s-320-un-chat-1.jpg",
+            "000004.000s-picodet-s-320-un-chat-1.jpg"]
+        # Même passage rejoué : aucun doublon, aucun écrasement.
+        created, failed = ia.save_detection_captures(
+            "vol.mp4", "picodet-s-320", capture_samples, 4,
+            force=True)
+        assert (created, failed) == (0, 0)
+    finally:
+        ia.MEDIA = old_media
+        ia._video_dimensions = old_dimensions
+        ia._run_capture_command = old_run
+
 # Chaînage borné : des mentions voisines sur toute une vidéo ne
 # doivent plus fusionner en un seul sous-titre de deux minutes.
 long_samples = [(t, {0: 0.90}) for t in range(0, 120, 4)]
