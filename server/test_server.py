@@ -378,10 +378,30 @@ class ServerTest(unittest.TestCase):
             calendar_parts = [
                 part for part in message.walk()
                 if part.get_content_type() == "text/calendar"]
-            self.assertEqual(len(calendar_parts), 2)
-            self.assertTrue(all(
-                part.get_param("method") == method
-                for part in calendar_parts))
+            # Forme Gmail : une seule partie iMIP en alternative,
+            # CRLF préservés, plus invite.ics en application/ics.
+            self.assertEqual(len(calendar_parts), 1)
+            self.assertEqual(
+                calendar_parts[0].get_param("method"), method)
+            payload = calendar_parts[0].get_payload(decode=True)
+            self.assertIn(b"METHOD:" + method.encode() + b"\r\n",
+                          payload)
+            self.assertNotIn(b"\n", payload.replace(b"\r\n", b""))
+            attachments = [
+                part for part in message.walk()
+                if part.get_content_type() == "application/ics"]
+            self.assertEqual(len(attachments), 1)
+            self.assertEqual(attachments[0].get_filename(),
+                             "invite.ics")
+            alternatives = [
+                part.get_content_type()
+                for part in message.get_payload()[0].get_payload()]
+            self.assertEqual(
+                alternatives,
+                ["text/plain", "text/html", "text/calendar"])
+            self.assertIn("projet@exemple.fr", message["From"])
+            self.assertTrue(message["Date"])
+            self.assertTrue(message["Message-ID"])
             self.assertEqual(message["Reply-To"],
                              "projet@exemple.fr")
         self.assertIn("acceptez-la", messages[0].get_body(

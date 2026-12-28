@@ -47,7 +47,7 @@ import uuid
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from email.message import EmailMessage
-from email.utils import parseaddr
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 
 import dvconfig
 
@@ -559,8 +559,8 @@ def session_vevent(session, base_url, reminder_min, exact=False,
     ]
     if attendee_email:
         lines.append(
-            'ATTENDEE;CN="%s";ROLE=REQ-PARTICIPANT;'
-            'PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:%s' % (
+            'ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;'
+            'PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN="%s":mailto:%s' % (
                 (attendee_name or attendee_email).replace('"', "'"),
                 attendee_email))
     if exact and "lat" in session:
@@ -735,10 +735,17 @@ def send_ics_email(to_email, session, ics_text, subject,
     if not to_email:
         return False
     message = EmailMessage()
-    message["From"] = setting("smtp_from", "droneviewer@localhost")
+    sender = parseaddr(setting(
+        "smtp_from", "droneviewer@localhost"))[1]
+    organizer = invitation_organizer_email()
+    # Gmail rattache l'invitation à l'expéditeur : le nom affiché
+    # et l'adresse doivent correspondre à ORGANIZER.
+    message["From"] = formataddr((session["pseudo"], sender))
     message["To"] = to_email
     message["Subject"] = subject
-    organizer = invitation_organizer_email()
+    message["Date"] = formatdate(localtime=True)
+    message["Message-ID"] = make_msgid(
+        domain=sender.rsplit("@", 1)[-1] or "droneviewer.invalid")
     if EMAIL_RE.match(organizer) and not organizer.endswith(".invalid"):
         message["Reply-To"] = organizer
     if method == "CANCEL":
@@ -750,23 +757,31 @@ def send_ics_email(to_email, session, ics_text, subject,
             "Ceci est une invitation a un rendez-vous : acceptez-la "
             "ou refusez-la depuis votre agenda. Votre reponse sera "
             "envoyee a l'organisateur.\n\n")
-    message.set_content(
+    body = (
         "Bonjour,\n\n%s\n\n%s%s"
         % (render_message(session), action,
            (ORGANIZER_CHECKLIST if role == "organizer"
             else SPECTATOR_CHECKLIST + "\n\n"
             + COURTESY % session["pseudo"])))
-    # iMIP : la partie text/calendar en alternative declenche
-    # l'interface Accepter/Refuser des agendas ; la piece jointe
-    # equivalente aide les clients qui ne lisent que les pieces
-    # jointes. Le parametre method est indispensable dans les deux.
+    message.set_content(body)
+    # Même forme que les invitations Gmail/Outlook : texte, HTML,
+    # puis text/calendar en alternative. Les octets conservent les
+    # fins de ligne CRLF exigées par iCalendar ; passer une chaîne
+    # à add_alternative les convertissait en LF et Gmail ne
+    # proposait alors que l'ajout au calendrier, sans RSVP.
     message.add_alternative(
-        ics_text, subtype="calendar",
+        "<html><body><p>%s</p></body></html>"
+        % html.escape(body).replace("\n", "<br>\n"),
+        subtype="html")
+    ics_bytes = ics_text.encode("utf-8")
+    message.add_alternative(
+        ics_bytes, maintype="text", subtype="calendar",
         params={"method": method, "charset": "utf-8"})
+    # Copie fichier pour les clients qui ignorent iMIP, dans le
+    # type application/ics employé par Gmail pour invite.ics.
     message.add_attachment(
-        ics_text.encode("utf-8"), maintype="text",
-        subtype="calendar", filename="droneviewer-session.ics",
-        params={"method": method, "charset": "utf-8"})
+        ics_bytes, maintype="application", subtype="ics",
+        filename="invite.ics")
     return _send_message(message)
 
 
