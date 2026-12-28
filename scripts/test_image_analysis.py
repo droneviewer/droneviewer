@@ -192,6 +192,60 @@ scene_cues = ia.fuse(scene_samples, 8, ia.SCENE_CLASSES, 0.35)
 assert scene_cues == [(0, 16, "[image : une maison, un village]")], \
     scene_cues
 
+# Chaînage borné : des mentions voisines sur toute une vidéo ne
+# doivent plus fusionner en un seul sous-titre de deux minutes.
+long_samples = [(t, {0: 0.90}) for t in range(0, 120, 4)]
+long_cues = ia.fuse(long_samples, 4)
+assert long_cues and all(finish - begin <= ia.MAX_IMAGE_CUE_SECONDS
+                         for begin, finish, _ in long_cues), long_cues
+assert len(long_cues) > 4, long_cues
+# Bateau et avion, trompeurs en vue aérienne : seuil haut et
+# voisin obligatoire, un score fort isolé ne suffit pas.
+assert ia.fuse([(0, {8: 0.60}), (4, {8: 0.62})], 4) == []
+assert ia.fuse([(0, {8: 0.95})], 4) == []
+assert ia.fuse([(0, {8: 0.80}), (4, {8: 0.82})], 4)
+assert ia.THRESHOLD >= 0.55 and ia.STRONG >= 0.85
+# Mention effondrée héritée : retirée à la fusion, pas affichée
+# sur toute la vidéo.
+collapsed = ("WEBVTT\n\n00:00:00.000 --> 00:02:00.000 "
+             "line:92% position:50% align:center\n"
+             "[image : une personne, un bateau]\n")
+assert "bateau" not in ia.merge_image_cues(collapsed, [])
+# Plafond de cycles : au triple du nombre demandé, traitée même
+# si le dernier cycle a encore changé les sous-titres.
+with tempfile.TemporaryDirectory() as tmp:
+    old_media = ia.MEDIA
+    ia.MEDIA = tmp
+    try:
+        path = os.path.join(tmp, "plafond.mp4")
+        open(path, "wb").write(b"video")
+        past = time.time() - 3600
+        os.utime(path, (past, past))
+        identity = ia.video_identity("plafond.mp4", os.stat(path))
+        state = {"videos": {identity: {
+            "name": "plafond.mp4", "treated": False,
+            "cycles_completed": 11, "unchanged_cycles": 0,
+            "current": None}}}
+        cfg = {"image_postproduction_models": ["picodet-xs-320"]}
+        tasks = ia.pending_tasks(cfg, state)
+        ia.ensure_current_cycle(state, tasks[0], "avant")
+        summary = ia.record_task_success(
+            state, tasks[0], "apres", unchanged_cycles=4,
+            selected_models=["picodet-xs-320"])
+        assert summary["cycle"] == 12 and summary["treated"], summary
+        # Réparation : mention effondrée retirée, vidéo rouverte.
+        with open(os.path.join(tmp, "plafond.vtt"), "w") as f:
+            f.write(collapsed)
+        state["videos"][identity].update(
+            {"treated": True, "unchanged_cycles": 4})
+        repaired = ia.repair_collapsed_image_cues(state)
+        assert repaired == ["plafond.mp4"], repaired
+        assert not state["videos"][identity]["treated"]
+        assert "bateau" not in open(
+            os.path.join(tmp, "plafond.vtt")).read()
+    finally:
+        ia.MEDIA = old_media
+
 # Nouveau modèle au catalogue : une vidéo traitée repasse pour lui
 # seul, les anciens modèles marqués faits, compteur remis à zéro.
 with tempfile.TemporaryDirectory() as tmp:

@@ -55,8 +55,12 @@ MAX_LOAD = float(CONF.get("DV_IMAGE_ANALYSIS_MAX_LOAD", "0.35"))
 ADMIN_ACTIVITY = CONF["DV_RUN_DIR"] + "/admin-activity"
 PORTAL_ACTIVITY = CONF["DV_RUN_DIR"] + "/portal-activity"
 ADMIN_QUIET_SECONDS = 20
-THRESHOLD = 0.45
-STRONG = 0.75
+THRESHOLD = 0.55
+STRONG = 0.85
+MAX_IMAGE_CUE_SECONDS = 16.0
+# En vue aérienne, ces classes sont confondues avec des toits, des
+# routes ou le drone lui-même : seuil haut et voisin obligatoire.
+STRICT_CLASS_THRESHOLDS = {4: 0.75, 5: 0.70, 6: 0.75, 8: 0.75}
 UNCHANGED_CYCLES_TO_TREAT = 4
 
 MODELS = {
@@ -98,7 +102,7 @@ MODELS = {
         "usage": ("postproduction",),
         "kind": "places365",
         "width": 224, "height": 224, "interval": 8,
-        "threshold": 0.10, "strong": 0.35,
+        "threshold": 0.18, "strong": 0.45,
         "file": "places_fp16.onnx",
         "size": 45500025,
         "sha256": "c076eeab9d1cc9679ffa08f93c2e3cb5c74734577b2c7221a60f53c57567042a",
@@ -717,8 +721,13 @@ def _finish_cycle_if_complete(entry, current, current_hash,
         entry["unchanged_cycles"] = \
             int(entry.get("unchanged_cycles", 0)) + 1
     entry["cycles_completed"] = int(current["cycle"])
-    entry["treated"] = \
+    # Plafond de cycles : échantillonner toujours plus fin finit
+    # par trouver une nouveauté, vraie ou fausse. Après trois fois
+    # le nombre de cycles sans changement demandé, la vidéo sort
+    # des cycles au lieu de rester en file indéfiniment.
+    entry["treated"] = (
         int(entry.get("unchanged_cycles", 0)) >= unchanged_cycles
+        or int(current["cycle"]) >= unchanged_cycles * 3)
     entry["last_cycle_hash"] = current_hash
     entry["last_cycle_changed"] = changed
     entry["last_cycle_failed"] = failed
@@ -772,28 +781,42 @@ def fuse(samples, interval, class_labels=None, strong=STRONG):
     voisins ou avec un score fort ; les apparitions proches fusionnent
     en une seule mention de quelques secondes.
     """
+    table = class_labels or CLASSES
     kept = []
     for index, (instant, found) in enumerate(samples):
         for class_id, score in found.items():
+            strict = (STRICT_CLASS_THRESHOLDS.get(class_id)
+                      if table is CLASSES else None)
+            if strict is not None and score < strict:
+                continue
             neighbour = False
             for other in (index - 1, index + 1):
                 if 0 <= other < len(samples) and \
                         class_id in samples[other][1]:
                     neighbour = True
-            if score >= strong or neighbour:
+            # Un score fort isolé ne suffit plus pour les classes
+            # trompeuses ; les autres gardent cette voie rapide.
+            if neighbour or (strict is None and score >= strong):
                 kept.append((instant, class_id))
     mentions = []
     for instant, class_id in sorted(kept):
-        if mentions and instant - mentions[-1][3] <= interval * 1.5:
-            mentions[-1][1] = instant + interval
+        # Bornée : sans plafond, des mentions voisines se chaînaient
+        # en un seul sous-titre de toute la vidéo, et une étiquette
+        # vue à la fin s'affichait dès le début.
+        if mentions and instant - mentions[-1][3] <= interval * 1.5 \
+                and instant - mentions[-1][0] < MAX_IMAGE_CUE_SECONDS:
+            mentions[-1][1] = min(
+                mentions[-1][0] + MAX_IMAGE_CUE_SECONDS,
+                instant + interval)
             mentions[-1][2].add(class_id)
             mentions[-1][3] = instant
         else:
-            mentions.append([instant, instant + interval,
+            mentions.append([instant,
+                             min(instant + interval,
+                                 instant + MAX_IMAGE_CUE_SECONDS),
                              {class_id}, instant])
     cues = []
     for begin, finish, classes, _last in mentions:
-        table = class_labels or CLASSES
         labels = [table[c] for c in sorted(classes) if c in table]
         if labels:
             cues.append((begin, finish,
@@ -843,7 +866,9 @@ def _union_image_cues(existing, new):
         labels = _image_labels(text)
         if not labels:
             continue
-        if merged and begin < merged[-1][1]:
+        if merged and begin < merged[-1][1] \
+                and max(merged[-1][1], finish) - merged[-1][0] \
+                <= MAX_IMAGE_CUE_SECONDS:
             merged[-1][1] = max(merged[-1][1], finish)
             for label in labels:
                 if label not in merged[-1][2]:
@@ -883,7 +908,11 @@ def merge_image_cues(vtt_text, cues):
         if begin is None or finish is None or finish <= begin:
             continue
         if text.startswith("[image :"):
-            existing_image.append([begin, finish, text])
+            # Mention effondrée d'avant le plafond : son instant
+            # réel est perdu, elle est retirée et régénérée par
+            # les cycles plutôt qu'affichée sur toute la vidéo.
+            if finish - begin <= MAX_IMAGE_CUE_SECONDS:
+                existing_image.append([begin, finish, text])
             continue
         blocks.append([begin, finish, text])
     duration = max([b[1] for b in blocks]
@@ -1264,6 +1293,67 @@ def analyse_video(name, cfg, force=False, model_id=None, phase=0.0):
         phase=phase)["cues"]
 
 
+def repair_collapsed_image_cues(state):
+    """Retire les mentions image effondrées et rouvre leurs vidéos.
+
+    Avant le plafond de durée, les mentions se chaînaient en un
+    seul sous-titre couvrant parfois toute la vidéo : une
+    étiquette fausse vue à un instant s'affichait dès le début.
+    Ces mentions sont retirées, la vidéo repart en cycle pour les
+    régénérer bornées, parole et contexte sont conservés.
+    """
+    repaired = []
+    try:
+        names = sorted(os.listdir(MEDIA))
+    except OSError:
+        return repaired
+    for name in names:
+        if not name.endswith(".vtt"):
+            continue
+        path = os.path.join(MEDIA, name)
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            continue
+        collapsed = False
+        for block in re.split(r"\n\s*\n", text.strip()):
+            lines = [line for line in block.splitlines() if line.strip()]
+            timing = next((i for i, line in enumerate(lines)
+                           if "-->" in line), None)
+            if timing is None:
+                continue
+            begin_text, finish_text = lines[timing].split("-->", 1)
+            begin = _vtt_seconds(begin_text)
+            finish = _vtt_seconds(finish_text.split()[0])
+            body = "\n".join(lines[timing + 1:])
+            if begin is not None and finish is not None \
+                    and body.startswith("[image :") \
+                    and finish - begin > MAX_IMAGE_CUE_SECONDS:
+                collapsed = True
+        if not collapsed:
+            continue
+        merged = merge_image_cues(text, [])
+        tmp = path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(merged)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        except OSError:
+            continue
+        video = name[:-4] + ".mp4"
+        for entry in state.get("videos", {}).values():
+            if isinstance(entry, dict) and entry.get("name") == video:
+                entry["treated"] = False
+                entry["unchanged_cycles"] = 0
+                entry["current"] = None
+        repaired.append(video)
+        log("mention image effondrée retirée, vidéo rouverte", video)
+    return repaired
+
+
 def _status_for_tasks(tasks, state, cfg=None):
     if not tasks:
         treated = sum(1 for entry in state.get("videos", {}).values()
@@ -1313,6 +1403,8 @@ def main(argv):
     except (AttributeError, OSError):
         pass
     state = load_state()
+    if repair_collapsed_image_cues(state):
+        save_state(state)
     threading.Thread(target=_live_loop, daemon=True,
                      name="image-live").start()
     log("started, media", MEDIA)
