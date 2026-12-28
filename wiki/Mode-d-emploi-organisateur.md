@@ -1,5 +1,19 @@
 # Mode d'emploi organisateur / admin
 
+## Un appareil pour piloter, un autre pour gérer
+
+Pendant le vol, l'opérateur est concentré sur le pilotage et son
+téléphone est déjà occupé par DJI Fly™. Il est donc recommandé de
+dédier un autre appareil — tablette, second téléphone ou ordinateur
+— à la gestion de droneviewer : portail, administration, réglages et
+vérifications. Basculer entre DJI Fly et droneviewer sur le même
+téléphone pendant le vol perturbe le pilotage et fait perdre le
+retour vidéo au moment où l'on en a besoin.
+
+Préparez les réglages avant le décollage. Si vous n'avez qu'un seul
+appareil, réglez tout au sol et ne revenez à l'administration
+qu'après l'atterrissage, sauf urgence.
+
 ## Les modes Wi-Fi
 
 - **Au démarrage**, la carte cherche un réseau Wi-Fi connu (box) : trouvé,
@@ -58,7 +72,7 @@ mais chaque spectateur doit décoder une image plus grande. Le
 **720P est donc le réglage recommandé**, avec le débit le plus bas
 qui reste agréable à regarder.
 
-Le parcours dans DJI Fly™ est le suivant :
+Le parcours dans DJI Fly est le suivant :
 
 1. Dans **Transmission**, ouvrir **Plateformes de diffusion en direct**.
 
