@@ -45,6 +45,8 @@ assert 'id="btnPortail" href="/?portail"' in admin.PAGE
 assert ">Portail</a>" in admin.PAGE
 assert 'id="btnOperateur"' in admin.PAGE
 assert ">Opérateur</button>" in admin.PAGE
+assert "#btnsAdminFlottants{{position:fixed;z-index:47;display:flex" in admin.PAGE
+assert "flex:none;white-space:nowrap" in admin.PAGE
 assert 'getElementById("btnOperateur").addEventListener' in admin.PAGE
 assert "dvOperatorOpen" in admin.PAGE
 assert "{operator_html}" in admin.PAGE

@@ -3893,11 +3893,13 @@ color:#fff7d6}}
    quand elle est affichee : Portail vers la partie publique et
    Operateur vers la vue simplifiee. Meme style pilule. */
 #btnsAdminFlottants{{position:fixed;z-index:47;display:flex;gap:.4rem;
+max-width:calc(100vw - 1.2rem);
 top:max(.6rem,env(safe-area-inset-top));
 right:max(.6rem,env(safe-area-inset-right))}}
 body.dv-statusbar-on #btnsAdminFlottants{{
 top:calc(3.2rem + env(safe-area-inset-top))}}
 #btnPortail,#btnOperateur{{display:inline-flex;align-items:center;
+flex:none;white-space:nowrap;
 gap:.35rem;min-height:2.75rem;margin:0;padding:.5rem .65rem;
 border-radius:999px;background:rgba(10,14,18,.72);color:#c7d2dd;
 border:1px solid rgba(255,255,255,.28);font-size:.85rem;
