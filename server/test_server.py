@@ -390,6 +390,81 @@ class ServerTest(unittest.TestCase):
                       messages[2].get_body(
                           ("plain",)).get_content())
 
+    def test_ksuite_calendar_sync_create_invite_cancel(self):
+        conn = server.connect(self.db_path)
+        for key, value in {
+                "project_email": "projet@exemple.fr",
+                "infomaniak_calendar_token": "jeton-test",
+                "infomaniak_calendar_id": "123",
+                "infomaniak_calendar_timezone": "Europe/Paris",
+        }.items():
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?)",
+                (key, value))
+        conn.commit()
+        conn.close()
+        calls = []
+        state = {"attendees": []}
+
+        def fake_api(method, path, payload=None):
+            calls.append((method, path, payload))
+            if method == "POST":
+                state["attendees"] = payload["attendees"]
+                return {"id": 456, "attendees": state["attendees"]}
+            if method == "GET":
+                return {"attendees": state["attendees"]}
+            if method == "PUT":
+                state["attendees"] = payload["attendees"]
+                return {"id": 456, "attendees": state["attendees"]}
+            if method == "DELETE":
+                return {}
+            raise AssertionError(method)
+
+        original_api = server._calendar_api
+        original_ics = server.send_ics_email
+        original_plain = server.send_plain_email
+        server._calendar_api = fake_api
+        server.send_ics_email = lambda *args, **kwargs: False
+        server.send_plain_email = lambda *args, **kwargs: True
+        try:
+            created = self.create(
+                organizer_email="pilote@exemple.fr",
+                starts_at=self.clock.now + 3600)["json"]
+            self.assertTrue(created["email_sent"], created)
+            invited = self.call(
+                "POST", "/invite/" + created["id"],
+                {"email": "spectateur@exemple.fr"})
+            self.assertTrue(invited["json"]["email_sent"], invited)
+            cancelled = self.call(
+                "DELETE", "/api/sessions/%s" % created["id"],
+                {}, token=created["token"])
+            self.assertTrue(
+                cancelled["status"].startswith("200"), cancelled)
+        finally:
+            server._calendar_api = original_api
+            server.send_ics_email = original_ics
+            server.send_plain_email = original_plain
+        self.assertEqual(
+            [call[0] for call in calls],
+            ["POST", "GET", "PUT", "DELETE"])
+        create_body = calls[0][2]
+        self.assertEqual(create_body["calendar_id"], 123)
+        self.assertTrue(create_body["notifyAttendees"])
+        self.assertEqual(
+            [(a["address"], a["state"])
+             for a in create_body["attendees"]],
+            [("projet@exemple.fr", "ACCEPTED"),
+             ("pilote@exemple.fr", "NEEDS-ACTION")])
+        invite_body = calls[2][2]
+        self.assertIn(
+            ("spectateur@exemple.fr", "NEEDS-ACTION"),
+            [(a["address"], a["state"])
+             for a in invite_body["attendees"]])
+        self.assertTrue(invite_body["notifyAttendees"])
+        self.assertTrue(invite_body["imip_request"])
+        self.assertEqual(calls[3][2], {
+            "notifyAttendees": True, "imip_request": True})
+
     def test_push_subscription(self):
         result = self.call("POST", "/api/push/subscribe", {
             "endpoint": "https://push.exemple.fr/abc",

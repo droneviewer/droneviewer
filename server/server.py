@@ -45,6 +45,7 @@ import sqlite3
 import time
 import uuid
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from email.message import EmailMessage
 from email.utils import parseaddr
 
@@ -190,6 +191,9 @@ def connect(db_path):
     if "feedback_email_sent_at" not in columns:
         conn.execute("ALTER TABLE sessions ADD COLUMN "
                      "feedback_email_sent_at INTEGER")
+    if "calendar_event_id" not in columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN "
+                     "calendar_event_id TEXT")
     conn.commit()
     return conn
 
@@ -263,6 +267,8 @@ def session_private(conn, row, now):
     session["lat"] = row["lat"]
     session["lon"] = row["lon"]
     session["organizer_email"] = row["organizer_email"]
+    session["calendar_event_id"] = row["calendar_event_id"] \
+        if "calendar_event_id" in row.keys() else None
     return session
 
 
@@ -635,10 +641,13 @@ SETTING_KEYS = [
     "smtp_from", "smtp_tls", "mail_api_url", "mail_api_token",
     "vapid_public_key", "vapid_private_key", "vapid_subject",
     "project_email", "google_form_url",
+    "infomaniak_calendar_token", "infomaniak_calendar_id",
+    "infomaniak_calendar_timezone",
     "hcaptcha_sitekey", "hcaptcha_secret",
 ]
 SECRET_SETTINGS = {"smtp_password", "mail_api_token",
-                   "vapid_private_key", "hcaptcha_secret"}
+                   "vapid_private_key", "hcaptcha_secret",
+                   "infomaniak_calendar_token"}
 _settings_cache = {}
 
 
@@ -835,6 +844,185 @@ def _send_message(message):
     return True
 
 
+
+def _calendar_api(method, path, payload=None):
+    """Appel API calendrier Infomaniak, jeton d'instance en réglage.
+
+    Le jeton reste dans les réglages du serveur d'instance, jamais
+    dans le code public. Sans jeton ou sans identifiant de
+    calendrier, la synchronisation est simplement inactive et
+    l'envoi iTIP par email reste le repli.
+    """
+    token = setting("infomaniak_calendar_token")
+    if not token:
+        return None
+    request = urllib.request.Request(
+        "https://api.infomaniak.com" + path,
+        data=(json.dumps(payload).encode("utf-8")
+              if payload is not None else None),
+        method=method,
+        headers={"Authorization": "Bearer " + token,
+                 "Content-Type": "application/json",
+                 "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    if data.get("result") == "error":
+        raise RuntimeError("calendar api error")
+    return data.get("data")
+
+
+def _calendar_attendees(conn, session):
+    """Participants à inviter dans l'agenda du projet.
+
+    L'organisateur de l'événement kSuite est la boîte du projet :
+    le rendez-vous existe donc dans son agenda dès la publication,
+    au lieu d'attendre qu'un email iTIP envoyé à elle-même soit
+    éventuellement importé. Organisateur de session et
+    spectateurs inscrits sont participants NEEDS-ACTION, donc
+    leur agenda leur propose d'accepter ou de refuser.
+    """
+    project = invitation_organizer_email()
+    desired = []
+    candidates = []
+    if session.get("organizer_email"):
+        candidates.append((session["organizer_email"],
+                           session["pseudo"]))
+    for row in conn.execute(
+            "SELECT DISTINCT email FROM invitation_downloads "
+            "WHERE session_id = ? ORDER BY email", (session["id"],)):
+        candidates.append((row[0], "Spectateur droneviewer"))
+    seen = {project.lower()}
+    for email, name in candidates:
+        if email and email.lower() not in seen:
+            seen.add(email.lower())
+            desired.append({
+                "address": email, "className": "Attendee",
+                "name": name, "organizer": False,
+                "state": "NEEDS-ACTION"})
+    return project, desired
+
+
+def _calendar_body(session, base_url, attendees, notify=True):
+    timezone_name = setting(
+        "infomaniak_calendar_timezone", "Europe/Paris")
+    zone = ZoneInfo(timezone_name)
+    links = map_links(session["lat"], session["lon"])
+    description = (
+        "%s\n\nCoordonnées exactes : %.6f, %.6f\n"
+        "Carte : %s\nGoogle Maps : %s\nWaze : %s\n\n"
+        "Sur place, connectez-vous au point d'accès Wi-Fi "
+        "droneviewer (sans mot de passe) pour regarder la caméra "
+        "en direct. Lieu dégagé et autorisé, spectateurs aux "
+        "côtés de l'opérateur.\n%s"
+        % (render_message(session), session["lat"], session["lon"],
+           links["osm"], links["google"], links["waze"],
+           ("%s/invite/%s" % (base_url, session["id"]))
+           if base_url else ""))
+    return {
+        "title": "Session drone à %s avec %s" % (
+            session.get("place_name") or "lieu de vol",
+            session["pseudo"]),
+        "start": datetime.fromtimestamp(
+            session["starts_at"], zone).strftime("%Y-%m-%d %H:%M:%S"),
+        "end": datetime.fromtimestamp(
+            session["ends_at"], zone).strftime("%Y-%m-%d %H:%M:%S"),
+        "description": description,
+        "location": "%s (%.6f, %.6f)" % (
+            session.get("place_name") or "Lieu de vol",
+            session["lat"], session["lon"]),
+        "freebusy": "busy", "type": "event", "fullday": False,
+        "timezone_start": timezone_name,
+        "timezone_end": timezone_name,
+        "attendees": attendees,
+        "notifyAttendees": bool(notify and len(attendees) > 1),
+        "imip_request": True,
+        "alarms": [{"uuid": "", "type": "DISPLAY",
+                    "number": DEFAULT_REMINDER_MIN,
+                    "unit": "minute"}],
+    }
+
+
+def sync_calendar_event(conn, session, base_url):
+    """Crée ou met à jour le rendez-vous dans l'agenda kSuite.
+
+    Retourne True seulement si l'événement est confirmé côté
+    Infomaniak. Les participants déjà présents gardent leur état
+    de réponse ; les nouveaux sont ajoutés NEEDS-ACTION et
+    notifiés par Infomaniak, ce qui leur donne une vraie
+    invitation à accepter ou refuser.
+    """
+    calendar_id = setting("infomaniak_calendar_id")
+    if not calendar_id or not setting("infomaniak_calendar_token"):
+        return False
+    try:
+        load_settings(conn)
+        project, desired = _calendar_attendees(conn, session)
+        event_id = session.get("calendar_event_id")
+        if event_id:
+            current = _calendar_api(
+                "GET", "/1/calendar/pim/event/%s" % event_id)
+            attendees = list(current.get("attendees") or [])
+            known = {a.get("address", "").lower()
+                     for a in attendees}
+            if project.lower() not in known:
+                attendees.insert(0, {
+                    "address": project, "className": "Organizer",
+                    "name": "droneviewer", "organizer": True,
+                    "state": "ACCEPTED"})
+            for attendee in desired:
+                if attendee["address"].lower() not in known:
+                    attendees.append(attendee)
+            body = _calendar_body(
+                session, base_url, attendees)
+            body["calendar_id"] = int(calendar_id) \
+                if calendar_id.isdigit() else calendar_id
+            _calendar_api(
+                "PUT", "/1/calendar/pim/event/%s" % event_id, body)
+            return True
+        attendees = [{
+            "address": project, "className": "Organizer",
+            "name": "droneviewer", "organizer": True,
+            "state": "ACCEPTED"}] + desired
+        body = _calendar_body(session, base_url, attendees)
+        body["calendar_id"] = int(calendar_id) \
+            if calendar_id.isdigit() else calendar_id
+        created = _calendar_api(
+            "POST", "/1/calendar/pim/event", body)
+        new_id = str(created["id"])
+        conn.execute(
+            "UPDATE sessions SET calendar_event_id = ? WHERE id = ?",
+            (new_id, session["id"]))
+        conn.commit()
+        session["calendar_event_id"] = new_id
+        return True
+    except Exception:
+        return False
+
+
+def delete_calendar_event(conn, session):
+    """Supprime le rendez-vous kSuite en notifiant les invités."""
+    calendar_id = setting("infomaniak_calendar_id")
+    event_id = session.get("calendar_event_id")
+    if not calendar_id or not event_id or not setting(
+            "infomaniak_calendar_token"):
+        return False
+    try:
+        load_settings(conn)
+        _calendar_api(
+            "DELETE",
+            "/1/calendar/pim/event/%s?calendar_id=%s" % (
+                event_id, urllib.parse.quote(str(calendar_id))),
+            {"notifyAttendees": True, "imip_request": True})
+        conn.execute(
+            "UPDATE sessions SET calendar_event_id = NULL "
+            "WHERE id = ?", (session["id"],))
+        conn.commit()
+        session["calendar_event_id"] = None
+        return True
+    except Exception:
+        return False
+
+
 def send_push_notifications(conn, title, body, url):
     """Notifications push navigateur (Web Push) aux abonnes.
 
@@ -892,6 +1080,12 @@ def invitation_recipients(conn, session):
 
 def notify_invitation(conn, session, base_url, method, subject):
     """Envoie REQUEST ou CANCEL à chaque participant connu."""
+    load_settings(conn)
+    if method == "REQUEST" and sync_calendar_event(
+            conn, session, base_url):
+        return 1
+    if method == "CANCEL" and delete_calendar_event(conn, session):
+        return 1
     sent = 0
     for email, role in sorted(
             invitation_recipients(conn, session).items()):
@@ -1068,11 +1262,14 @@ class Server:
             conn.commit()
             row = self.load_session(conn, session_id)
             session = session_private(conn, row, now)
+            load_settings(conn)
+            calendar_sent = sync_calendar_event(
+                conn, session, self.base_url(environ))
             # Invitations iTIP distinctes : la boite du projet et
             # l'organisateur sont chacun participant de leur propre
             # METHOD:REQUEST, donc leur agenda propose Accepter /
             # Refuser au lieu d'un simple import .ics.
-            if setting("project_email"):
+            if not calendar_sent and setting("project_email"):
                 try:
                     send_ics_email(
                         setting("project_email"), session,
@@ -1086,8 +1283,8 @@ class Server:
                         role="organizer")
                 except Exception:
                     pass
-            email_sent = False
-            if fields["organizer_email"]:
+            email_sent = calendar_sent
+            if not calendar_sent and fields["organizer_email"]:
                 try:
                     email_sent = send_ics_email(
                         fields["organizer_email"], session,
@@ -1379,10 +1576,15 @@ class Server:
                 "SELECT email FROM invitation_downloads "
                 "WHERE session_id = ? ORDER BY created_at",
                 (session_id,))]
+            load_settings(conn)
+            calendar_sent = sync_calendar_event(
+                conn, session, self.base_url(environ))
         finally:
             conn.close()
+        sent = calendar_sent
         try:
-            sent = send_ics_email(
+            if not calendar_sent:
+                sent = send_ics_email(
                 email, session,
                 invitation_ics(
                     session, self.base_url(environ),
@@ -1392,7 +1594,7 @@ class Server:
                 % session["pseudo"], role="spectator")
         except Exception:
             sent = False
-        if setting("project_email"):
+        if not calendar_sent and setting("project_email"):
             try:
                 send_ics_email(
                     setting("project_email"), session,
@@ -2227,6 +2429,20 @@ def render_admin_settings(values, message="", analytics_html="",
                        "agenda Google)"),
         _setting_field(values, "google_form_url",
                        "URL du formulaire Google de retour"),
+        "<h2>Agenda Infomaniak / kSuite du projet</h2>"
+        "<p>Avec un jeton API limite au calendrier et "
+        "l'identifiant du calendrier du projet, chaque session "
+        "est creee directement dans cet agenda et les "
+        "participants recoivent une invitation a accepter ou "
+        "refuser. Sans ces reglages, repli sur les invitations "
+        "iTIP par email.</p>",
+        _setting_field(values, "infomaniak_calendar_token",
+                       "Jeton API calendrier Infomaniak",
+                       secret=True),
+        _setting_field(values, "infomaniak_calendar_id",
+                       "Identifiant du calendrier du projet"),
+        _setting_field(values, "infomaniak_calendar_timezone",
+                       "Fuseau du calendrier (Europe/Paris)"),
         "<h2>Captcha anti-bot (hCaptcha, remunerateur)</h2>"
         "<p>Protege le formulaire email d'invitation. hCaptcha "
         "remunere le site pour les defis resolus. Sans cle, pas "
@@ -2455,7 +2671,7 @@ def render_session(session):
     ics_link = ""
     if state in ("upcoming", "ongoing"):
         ics_link = ('<br>📅 <a href="/invite/%s">'
-                    "Recevoir l'invitation par email (.ics, rappel 30 min)</a>"
+                    "Recevoir l'invitation à accepter (rappel 30 min)</a>"
                     % session["id"])
     return """<article class="session %s">
 <h2>%s <span class="state">%s</span></h2>
