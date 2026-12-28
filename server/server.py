@@ -2390,12 +2390,12 @@ a { color: #9fc9ff; }
 droneviewer et deux spectateurs regardant la vidéo sur leurs
 téléphones" style="width:100%%;border-radius:1rem">
 <h1>🛸 Sessions droneviewer</h1>
-<p class="sub">Projet personnel, non lucratif, open source (MIT /
-CC BY 4.0) : les accompagnants voient le retour caméra sur leur
-téléphone, sans application ni mot de passe Wi-Fi. Prototype en
-tests terrain, aucun service commercial.</p>
-<p class="sub">Sessions partagées comme des rendez-vous : agenda,
-venue sur place, point d'accès droneviewer.</p>
+<p class="sub">Ce site annonce les sessions de vol partagées : le
+pilote y donne rendez-vous à ses spectateurs, qui voient le retour
+caméra du drone en direct sur leur téléphone, aux côtés de
+l'opérateur, sans application à installer. Choisissez une session,
+venez sur place à l'heure dite, rejoignez le point d'accès
+droneviewer : la vidéo s'affiche dans votre navigateur.</p>
 %s
 <p><button id="push">🔔 Recevoir les notifications des
 nouvelles sessions</button></p>
