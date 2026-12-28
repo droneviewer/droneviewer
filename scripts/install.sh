@@ -78,7 +78,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   python3 hostapd dnsmasq wpasupplicant dhcpcd5 iw iproute2 \
-  avahi-daemon bluez python3-dbus python3-gi openssl ca-certificates curl tzdata openssh-server ffmpeg libonnxruntime1.21
+  avahi-daemon bluez python3-dbus python3-gi openssl ca-certificates curl tzdata openssh-server ffmpeg libonnxruntime1.21 qrencode
 
 # ---------------------------------------------------------------- utilisateur
 if ! id "$DV_USER" >/dev/null 2>&1; then

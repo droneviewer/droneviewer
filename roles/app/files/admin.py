@@ -269,7 +269,9 @@ def now_playing():
            "bt_share": bt_share_active()[0],
            "recorder": _svc_active("droneviewer-recorder.service"),
            "relay": relay.get("state") or "désactivé",
-           "relay_host": relay.get("host")}
+           "relay_host": relay.get("host"),
+           "recording": bool(load(RECORDING, {}).get("enabled")),
+           "qr_text": (CONF["DV_AP_SSID"] if state.get("mode") in ("ap", "ap_client") else CONF["DV_PORTAL_LOCAL_URL"])}
     try:
         with urllib.request.urlopen(
                 CONF["DV_GO2RTC_API_STREAMS_URL"], timeout=2) as r:
@@ -3637,6 +3639,96 @@ def update_status(force_pending=False):
     return st
 
 
+def operator_qr_payload(state=None):
+    """Contenu du QR visiteur : rejoindre le Wi-Fi en AP, sinon
+    ouvrir le portail sur le reseau connu."""
+    state = load("/run/droneviewer/state.json", {}) if state is None else state
+    if state.get("mode") in ("ap", "ap_client"):
+        ssid = CONF["DV_AP_SSID"].replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:")
+        return "WIFI:T:nopass;S:%s;;" % ssid
+    return CONF["DV_PORTAL_LOCAL_URL"]
+
+
+def operator_qr_svg(state=None):
+    payload = operator_qr_payload(state)
+    try:
+        r = subprocess.run(["qrencode", "-t", "SVG", "-m", "2", "-o", "-", payload],
+                           capture_output=True, timeout=5)
+        if r.returncode == 0 and b"<svg" in r.stdout:
+            return r.stdout.decode("utf-8", "replace")
+    except Exception:
+        pass
+    return ('<svg viewBox="0 0 100 100" role="img" aria-label="QR indisponible">'
+            '<rect width="100" height="100" fill="#fff"/>'
+            '<text x="50" y="55" text-anchor="middle" font-size="10">QR ?</text></svg>')
+
+
+OPERATOR_HTML = """<style>
+#operatorView{position:fixed;inset:0;z-index:46;background:#05080c;color:#fff;
+display:grid;grid-template-columns:2fr 1fr;gap:1rem;
+padding:calc(3.4rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom))}
+#operatorView[hidden]{display:none!important}
+body.dv-operator-on #btnPortail,body.dv-operator-on #btnHaut{display:none!important}
+#operatorActions{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;align-content:center}
+#operatorActions button{min-height:28vh;margin:0;border-radius:1.4rem;
+background:#16222f;border:2px solid #2c4258;color:#fff}
+#operatorActions button[aria-pressed="true"]{background:#7f1d1d;border-color:#ef4444}
+#operatorActions svg{width:min(18vw,7rem);height:min(18vw,7rem)}
+#btnAdminDetail{position:fixed;z-index:48;top:calc(3.2rem + env(safe-area-inset-top));
+right:max(.6rem,env(safe-area-inset-right));display:inline-flex;align-items:center;gap:.4rem;
+min-height:2.75rem;padding:.5rem .8rem;border-radius:999px;background:rgba(10,14,18,.72);
+color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;font-weight:700;opacity:.9}
+#operatorQr{display:flex;flex-direction:column;align-items:center;justify-content:center;
+background:#fff;color:#111;border-radius:1.4rem;padding:1rem;text-align:center}
+#operatorQr img{width:min(100%,70vh);height:auto}
+#operatorQr p{color:#111;font-weight:800;font-size:clamp(1rem,2.4vw,1.6rem);margin:.6rem 0 0;overflow-wrap:anywhere}
+@media (orientation:portrait){#operatorView{grid-template-columns:1fr;grid-template-rows:2fr 1fr}
+#operatorActions button{min-height:18vh}#operatorQr img{width:min(55vw,32vh)}}
+</style>
+<section id="operatorView" hidden aria-label="Vue opérateur">
+<button type="button" id="btnAdminDetail" aria-label="Retour à l'administration détaillée" title="Administration détaillée"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>Admin</button>
+<div id="operatorActions">
+<button type="button" id="opRecord" aria-label="Enregistrer le flux" title="Enregistrer le flux" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="#ef4444"/></svg></button>
+<button type="button" id="opPortal" aria-label="Portail spectateurs" title="Portail spectateurs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" stroke="none"/></svg></button>
+<button type="button" id="opGallery" aria-label="Galerie vidéos" title="Galerie vidéos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg></button>
+<button type="button" id="opWifi" aria-label="Mode Wi-Fi" title="Mode Wi-Fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.6 16a6 6 0 0 1 6.8 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor" stroke="none"/></svg></button>
+<button type="button" id="opAdmin" aria-label="Administration complète" title="Administration complète"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg></button>
+<button type="button" id="opExit" aria-label="Quitter la vue opérateur" title="Quitter la vue opérateur"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+</div>
+<div id="operatorQr"><img id="operatorQrImg" alt="QR code pour rejoindre le portail spectateurs"><p id="operatorQrText"></p></div>
+</section>
+<script>(function(){
+var view=document.getElementById("operatorView"),wasLive=false,dismissed=false,recording=false;
+var base=location.pathname.replace(/\/$/,"");
+function openView(){view.hidden=false;document.body.classList.add("dv-operator-on");
+document.getElementById("operatorQrImg").src=base+"/operator-qr.svg?t="+Date.now();
+if(document.documentElement.requestFullscreen)
+document.documentElement.requestFullscreen().catch(function(){});}
+function closeView(){view.hidden=true;dismissed=true;document.body.classList.remove("dv-operator-on");
+if(document.fullscreenElement&&document.exitFullscreen)
+document.exitFullscreen().catch(function(){});}
+window.dvOperatorStream=function(live,rec,qrText){recording=!!rec;
+document.getElementById("opRecord").setAttribute("aria-pressed",String(recording));
+if(qrText)document.getElementById("operatorQrText").textContent=qrText;
+if(live&&!wasLive&&!dismissed)openView();
+if(!live)dismissed=false;
+wasLive=!!live;};
+window.dvOperatorOpen=function(){dismissed=false;openView();};
+document.getElementById("opExit").addEventListener("click",closeView);
+document.getElementById("opAdmin").addEventListener("click",closeView);
+document.getElementById("btnAdminDetail").addEventListener("click",closeView);
+document.getElementById("opWifi").addEventListener("click",function(){closeView();dvGo("direct","mode");});
+document.getElementById("opGallery").addEventListener("click",function(){closeView();showTab("direct");showSub("direct","galerie");});
+document.getElementById("opPortal").addEventListener("click",function(){location.href=document.getElementById("btnPortail").href;});
+document.getElementById("opRecord").addEventListener("click",function(){
+var data=new FormData();data.append("action","toggle");
+fetch(base+"/recording",{method:"POST",body:data}).then(function(){recording=!recording;
+document.getElementById("opRecord").setAttribute("aria-pressed",String(recording));});});
+})();
+</script>
+"""
+
+
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>droneviewer admin</title>
@@ -3870,17 +3962,19 @@ padding:.7rem .8rem;overflow:auto;max-height:28rem;font-size:.82rem;line-height:
 color:#d7e6f5;white-space:pre-wrap;overflow-wrap:anywhere}}
 {status_css}</style></head><body>
 {status_html}
-<h1><span class="titre">droneviewer</span><span id="temp">n/a</span><span id="inet" title="Accès internet de droneviewer"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Retour à la partie publique"
-title="Retour à la partie publique"><svg viewBox="0 0 24 24" width="18"
+<h1><span class="titre">droneviewer</span><span id="temp">n/a</span><span id="inet" title="Accès internet de droneviewer"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Vue opérateur simplifiée"
+title="Vue opérateur simplifiée"><svg viewBox="0 0 24 24" width="18"
 height="18" fill="none" stroke="currentColor" stroke-width="2"
 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect
 x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"
-fill="currentColor" stroke="none"/></svg>Portail</a></h1>
+fill="currentColor" stroke="none"/></svg>Opérateur</a></h1>
 <script>(function(){{var a=document.getElementById("btnPortail");
 /* Via le proxy /admin, la racine est deja le portail. En direct sur le
    port admin, viser le port du portail sur le meme hote. */
 if(location.port==="{admin_port}")a.href=location.protocol+"//"+
-location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";}})();
+location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";
+a.addEventListener("click",function(e){{e.preventDefault();
+if(window.dvOperatorOpen)dvOperatorOpen();}});}})();
 </script>
 <button id="btnHaut" type="button" hidden
 aria-label="Remonter en haut de la page"
@@ -4125,7 +4219,7 @@ document.getElementById("boxwarn").hidden=true;
 }});
 function pollNow(){{fetch(location.pathname.replace(/\\/$/,"")+"/now.json")
 .then(function(r){{return r.json();}}).then(function(d){{
-updateBoxWarning(d);
+updateBoxWarning(d);if(window.dvOperatorStream)dvOperatorStream(d.source==="RTMP externe",d.recording,d.qr_text);
 var box=document.getElementById("now");box.textContent="";
 function line(parts){{var div=document.createElement("div");
 parts.forEach(function(part){{if(part&&part.b!==undefined){{
@@ -4752,6 +4846,7 @@ if(["direct","meteo","social","news","wiki","systeme"].indexOf(id)>=0)
 showTab(id);}}
 window.addEventListener("hashchange",openAnchor);openAnchor();
 </script>
+{operator_html}
 </body></html>"""
 
 
@@ -5936,6 +6031,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(now_playing()),
                        "application/json")
             return
+        if path == "/operator-qr.svg":
+            self._send(200, operator_qr_svg(), "image/svg+xml")
+            return
         if path == "/analytics":
             try:
                 with open(DASHBOARD) as f:
@@ -6070,6 +6168,7 @@ class Handler(BaseHTTPRequestHandler):
             status_hide_after=status_settings["hide_after_sec"],
             battery_capacity_mah=statusbar.battery_capacity_mah(),
             gallery_css=gallery.CSS,
+            operator_html=OPERATOR_HTML,
             gallery_html=gallery_cards_html(),
             svc_dlna_rows=svc_dlna_rows,
             svc_sys_rows=svc_sys_rows,
@@ -6417,6 +6516,15 @@ class Handler(BaseHTTPRequestHandler):
                 "démarré" if get("action") == "start" else "arrêté")
         elif path == "/recording":
             cfg = load(RECORDING, {})
+            if get("action") == "toggle":
+                cfg["enabled"] = not cfg.get("enabled", False)
+                if cfg["enabled"]:
+                    cfg["subtitles"] = True
+                save(RECORDING, cfg, 0o644)
+                self._flash_msg = ("Enregistrement activé." if cfg["enabled"]
+                                   else "Enregistrement arrêté.")
+                self._redirect()
+                return
             enabled = get("enabled") == "1"
             cfg["enabled"] = enabled
             if enabled:

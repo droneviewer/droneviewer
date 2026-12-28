@@ -14,6 +14,27 @@ Préparez les réglages avant le décollage. Si vous n'avez qu'un seul
 appareil, réglez tout au sol et ne revenez à l'administration
 qu'après l'atterrissage, sauf urgence.
 
+
+## Vue opérateur simplifiée
+
+Quand l'appareil de gestion a déjà une session d'administration
+ouverte, la vue opérateur simplifiée démarre d'elle-même à
+l'arrivée du flux du drone, en plein écran. La barre de statut
+reste affichée. Les deux tiers de l'écran portent de grands
+boutons icônes, sans texte à lire : enregistrer, portail
+spectateurs, galerie, mode Wi-Fi, administration complète,
+quitter la vue. Le tiers restant affiche un QR code que les
+visiteurs flashent pour rejoindre le portail : en point d'accès,
+il rejoint le Wi-Fi ouvert ; en mode client, il ouvre l'adresse
+du portail.
+
+Depuis l'administration détaillée, le bouton **Opérateur** en
+haut à droite affiche cette vue à tout moment. Dans la vue
+simplifiée, le bouton flottant **Admin** au même emplacement
+revient à l'administration détaillée, barre de statut inchangée.
+Quitter la vue pendant un flux ne la rouvre pas avant la fin du
+flux suivant.
+
 ## Les modes Wi-Fi
 
 - **Au démarrage**, la carte cherche un réseau Wi-Fi connu (box) : trouvé,

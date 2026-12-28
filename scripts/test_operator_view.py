@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Vue operateur distraction free : structure, QR, bascules."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
+                                "roles", "app", "files"))
+import admin  # noqa: E402
+
+html = admin.OPERATOR_HTML
+# Plein ecran 2/3 operateur, 1/3 QR ; portrait empile.
+assert "grid-template-columns:2fr 1fr" in html
+assert "grid-template-rows:2fr 1fr" in html
+assert 'id="operatorQrImg"' in html
+# Boutons icones sans texte visible, libelles accessibles.
+for label in ("Enregistrer le flux", "Portail spectateurs",
+              "Galerie vidéos", "Mode Wi-Fi",
+              "Administration complète",
+              "Quitter la vue opérateur"):
+    assert 'aria-label="%s"' % label in html, label
+# Demarrage auto au flux, plein ecran demande, sortie sans
+# reouverture avant fin du flux.
+assert 'dvOperatorStream=function(live' in html
+assert "requestFullscreen" in html
+assert "dismissed=true" in html and "if(!live)dismissed=false" in html
+# Bouton flottant retour admin detaillee, meme emplacement pilule.
+assert 'id="btnAdminDetail"' in html
+assert "Retour à l'administration détaillée" in html
+# Barre de statut conservee : overlay sous elle (z 46 < 60),
+# pilules Portail/Haut masquees pendant la vue.
+assert "z-index:46" in html
+assert "body.dv-operator-on #btnPortail" in html
+# Admin detaillee : le bouton Portail affiche la vue simplifiee.
+assert "Vue opérateur simplifiée" in admin.PAGE
+assert "dvOperatorOpen" in admin.PAGE
+assert "{operator_html}" in admin.PAGE
+# QR : Wi-Fi ouvert en AP, URL portail en client.
+assert admin.operator_qr_payload({"mode": "ap"}) == \
+    "WIFI:T:nopass;S:%s;;" % admin.CONF["DV_AP_SSID"]
+assert admin.operator_qr_payload({"mode": "ap_client"}).startswith("WIFI:")
+assert admin.operator_qr_payload({"mode": "client"}) == \
+    admin.CONF["DV_PORTAL_LOCAL_URL"]
+svg = admin.operator_qr_svg({"mode": "client"})
+assert "<svg" in svg
+# Paquet QR installe par Ansible et install.sh.
+root = os.path.join(os.path.dirname(__file__), "..")
+assert "qrencode" in open(os.path.join(
+    root, "roles/base/tasks/main.yml")).read()
+assert "qrencode" in open(os.path.join(
+    root, "scripts/install.sh")).read()
+print("operator view ok")
