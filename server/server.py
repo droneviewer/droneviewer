@@ -857,7 +857,7 @@ def _calendar_api(method, path, payload=None):
     if not token:
         return None
     request = urllib.request.Request(
-        "https://api.infomaniak.com" + path,
+        dvconfig.get("DV_INFOMANIAK_API_URL") + path,
         data=(json.dumps(payload).encode("utf-8")
               if payload is not None else None),
         method=method,
