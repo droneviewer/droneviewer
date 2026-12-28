@@ -453,7 +453,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn('href="/confidentialite"', home)
         # Page publique présentable à un relecteur externe :
         # présentation du projet et lien vers le dépôt de code.
-        self.assertIn("non lucratif", home)
+        self.assertIn("sessions de vol partagées", home)
+        self.assertIn("sans application à installer", home)
         self.assertIn(
             'href="https://github.com/droneviewer/droneviewer"',
             home)
