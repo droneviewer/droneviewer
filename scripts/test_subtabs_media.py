@@ -38,15 +38,17 @@ def test_subtabs():
             '<rect x="4" y="4" width="16" height="16" rx="2" fill="#4caf50"/>',
             '<rect x="7" y="7" width="10" height="10" rx="1.6" fill="#263746"/>',
             '<g fill="#c7d0d8">',
-            # Bouton Portail au meme emplacement que le bouton
-            # Organisateur du portail : haut a droite, sous la
-            # barre de statut quand elle est affichee.
-            '#btnPortail{position:fixed;z-index:47;',
+            # Boutons Portail et Operateur en haut a droite, sous
+            # la barre de statut quand elle est affichee.
+            '#btnsAdminFlottants{position:fixed;z-index:47;',
             'top:max(.6rem,env(safe-area-inset-top))',
             'right:max(.6rem,env(safe-area-inset-right))',
-            'body.dv-statusbar-on #btnPortail{',
+            'body.dv-statusbar-on #btnsAdminFlottants{',
             'top:calc(3.2rem + env(safe-area-inset-top))',
             'id="btnPortail" href="/?portail"',
+            '>Portail</a>',
+            'id="btnOperateur"',
+            '>Opérateur</button>',
             # Bouton flottant pour remonter, en bas a droite,
             # visible seulement apres defilement.
             '#btnHaut{position:fixed;z-index:47;',

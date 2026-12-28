@@ -3665,7 +3665,7 @@ OPERATOR_HTML = """<style>
 display:grid;grid-template-columns:minmax(0,var(--op-split,66.7%)) 3rem minmax(0,1fr);gap:.5rem;
 padding:calc(3.4rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom))}
 #operatorView[hidden]{display:none!important}
-body.dv-operator-on #btnPortail,body.dv-operator-on #btnHaut{display:none!important}
+body.dv-operator-on #btnsAdminFlottants,body.dv-operator-on #btnHaut{display:none!important}
 #operatorActions{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:1rem;min-height:0;min-width:0}
 #operatorActions button{display:flex;flex-direction:column;align-items:center;
 justify-content:center;gap:.7rem;min-height:0;height:100%;margin:0;border-radius:1.4rem;
@@ -3776,7 +3776,7 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 background:var(--dv-bg);color:var(--dv-text);line-height:1.5}}
 h1{{display:flex;align-items:center;gap:.5rem;font-size:1.3rem;margin:.2rem 0 .5rem;
 /* place reservee au bouton Portail fixe en haut a droite */
-padding-right:7.4rem}}
+padding-right:14.4rem}}
 h1 .titre{{margin-right:auto}}p{{margin:.4rem 0}}
 a{{color:#9fc9ff}}code{{color:#fff;background:#1c2a38;
 padding:.12rem .4rem;border-radius:.35rem}}
@@ -3889,20 +3889,23 @@ border:1px solid #ffb020;box-shadow:0 8px 28px rgba(0,0,0,.55)}}
 #boxwarn form{{display:inline}}
 #boxwarn .stay{{background:transparent;border:1px solid #ffb020;
 color:#fff7d6}}
-/* Retour partie publique : meme emplacement que le bouton
-   Organisateur du portail, en haut a droite, sous la barre de
-   statut quand elle est affichee. Meme style pilule. */
-#btnPortail{{position:fixed;z-index:47;
+/* Retours flottants en haut a droite, sous la barre de statut
+   quand elle est affichee : Portail vers la partie publique et
+   Operateur vers la vue simplifiee. Meme style pilule. */
+#btnsAdminFlottants{{position:fixed;z-index:47;display:flex;gap:.4rem;
 top:max(.6rem,env(safe-area-inset-top));
-right:max(.6rem,env(safe-area-inset-right));
-display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem;
-padding:.5rem .8rem;border-radius:999px;background:rgba(10,14,18,.72);
-color:#c7d2dd;border:1px solid rgba(255,255,255,.28);font-size:.88rem;
-font-weight:700;text-decoration:none;opacity:.8;transition:opacity .25s}}
-body.dv-statusbar-on #btnPortail{{
+right:max(.6rem,env(safe-area-inset-right))}}
+body.dv-statusbar-on #btnsAdminFlottants{{
 top:calc(3.2rem + env(safe-area-inset-top))}}
-#btnPortail:hover,#btnPortail:focus-visible{{opacity:1;color:#fff;
+#btnPortail,#btnOperateur{{display:inline-flex;align-items:center;
+gap:.35rem;min-height:2.75rem;margin:0;padding:.5rem .65rem;
+border-radius:999px;background:rgba(10,14,18,.72);color:#c7d2dd;
+border:1px solid rgba(255,255,255,.28);font-size:.85rem;
+font-weight:700;text-decoration:none;opacity:.85;transition:opacity .25s}}
+#btnPortail:hover,#btnPortail:focus-visible,
+#btnOperateur:hover,#btnOperateur:focus-visible{{opacity:1;color:#fff;
 outline:2px solid #7db8ff;outline-offset:2px}}
+@media (max-width:34rem){{h1{{flex-wrap:wrap}}}}
 /* Remonter en haut : bouton flottant en bas a droite, visible
    seulement apres un defilement. Le bouton menu wiki, quand il
    est present, s'empile au-dessus sans le recouvrir. */
@@ -3995,18 +3998,26 @@ padding:.7rem .8rem;overflow:auto;max-height:28rem;font-size:.82rem;line-height:
 color:#d7e6f5;white-space:pre-wrap;overflow-wrap:anywhere}}
 {status_css}</style></head><body>
 {status_html}
-<h1><span class="titre">droneviewer</span><span id="temp">n/a</span><span id="inet" title="Accès internet de droneviewer"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><a id="btnPortail" href="/?portail" aria-label="Vue opérateur simplifiée"
-title="Vue opérateur simplifiée"><svg viewBox="0 0 24 24" width="18"
+<h1><span class="titre">droneviewer</span><span id="temp">n/a</span><span id="inet" title="Accès internet de droneviewer"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><nav id="btnsAdminFlottants" aria-label="Portail et vue opérateur">
+<a id="btnPortail" href="/?portail" aria-label="Retour au portail public"
+title="Retour au portail public"><svg viewBox="0 0 24 24" width="18"
 height="18" fill="none" stroke="currentColor" stroke-width="2"
 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect
 x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"
-fill="currentColor" stroke="none"/></svg>Opérateur</a></h1>
+fill="currentColor" stroke="none"/></svg>Portail</a>
+<button id="btnOperateur" type="button"
+aria-label="Vue opérateur simplifiée" title="Vue opérateur simplifiée"><svg
+viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12"
+cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1
+2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>Opérateur</button>
+</nav></h1>
 <script>(function(){{var a=document.getElementById("btnPortail");
 /* Via le proxy /admin, la racine est deja le portail. En direct sur le
    port admin, viser le port du portail sur le meme hote. */
 if(location.port==="{admin_port}")a.href=location.protocol+"//"+
 location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";
-a.addEventListener("click",function(e){{e.preventDefault();
+document.getElementById("btnOperateur").addEventListener("click",function(){{
 if(window.dvOperatorOpen)dvOperatorOpen();}});}})();
 </script>
 <button id="btnHaut" type="button" hidden

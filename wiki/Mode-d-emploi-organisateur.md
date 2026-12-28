@@ -31,8 +31,9 @@ visiteurs flashent pour rejoindre le Wi-Fi ouvert droneviewer ;
 ce n'est pas un lien URL, le portail captif prend ensuite le
 relais.
 
-Depuis l'administration détaillée, le bouton **Opérateur** en
-haut à droite affiche cette vue à tout moment. Dans la vue
+Depuis l'administration détaillée, les boutons flottants en
+haut à droite donnent accès au **Portail** public et, avec
+**Opérateur**, à cette vue à tout moment. Dans la vue
 simplifiée, le bouton flottant **Admin** au même emplacement
 revient à l'administration détaillée, barre de statut inchangée.
 Quitter la vue pendant un flux ne la rouvre pas avant la fin du

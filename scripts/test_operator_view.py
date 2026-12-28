@@ -38,9 +38,14 @@ assert "Retour à l'administration détaillée" in html
 # Barre de statut conservee : overlay sous elle (z 46 < 60),
 # pilules Portail/Haut masquees pendant la vue.
 assert "z-index:46" in html
-assert "body.dv-operator-on #btnPortail" in html
-# Admin detaillee : le bouton Portail affiche la vue simplifiee.
-assert "Vue opérateur simplifiée" in admin.PAGE
+assert "body.dv-operator-on #btnsAdminFlottants" in html
+# Admin detaillee : Portail retourne a la partie publique, le
+# bouton voisin Operateur affiche la vue simplifiee.
+assert 'id="btnPortail" href="/?portail"' in admin.PAGE
+assert ">Portail</a>" in admin.PAGE
+assert 'id="btnOperateur"' in admin.PAGE
+assert ">Opérateur</button>" in admin.PAGE
+assert 'getElementById("btnOperateur").addEventListener' in admin.PAGE
 assert "dvOperatorOpen" in admin.PAGE
 assert "{operator_html}" in admin.PAGE
 # QR : toujours le SSID Wi-Fi ouvert, jamais un lien URL.
