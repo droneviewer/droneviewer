@@ -40,12 +40,15 @@ assert "Retour à l'administration détaillée" in html
 assert "z-index:46" in html
 assert "body.dv-operator-on #btnsAdminFlottants" in html
 # Admin detaillee : Portail retourne a la partie publique, le
-# bouton voisin Operateur affiche la vue simplifiee.
-assert 'id="btnPortail" href="/?portail"' in admin.PAGE
+# un seul bouton flottant offre les deux choix.
+assert 'id="btnChoixVue"' in admin.PAGE
+assert ">Portail / Opérateur</button>" in admin.PAGE
+assert 'id="menuChoixVue" role="menu" hidden' in admin.PAGE
+assert 'id="btnPortail" role="menuitem" href="/?portail"' in admin.PAGE
 assert ">Portail</a>" in admin.PAGE
-assert 'id="btnOperateur"' in admin.PAGE
+assert 'id="btnOperateur" role="menuitem"' in admin.PAGE
 assert ">Opérateur</button>" in admin.PAGE
-assert "#btnsAdminFlottants{{position:fixed;z-index:47;display:flex" in admin.PAGE
+assert "#btnsAdminFlottants{{position:fixed;z-index:47;" in admin.PAGE
 assert "flex:none;white-space:nowrap" in admin.PAGE
 assert 'getElementById("btnOperateur").addEventListener' in admin.PAGE
 assert "dvOperatorOpen" in admin.PAGE

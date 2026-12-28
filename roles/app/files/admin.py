@@ -3776,7 +3776,7 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 background:var(--dv-bg);color:var(--dv-text);line-height:1.5}}
 h1{{display:flex;align-items:center;gap:.5rem;font-size:1.3rem;margin:.2rem 0 .5rem;
 /* place reservee au bouton Portail fixe en haut a droite */
-padding-right:14.4rem}}
+padding-right:11.8rem}}
 h1 .titre{{margin-right:auto}}p{{margin:.4rem 0}}
 a{{color:#9fc9ff}}code{{color:#fff;background:#1c2a38;
 padding:.12rem .4rem;border-radius:.35rem}}
@@ -3892,18 +3892,23 @@ color:#fff7d6}}
 /* Retours flottants en haut a droite, sous la barre de statut
    quand elle est affichee : Portail vers la partie publique et
    Operateur vers la vue simplifiee. Meme style pilule. */
-#btnsAdminFlottants{{position:fixed;z-index:47;display:flex;gap:.4rem;
+#btnsAdminFlottants{{position:fixed;z-index:47;
 max-width:calc(100vw - 1.2rem);
 top:max(.6rem,env(safe-area-inset-top));
 right:max(.6rem,env(safe-area-inset-right))}}
 body.dv-statusbar-on #btnsAdminFlottants{{
 top:calc(3.2rem + env(safe-area-inset-top))}}
-#btnPortail,#btnOperateur{{display:inline-flex;align-items:center;
+#btnChoixVue,#btnPortail,#btnOperateur{{display:inline-flex;align-items:center;
 flex:none;white-space:nowrap;
 gap:.35rem;min-height:2.75rem;margin:0;padding:.5rem .65rem;
-border-radius:999px;background:rgba(10,14,18,.72);color:#c7d2dd;
+border-radius:999px;background:rgba(10,14,18,.88);color:#c7d2dd;
 border:1px solid rgba(255,255,255,.28);font-size:.85rem;
-font-weight:700;text-decoration:none;opacity:.85;transition:opacity .25s}}
+font-weight:700;text-decoration:none;opacity:.92;transition:opacity .25s}}
+#menuChoixVue{{position:absolute;top:calc(100% + .4rem);right:0;
+display:flex;flex-direction:column;gap:.4rem;align-items:stretch}}
+#menuChoixVue[hidden]{{display:none!important}}
+#btnPortail,#btnOperateur{{justify-content:center}}
+#btnChoixVue:hover,#btnChoixVue:focus-visible,
 #btnPortail:hover,#btnPortail:focus-visible,
 #btnOperateur:hover,#btnOperateur:focus-visible{{opacity:1;color:#fff;
 outline:2px solid #7db8ff;outline-offset:2px}}
@@ -4000,27 +4005,39 @@ padding:.7rem .8rem;overflow:auto;max-height:28rem;font-size:.82rem;line-height:
 color:#d7e6f5;white-space:pre-wrap;overflow-wrap:anywhere}}
 {status_css}</style></head><body>
 {status_html}
-<h1><span class="titre">droneviewer</span><span id="temp">n/a</span><span id="inet" title="Accès internet de droneviewer"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><nav id="btnsAdminFlottants" aria-label="Portail et vue opérateur">
-<a id="btnPortail" href="/?portail" aria-label="Retour au portail public"
-title="Retour au portail public"><svg viewBox="0 0 24 24" width="18"
+<h1><span class="titre">droneviewer</span><span id="temp">n/a</span><span id="inet" title="Accès internet de droneviewer"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-label="internet"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.5 6h15M4.5 18h15"/></svg></span><nav id="btnsAdminFlottants" aria-label="Choisir Portail ou Opérateur">
+<button id="btnChoixVue" type="button" aria-haspopup="menu"
+aria-expanded="false" aria-controls="menuChoixVue"
+title="Choisir Portail ou Opérateur"><svg viewBox="0 0 24 24" width="18"
 height="18" fill="none" stroke="currentColor" stroke-width="2"
 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect
 x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"
-fill="currentColor" stroke="none"/></svg>Portail</a>
-<button id="btnOperateur" type="button"
-aria-label="Vue opérateur simplifiée" title="Vue opérateur simplifiée"><svg
-viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12"
-cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1
-2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>Opérateur</button>
-</nav></h1>
+fill="currentColor" stroke="none"/></svg>Portail / Opérateur</button>
+<div id="menuChoixVue" role="menu" hidden>
+<a id="btnPortail" role="menuitem" href="/?portail"
+aria-label="Retour au portail public" title="Retour au portail public">Portail</a>
+<button id="btnOperateur" role="menuitem" type="button"
+aria-label="Vue opérateur simplifiée"
+title="Vue opérateur simplifiée">Opérateur</button>
+</div></nav></h1>
 <script>(function(){{var a=document.getElementById("btnPortail");
+var choix=document.getElementById("btnChoixVue");
+var menu=document.getElementById("menuChoixVue");
 /* Via le proxy /admin, la racine est deja le portail. En direct sur le
    port admin, viser le port du portail sur le meme hote. */
 if(location.port==="{admin_port}")a.href=location.protocol+"//"+
 location.hostname+("{portal_port}"==="80"?"":":{portal_port}")+"/";
+function fermer(){{menu.hidden=true;choix.setAttribute("aria-expanded","false");}}
+choix.addEventListener("click",function(){{
+menu.hidden=!menu.hidden;
+choix.setAttribute("aria-expanded",String(!menu.hidden));}});
+document.addEventListener("click",function(e){{
+if(!menu.hidden&&!document.getElementById("btnsAdminFlottants").contains(e.target))
+fermer();}});
+document.addEventListener("keydown",function(e){{
+if(e.key==="Escape"){{fermer();choix.focus();}}}});
 document.getElementById("btnOperateur").addEventListener("click",function(){{
-if(window.dvOperatorOpen)dvOperatorOpen();}});}})();
+fermer();if(window.dvOperatorOpen)dvOperatorOpen();}});}})();
 </script>
 <button id="btnHaut" type="button" hidden
 aria-label="Remonter en haut de la page"
