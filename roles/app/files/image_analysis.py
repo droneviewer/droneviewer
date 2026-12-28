@@ -58,7 +58,16 @@ PORTAL_ACTIVITY = CONF["DV_RUN_DIR"] + "/portal-activity"
 ADMIN_QUIET_SECONDS = 20
 THRESHOLD = 0.55
 STRONG = 0.85
-MAX_IMAGE_CUE_SECONDS = 16.0
+# Une mention image est un clin d'œil, pas un bandeau permanent :
+# quatre secondes au plus, trois étiquettes au plus, une seule à
+# la fois et deux secondes de silence avant la suivante. Sans ces
+# bornes, les cycles décalés empilaient des mentions identiques
+# qui couvraient l'image.
+MAX_IMAGE_CUE_SECONDS = 4.0
+IMAGE_CUE_GAP_SECONDS = 2.0
+MAX_IMAGE_LABELS = 3
+# Au-delà, l'instant réel d'une ancienne mention chaînée est perdu.
+COLLAPSED_IMAGE_CUE_SECONDS = 16.0
 MAX_CAPTURES_PER_TASK = 240
 # En vue aérienne, ces classes sont confondues avec des toits, des
 # routes ou le drone lui-même : seuil haut et voisin obligatoire.
@@ -883,6 +892,7 @@ def fuse(samples, interval, class_labels=None, strong=STRONG):
     cues = []
     for begin, finish, classes, _last in mentions:
         labels = [table[c] for c in sorted(classes) if c in table]
+        labels = labels[:MAX_IMAGE_LABELS]
         if labels:
             cues.append((begin, finish,
                          "[image : %s]" % ", ".join(labels)))
@@ -920,26 +930,43 @@ def _image_labels(text):
 
 
 def _union_image_cues(existing, new):
-    """Union des mentions image de tous les modèles et cycles.
+    """Forme canonique courte des mentions de tous les cycles.
 
-    Deux mentions qui se recouvrent fusionnent en une seule, avec
-    l'union de leurs étiquettes : un modèle ne doit jamais effacer
-    ce qu'un autre, ou un cycle précédent, avait trouvé.
+    Les cycles échantillonnent à des instants décalés : la même
+    scène revenait donc en dizaines de mentions presque identiques
+    et superposées. Ici, une seule mention s'affiche à la fois,
+    quatre secondes au plus, trois étiquettes au plus, puis deux
+    secondes de silence. Les doublons voisins sont absorbés ; une
+    étiquette nouvelle qui arrive pendant le silence attend son
+    tour au lieu de se superposer.
     """
     merged = []
     for begin, finish, text in sorted(existing + new):
-        labels = _image_labels(text)
-        if not labels:
+        labels = []
+        for label in _image_labels(text):
+            if label not in labels:
+                labels.append(label)
+        if not labels or finish <= begin:
             continue
-        if merged and begin < merged[-1][1] \
-                and max(merged[-1][1], finish) - merged[-1][0] \
-                <= MAX_IMAGE_CUE_SECONDS:
-            merged[-1][1] = max(merged[-1][1], finish)
+        finish = min(finish, begin + MAX_IMAGE_CUE_SECONDS)
+        if merged and begin < merged[-1][1]:
+            # Recouvrement : fusion, sans prolonger au-delà du
+            # plafond compté depuis le début de la mention gardée.
+            merged[-1][1] = min(
+                merged[-1][0] + MAX_IMAGE_CUE_SECONDS,
+                max(merged[-1][1], finish))
             for label in labels:
-                if label not in merged[-1][2]:
+                if label not in merged[-1][2] \
+                        and len(merged[-1][2]) < MAX_IMAGE_LABELS:
                     merged[-1][2].append(label)
-        else:
-            merged.append([begin, finish, list(labels)])
+            continue
+        if merged and begin < merged[-1][1] + IMAGE_CUE_GAP_SECONDS:
+            if set(labels) <= set(merged[-1][2]):
+                continue  # doublon pendant le silence : absorbé
+            begin = merged[-1][1] + IMAGE_CUE_GAP_SECONDS
+            finish = min(max(finish, begin + 2.0),
+                         begin + MAX_IMAGE_CUE_SECONDS)
+        merged.append([begin, finish, labels[:MAX_IMAGE_LABELS]])
     return [[begin, finish, "[image : %s]" % ", ".join(labels)]
             for begin, finish, labels in merged]
 
@@ -976,7 +1003,7 @@ def merge_image_cues(vtt_text, cues):
             # Mention effondrée d'avant le plafond : son instant
             # réel est perdu, elle est retirée et régénérée par
             # les cycles plutôt qu'affichée sur toute la vidéo.
-            if finish - begin <= MAX_IMAGE_CUE_SECONDS:
+            if finish - begin <= COLLAPSED_IMAGE_CUE_SECONDS:
                 existing_image.append([begin, finish, text])
             continue
         blocks.append([begin, finish, text])
@@ -1581,14 +1608,17 @@ def analyse_video(name, cfg, force=False, model_id=None, phase=0.0):
         phase=phase)["cues"]
 
 
-def repair_collapsed_image_cues(state):
-    """Retire les mentions image effondrées et rouvre leurs vidéos.
+def repair_image_cues(state):
+    """Canonise les mentions image existantes, rouvre si effondrées.
 
     Avant le plafond de durée, les mentions se chaînaient en un
     seul sous-titre couvrant parfois toute la vidéo : une
     étiquette fausse vue à un instant s'affichait dès le début.
     Ces mentions sont retirées, la vidéo repart en cycle pour les
-    régénérer bornées, parole et contexte sont conservés.
+    régénérer bornées, parole et contexte sont conservés. Les
+    mentions seulement verbeuses, doublons superposés des cycles
+    décalés, sont fusionnées en mentions courtes sans rouvrir la
+    vidéo : le contenu ne change pas, seulement l'affichage.
     """
     repaired = []
     try:
@@ -1617,11 +1647,11 @@ def repair_collapsed_image_cues(state):
             body = "\n".join(lines[timing + 1:])
             if begin is not None and finish is not None \
                     and body.startswith("[image :") \
-                    and finish - begin > MAX_IMAGE_CUE_SECONDS:
+                    and finish - begin > COLLAPSED_IMAGE_CUE_SECONDS:
                 collapsed = True
-        if not collapsed:
-            continue
         merged = merge_image_cues(text, [])
+        if merged == text:
+            continue
         tmp = path + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as f:
@@ -1632,14 +1662,23 @@ def repair_collapsed_image_cues(state):
         except OSError:
             continue
         video = name[:-4] + ".mp4"
-        for entry in state.get("videos", {}).values():
-            if isinstance(entry, dict) and entry.get("name") == video:
-                entry["treated"] = False
-                entry["unchanged_cycles"] = 0
-                entry["current"] = None
+        if collapsed:
+            for entry in state.get("videos", {}).values():
+                if isinstance(entry, dict) \
+                        and entry.get("name") == video:
+                    entry["treated"] = False
+                    entry["unchanged_cycles"] = 0
+                    entry["current"] = None
+            log("mention image effondrée retirée, vidéo rouverte",
+                video)
+        else:
+            log("mentions image fusionnées, affichage allégé", video)
         repaired.append(video)
-        log("mention image effondrée retirée, vidéo rouverte", video)
     return repaired
+
+
+# Ancien nom, conservé pour les appels existants.
+repair_collapsed_image_cues = repair_image_cues
 
 
 def _status_for_tasks(tasks, state, cfg=None):
@@ -1691,7 +1730,7 @@ def main(argv):
     except (AttributeError, OSError):
         pass
     state = load_state()
-    if repair_collapsed_image_cues(state):
+    if repair_image_cues(state):
         save_state(state)
     threading.Thread(target=_live_loop, daemon=True,
                      name="image-live").start()

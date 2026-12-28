@@ -28,6 +28,12 @@ MAX_BYTES = 16384
 MAX_TEXT = 300
 MAX_CUES = 4000
 KEEP_SEC = 2 * 3600
+# Même sobriété qu'en post-production : une mention image live
+# dure quatre secondes au plus, porte trois étiquettes au plus,
+# et la suivante attend deux secondes de silence.
+IMAGE_CUE_MAX_SECONDS = 4.0
+IMAGE_CUE_GAP_SECONDS = 2.0
+MAX_IMAGE_LABELS = 3
 _lock = threading.Lock()
 
 
@@ -114,17 +120,68 @@ def append_batch(events, now=None):
                  "server_time_ms": int(now * 1000)}
 
 
+def _image_labels(text):
+    match = re.match(r"\[image : (.+)\]$", str(text or "").strip())
+    if not match:
+        return []
+    labels = []
+    for label in match.group(1).split(","):
+        label = label.strip()
+        if label and label not in labels:
+            labels.append(label)
+    return labels
+
+
+def _image_text(labels):
+    return "[image : %s]" % ", ".join(labels[:MAX_IMAGE_LABELS])
+
+
 def append_image_cue(start, end, text, now=None):
-    """Mention d'image live, même file que la parole spectateur."""
+    """Mention d'image live, même file que la parole spectateur.
+
+    L'analyse live réémet la même scène à chaque échantillon :
+    sans déduplication, le segment fermé portait la même mention
+    en continu. Un doublon qui recouvre la mention précédente ou
+    tombe dans son silence est absorbé ; une étiquette nouvelle
+    fusionne dans la mention en cours ou attend son tour.
+    """
     now = time.time() if now is None else float(now)
-    text = clean_text(text)
-    if not text.startswith("[image :"):
+    labels = _image_labels(clean_text(text))
+    if not labels:
         return False
+    start = float(start)
+    end = min(max(float(end), start + 0.5),
+              start + IMAGE_CUE_MAX_SECONDS)
     with _lock:
         cues = [c for c in _read_cues() if c["end"] >= now - KEEP_SEC]
-        cues.append({"start": float(start),
-                     "end": max(float(end), float(start) + 0.5),
-                     "text": text})
+        previous = None
+        for cue in cues:
+            if _image_labels(cue["text"]) \
+                    and cue["start"] <= start \
+                    and (previous is None
+                         or cue["start"] >= previous["start"]):
+                previous = cue
+        if previous is not None \
+                and start < previous["end"] + IMAGE_CUE_GAP_SECONDS:
+            known = _image_labels(previous["text"])
+            if set(labels) <= set(known):
+                return False
+            if start < previous["end"]:
+                for label in labels:
+                    if label not in known \
+                            and len(known) < MAX_IMAGE_LABELS:
+                        known.append(label)
+                previous["text"] = _image_text(known)
+                previous["end"] = min(
+                    previous["start"] + IMAGE_CUE_MAX_SECONDS,
+                    max(previous["end"], end))
+                _write_cues(cues)
+                return True
+            start = previous["end"] + IMAGE_CUE_GAP_SECONDS
+            end = min(max(end, start + 2.0),
+                      start + IMAGE_CUE_MAX_SECONDS)
+        cues.append({"start": start, "end": end,
+                     "text": _image_text(labels)})
         _write_cues(cues)
     return True
 
@@ -143,6 +200,37 @@ def cues_between(start, end):
     selected.sort(key=lambda c: (c["start"], c["end"]))
     kept = []
     for cue in selected:
+        labels = _image_labels(cue["text"])
+        if labels:
+            cue = dict(cue)
+            cue["end"] = min(cue["end"],
+                             cue["start"] + IMAGE_CUE_MAX_SECONDS)
+            cue["text"] = _image_text(labels)
+            previous = next(
+                (c for c in reversed(kept)
+                 if _image_labels(c["text"])), None)
+            if previous is not None \
+                    and cue["start"] < previous["end"] \
+                    + IMAGE_CUE_GAP_SECONDS:
+                known = _image_labels(previous["text"])
+                if set(labels) <= set(known):
+                    continue
+                if cue["start"] < previous["end"]:
+                    for label in labels:
+                        if label not in known \
+                                and len(known) < MAX_IMAGE_LABELS:
+                            known.append(label)
+                    previous["text"] = _image_text(known)
+                    previous["end"] = min(
+                        previous["start"] + IMAGE_CUE_MAX_SECONDS,
+                        max(previous["end"], cue["end"]))
+                    continue
+                cue["start"] = previous["end"] + IMAGE_CUE_GAP_SECONDS
+                cue["end"] = min(max(cue["end"], cue["start"] + 2.0),
+                                 cue["start"]
+                                 + IMAGE_CUE_MAX_SECONDS)
+            kept.append(cue)
+            continue
         key = re.sub(r"[^a-z0-9]+", "",
                      unicodedata.normalize("NFKD", cue["text"])
                      .encode("ascii", "ignore").decode().lower())

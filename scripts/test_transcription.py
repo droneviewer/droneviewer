@@ -73,4 +73,25 @@ assert portal_py.count("line:92%") >= 2
 assert "droneviewer — 26/12/2026" in vtt
 assert vtt.count("-->") >= 5
 assert "On décolle" not in recorder.build_vtt(ctx, 30, 1000)
+# Mentions image live : la même scène réémise à chaque échantillon
+# ne doit pas couvrir le segment ; une étiquette nouvelle fusionne.
+with tempfile.TemporaryDirectory() as tmp:
+    transcription.STORE = os.path.join(tmp, "cues.jsonl")
+    base = time.time()
+    assert transcription.append_image_cue(
+        base, base + 16, "[image : une personne, une voiture]",
+        now=base)
+    assert not transcription.append_image_cue(
+        base + 4, base + 20, "[image : une personne, une voiture]",
+        now=base + 4)
+    assert transcription.append_image_cue(
+        base + 2, base + 18, "[image : un chien]", now=base + 2)
+    assert transcription.append_image_cue(
+        base + 10, base + 26, "[image : une personne]", now=base + 10)
+    image_cues = [c for c in transcription.cues_between(
+        base - 60, base + 60) if c["text"].startswith("[image :")]
+    assert [(round(c["start"] - base), round(c["end"] - base),
+             c["text"]) for c in image_cues] == [
+        (0, 4, "[image : une personne, une voiture, un chien]"),
+        (10, 14, "[image : une personne]")], image_cues
 print("transcription OK")

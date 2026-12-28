@@ -183,13 +183,16 @@ for label in ("une personne", "un vélo", "une voiture", "un chat",
 samples = [(0, {15: 0.50}), (4, {15: 0.52, 2: 0.46}),
            (8, {2: 0.48}), (12, {16: 0.50}), (16, {0: 0.90})]
 cues = ia.fuse(samples, 4)
-assert cues == [(0, 12, "[image : une voiture, un chat]"),
+assert cues == [(0, 4, "[image : un chat]"),
+                (4, 8, "[image : une voiture, un chat]"),
+                (8, 12, "[image : une voiture]"),
                 (16, 20, "[image : une personne]")], cues
 # Scènes : seuil et score fort propres au modèle, voisin confirmé.
 scene_samples = [(0, {183: 0.12}), (8, {183: 0.11, 348: 0.40}),
                  (16, {150: 0.09})]
 scene_cues = ia.fuse(scene_samples, 8, ia.SCENE_CLASSES, 0.35)
-assert scene_cues == [(0, 16, "[image : une maison, un village]")], \
+assert scene_cues == [(0, 4, "[image : une maison]"),
+                      (8, 12, "[image : une maison, un village]")], \
     scene_cues
 
 # Captures de post-production : zone de chaque sujet confirmé,
@@ -296,6 +299,26 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not state["videos"][identity]["treated"]
         assert "bateau" not in open(
             os.path.join(tmp, "plafond.vtt")).read()
+        # Mentions verbeuses superposées des cycles décalés :
+        # fusionnées en mentions courtes, vidéo traitée non rouverte.
+        verbose = ["WEBVTT", ""]
+        for step in range(41):
+            begin = step * 0.25
+            verbose.append(
+                "%s --> %s line:92%% position:50%% align:center"
+                % (ia._vtt_time(begin), ia._vtt_time(begin + 16)))
+            verbose.append("[image : une personne, une voiture]")
+            verbose.append("")
+        with open(os.path.join(tmp, "plafond.vtt"), "w") as f:
+            f.write("\n".join(verbose))
+        state["videos"][identity].update(
+            {"treated": True, "unchanged_cycles": 4})
+        repaired = ia.repair_image_cues(state)
+        assert repaired == ["plafond.mp4"], repaired
+        assert state["videos"][identity]["treated"]
+        light = open(os.path.join(tmp, "plafond.vtt")).read()
+        assert light.count("[image :") == 2, light
+        assert ia.merge_image_cues(light, []) == light
     finally:
         ia.MEDIA = old_media
 
@@ -367,6 +390,18 @@ assert ia.merge_image_cues(union, []) == union
 assert ia.subtitle_hash(union) == ia.subtitle_hash(
     ia.merge_image_cues(union, []))
 assert ia.subtitle_hash(union) != ia.subtitle_hash(again)
+# Doublons décalés des cycles : une seule mention à la fois,
+# quatre secondes au plus, silence entre deux, trois étiquettes max.
+shifted = [(step * 0.25, step * 0.25 + 16,
+            "[image : une personne, une voiture]")
+           for step in range(41)]
+canonical = ia._union_image_cues([], shifted)
+assert canonical == [[0.0, 4.0, "[image : une personne, une voiture]"],
+                     [6.0, 10.0,
+                      "[image : une personne, une voiture]"]], canonical
+many = ia._union_image_cues(
+    [], [(0, 4, "[image : un, deux, trois, quatre, cinq]")])
+assert many == [[0, 4, "[image : un, deux, trois]"]], many
 
 # Réglages bornés du bloc dédié.
 cfg = ia.load_config()

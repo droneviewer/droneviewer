@@ -252,8 +252,12 @@ compteur repart à zéro. Au plus tard après trois fois ce nombre
 de cycles, douze par défaut, la vidéo sort aussi des cycles :
 échantillonner toujours plus fin finit par trouver une nouveauté,
 vraie ou fausse, et elle ne doit pas rester en file indéfiniment.
-Chaque mention image est bornée à seize secondes : elle dit ce
-qui a été vu à cet instant, pas sur toute la vidéo. Avion, bus,
+Chaque mention image est courte : quatre secondes au plus, trois
+étiquettes au plus, une seule à la fois, puis deux secondes de
+silence avant la suivante. Les cycles décalés retrouvent souvent
+la même scène ; leurs doublons sont fusionnés au lieu de se
+superposer et de couvrir l'image. Elle dit ce qui a été vu à cet
+instant, pas sur toute la vidéo. Avion, bus,
 train et bateau, facilement confondus avec des toits ou des
 routes en vue aérienne, exigent un score élevé confirmé sur
 deux images voisines. Une nouvelle vidéo entre au premier cycle,
