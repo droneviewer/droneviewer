@@ -269,7 +269,7 @@ class ServerTest(unittest.TestCase):
                       page["body"].decode())
         sent = []
         original = server.send_ics_email
-        server.send_ics_email = lambda to, s, ics, subject, role="spectator": \
+        server.send_ics_email = lambda to, s, ics, subject, role="spectator", **kw: \
             sent.append((to, ics)) or True
         try:
             result = self.call(
@@ -280,6 +280,11 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(result["json"]["email_sent"], result)
         self.assertEqual(sent[0][0], "spectateur@exemple.fr")
         self.assertIn("BEGIN:VEVENT", sent[0][1])
+        self.assertIn("METHOD:REQUEST", sent[0][1])
+        self.assertIn("ATTENDEE;", sent[0][1])
+        self.assertIn("PARTSTAT=NEEDS-ACTION;RSVP=TRUE",
+                      sent[0][1].replace("\r\n ", ""))
+        self.assertIn("mailto:spectateur@exemple.fr", sent[0][1])
         self.assertIn("GEO:48.856600;2.352200", sent[0][1])
         self.assertIn("/invite/" + created["id"], sent[0][1])
         refused = self.call("POST", "/invite/" + created["id"],
@@ -292,7 +297,7 @@ class ServerTest(unittest.TestCase):
         sent = []
         original_ics = server.send_ics_email
         original_plain = server.send_plain_email
-        server.send_ics_email = lambda to, s, ics, subject, role="spectator": True
+        server.send_ics_email = lambda to, s, ics, subject, role="spectator", **kw: True
         server.send_plain_email = lambda to, subject, body: \
             sent.append((to, body)) or True
         try:
@@ -309,18 +314,81 @@ class ServerTest(unittest.TestCase):
     def test_organizer_email_receives_ics(self):
         sent = []
         original = server.send_ics_email
-        server.send_ics_email = lambda to, s, ics, subject, role="spectator": \
-            sent.append(to) or True
+        server.send_ics_email = lambda to, s, ics, subject, role="spectator", **kw: \
+            sent.append((to, ics)) or True
         try:
             created = self.create(
                 organizer_email="pilote@exemple.fr")["json"]
         finally:
             server.send_ics_email = original
         self.assertTrue(created["email_sent"], created)
-        self.assertEqual(sent, ["pilote@exemple.fr"])
+        self.assertEqual([item[0] for item in sent],
+                         ["pilote@exemple.fr"])
+        self.assertIn("METHOD:REQUEST", sent[0][1])
+        self.assertIn("mailto:pilote@exemple.fr", sent[0][1])
+        self.assertIn("RSVP=TRUE", sent[0][1].replace("\r\n ", ""))
         session = self.call(
             "GET", "/api/sessions")["json"]["sessions"][0]
         self.assertNotIn("organizer_email", session)
+
+    def test_itip_invitation_message_and_cancellation(self):
+        created = self.create(
+            organizer_email="pilote@exemple.fr")["json"]
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT * FROM sessions WHERE id = ?",
+            (created["id"],)).fetchone()
+        session = server.session_private(
+            conn, row, self.clock.now)
+        conn.close()
+        old_cache = dict(server._settings_cache)
+        old_send = server._send_message
+        messages = []
+        server._settings_cache = {
+            "project_email": "projet@exemple.fr",
+            "smtp_from": "projet@exemple.fr"}
+        server._send_message = lambda message: \
+            messages.append(message) or True
+        try:
+            for method, role, email in (
+                    ("REQUEST", "organizer",
+                     "pilote@exemple.fr"),
+                    ("REQUEST", "spectator",
+                     "spectateur@exemple.fr"),
+                    ("CANCEL", "spectator",
+                     "spectateur@exemple.fr")):
+                ics = server.invitation_ics(
+                    session, "https://sessions.exemple.fr", 30,
+                    email, role=role, method=method)
+                self.assertIn("METHOD:" + method, ics)
+                self.assertIn(
+                    "ORGANIZER;CN=\"PiloteTest\":"
+                    "mailto:projet@exemple.fr", ics)
+                self.assertIn("mailto:" + email, ics)
+                self.assertTrue(server.send_ics_email(
+                    email, session, ics, "Invitation",
+                    role=role, method=method))
+        finally:
+            server._settings_cache = old_cache
+            server._send_message = old_send
+        self.assertEqual(len(messages), 3)
+        for message, method in zip(
+                messages, ("REQUEST", "REQUEST", "CANCEL")):
+            calendar_parts = [
+                part for part in message.walk()
+                if part.get_content_type() == "text/calendar"]
+            self.assertEqual(len(calendar_parts), 2)
+            self.assertTrue(all(
+                part.get_param("method") == method
+                for part in calendar_parts))
+            self.assertEqual(message["Reply-To"],
+                             "projet@exemple.fr")
+        self.assertIn("acceptez-la", messages[0].get_body(
+            ("plain",)).get_content())
+        self.assertIn("annule le rendez-vous",
+                      messages[2].get_body(
+                          ("plain",)).get_content())
 
     def test_push_subscription(self):
         result = self.call("POST", "/api/push/subscribe", {

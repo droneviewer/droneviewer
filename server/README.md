@@ -12,8 +12,10 @@
 Serveur de rendez-vous de vol de la fonctionnalité sociale
 droneviewer : les opérateurs publient volontairement une session
 (pseudo, position, horaires) comme un rendez-vous, à l'avance ou
-au dernier moment. Les spectateurs l'ajoutent à leur agenda en
-`.ics` avec rappel, s'annoncent comme invités, et après la session
+au dernier moment. Organisateur et spectateurs reçoivent une invitation
+d'agenda iTIP (`METHOD:REQUEST`, participant explicite,
+`RSVP=TRUE`) à accepter ou refuser, avec rappel ; les
+spectateurs s'annoncent comme invités, et après la session
 organisateur et invités se notent mutuellement. L'historique est
 conservé : les entrées ne pèsent rien.
 
@@ -92,10 +94,13 @@ spectateur inscrit / des inscriptions mais lapin / tout le monde
 venu mais pas d'organisateur / super, j'ai découvert une
 chouette activité.
 
-La boîte email du projet (`project_email` dans `/admin`) reçoit
-en copie tous les événements `.ics` : invitations des
-organisateurs et inscriptions des spectateurs, avec coordonnées
-exactes, pour intégration dans l'agenda Google du projet.
+La boîte email du projet (`project_email` dans `/admin`) est
+l'organisateur iTIP qui reçoit les réponses Accepter/Refuser.
+Elle reçoit aussi sa propre invitation personnalisée, avec
+coordonnées exactes, pour intégration dans l'agenda du projet.
+Un déplacement réémet `METHOD:REQUEST` avec `SEQUENCE`
+incrémentée ; une annulation émet `METHOD:CANCEL` vers
+l'organisateur, les spectateurs inscrits et la boîte du projet.
 
 ## Administration du serveur
 
@@ -144,12 +149,12 @@ priment sur les variables d'environnement équivalentes.
   POST JSON `{from, to, subject, text, attachments}`).
   Sans passerelle, aucun envoi simulé, la réponse dit
   `email_sent: false` et le lieu exact ne part pas.
-- Email opérateur optionnel à la création (`organizer_email`,
-  jamais affiché) : il reçoit son rendez-vous `.ics` en pièce
-  jointe.
+- Email opérateur à la création (`organizer_email`, jamais
+  affiché) : il reçoit sa propre invitation iTIP à accepter ou
+  refuser, pas seulement un fichier `.ics` à importer.
 - Le `.ics` contient un lien « Recevoir l'invitation par email »
-  vers `/invite/<id>` : le spectateur saisit son email, reçoit le
-  rendez-vous ; l'email est stocké pour l'invitation et le retour
+  vers `/invite/<id>` : le spectateur saisit son email, reçoit
+  son invitation iTIP personnalisée à accepter ou refuser ; l'email est stocké pour l'invitation et le retour
   d'expérience, puis supprimé par la purge (30 jours après la fin),
   jamais de liste de diffusion ; si l'organisateur a laissé le
   sien, il reçoit une notification de téléchargement avec

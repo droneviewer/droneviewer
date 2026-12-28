@@ -46,6 +46,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.utils import parseaddr
 
 import dvconfig
 
@@ -261,6 +262,7 @@ def session_private(conn, row, now):
     session = session_public(conn, row, now)
     session["lat"] = row["lat"]
     session["lon"] = row["lon"]
+    session["organizer_email"] = row["organizer_email"]
     return session
 
 
@@ -500,8 +502,17 @@ COURTESY = (
     "p'tite bière ;-)\n")
 
 
-def session_vevent(session, base_url, reminder_min, exact=False):
-    """Un VEVENT par session, UID stable, rappel intégré."""
+def session_vevent(session, base_url, reminder_min, exact=False,
+                   method="PUBLISH", organizer_email=None,
+                   attendee_email=None, attendee_name=None,
+                   dtstamp=None):
+    """Un VEVENT par session, UID stable, rappel intégré.
+
+    En METHOD:REQUEST ou METHOD:CANCEL, le destinataire est un
+    participant iTIP explicite : son agenda peut proposer
+    d'accepter ou de refuser le rendez-vous, au lieu de seulement
+    importer un fichier .ics publié.
+    """
     cancelled = session["state"] == "cancelled"
     if exact and "lat" in session:
         links = map_links(session["lat"], session["lon"])
@@ -523,7 +534,8 @@ def session_vevent(session, base_url, reminder_min, exact=False):
     lines = [
         "BEGIN:VEVENT",
         "UID:%s@droneviewer" % session["id"],
-        "DTSTAMP:%s" % ics_time(session["created_at"]),
+        "DTSTAMP:%s" % ics_time(
+            session["created_at"] if dtstamp is None else dtstamp),
         "DTSTART:%s" % ics_time(session["starts_at"]),
         "DTEND:%s" % ics_time(session["ends_at"]),
         "SEQUENCE:%d" % session["sequence"],
@@ -535,9 +547,16 @@ def session_vevent(session, base_url, reminder_min, exact=False):
         "DESCRIPTION:%s" % ics_escape(description),
         "LOCATION:%s" % ics_escape(
             session.get("place_name") or "Lieu de vol"),
-        "ORGANIZER;CN=%s:mailto:noreply@droneviewer.invalid"
-        % ics_escape(session["pseudo"]),
+        'ORGANIZER;CN="%s":mailto:%s' % (
+            session["pseudo"].replace('"', "'"),
+            organizer_email or "noreply@droneviewer.invalid"),
     ]
+    if attendee_email:
+        lines.append(
+            'ATTENDEE;CN="%s";ROLE=REQ-PARTICIPANT;'
+            'PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:%s' % (
+                (attendee_name or attendee_email).replace('"', "'"),
+                attendee_email))
     if exact and "lat" in session:
         lines.append("GEO:%.6f;%.6f" % (session["lat"],
                                         session["lon"]))
@@ -557,21 +576,59 @@ def session_vevent(session, base_url, reminder_min, exact=False):
     return lines
 
 
-def calendar_ics(sessions, base_url, reminder_min, exact=False):
+def calendar_ics(sessions, base_url, reminder_min, exact=False,
+                 method="PUBLISH", organizer_email=None,
+                 attendee_email=None, attendee_name=None,
+                 dtstamp=None):
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
         "PRODID:-//droneviewer//sessions//FR",
         "CALSCALE:GREGORIAN",
-        "METHOD:PUBLISH",
+        "METHOD:%s" % method,
         "X-WR-CALNAME:Sessions droneviewer",
     ]
     for session in sessions:
-        lines += session_vevent(session, base_url, reminder_min,
-                                exact=exact)
+        lines += session_vevent(
+            session, base_url, reminder_min, exact=exact,
+            method=method, organizer_email=organizer_email,
+            attendee_email=attendee_email,
+            attendee_name=attendee_name, dtstamp=dtstamp)
     lines.append("END:VCALENDAR")
     return "\r\n".join(ics_fold(line) for line in lines) + "\r\n"
 
+
+def invitation_organizer_email():
+    """Adresse qui reçoit les réponses Accepter/Refuser.
+
+    La boîte du projet prime ; à défaut, l'expéditeur SMTP
+    configuré. Sans adresse valide, l'invitation reste émise mais
+    les réponses ne peuvent pas revenir : ce repli ne doit pas
+    être présenté comme un RSVP fonctionnel.
+    """
+    for value in (setting("project_email"), setting("smtp_from")):
+        address = parseaddr(value or "")[1].strip()
+        if EMAIL_RE.match(address):
+            return address
+    return "noreply@droneviewer.invalid"
+
+
+def invitation_ics(session, base_url, reminder_min, attendee_email,
+                   role="spectator", method="REQUEST"):
+    """Invitation iTIP personnalisée pour un destinataire.
+
+    Organisateur et spectateur reçoivent chacun leur propre
+    METHOD:REQUEST, avec eux-mêmes en ATTENDEE et RSVP=TRUE.
+    Une annulation réutilise le même UID en METHOD:CANCEL.
+    """
+    return calendar_ics(
+        [session], base_url, reminder_min, exact=True,
+        method=method,
+        organizer_email=invitation_organizer_email(),
+        attendee_email=attendee_email,
+        attendee_name=(session["pseudo"] if role == "organizer"
+                       else "Spectateur droneviewer"),
+        dtstamp=int(time.time()))
 
 SETTING_KEYS = [
     "smtp_host", "smtp_port", "smtp_user", "smtp_password",
@@ -659,8 +716,8 @@ ORGANIZER_CHECKLIST = (
 
 
 def send_ics_email(to_email, session, ics_text, subject,
-                   role="spectator"):
-    """Envoie le rendez-vous .ics par email, si SMTP est configure.
+                   role="spectator", method="REQUEST"):
+    """Envoie une invitation d'agenda iTIP, si SMTP est configure.
 
     Variables : DRONEVIEWER_SMTP_HOST, _PORT (587), _USER, _PASSWORD,
     _FROM, _TLS (1 par defaut). Sans SMTP, retourne False proprement :
@@ -672,17 +729,35 @@ def send_ics_email(to_email, session, ics_text, subject,
     message["From"] = setting("smtp_from", "droneviewer@localhost")
     message["To"] = to_email
     message["Subject"] = subject
+    organizer = invitation_organizer_email()
+    if EMAIL_RE.match(organizer) and not organizer.endswith(".invalid"):
+        message["Reply-To"] = organizer
+    if method == "CANCEL":
+        action = (
+            "Cette invitation annule le rendez-vous : votre agenda "
+            "doit vous proposer de le retirer.\n\n")
+    else:
+        action = (
+            "Ceci est une invitation a un rendez-vous : acceptez-la "
+            "ou refusez-la depuis votre agenda. Votre reponse sera "
+            "envoyee a l'organisateur.\n\n")
     message.set_content(
-        "Bonjour,\n\n%s\n\nVotre rendez-vous droneviewer est en "
-        "piece jointe (.ics) : ouvrez-la pour l'ajouter a votre "
-        "agenda, rappel inclus.\n\n%s"
-        % (render_message(session),
+        "Bonjour,\n\n%s\n\n%s%s"
+        % (render_message(session), action,
            (ORGANIZER_CHECKLIST if role == "organizer"
             else SPECTATOR_CHECKLIST + "\n\n"
             + COURTESY % session["pseudo"])))
+    # iMIP : la partie text/calendar en alternative declenche
+    # l'interface Accepter/Refuser des agendas ; la piece jointe
+    # equivalente aide les clients qui ne lisent que les pieces
+    # jointes. Le parametre method est indispensable dans les deux.
+    message.add_alternative(
+        ics_text, subtype="calendar",
+        params={"method": method, "charset": "utf-8"})
     message.add_attachment(
         ics_text.encode("utf-8"), maintype="text",
-        subtype="calendar", filename="droneviewer-session.ics")
+        subtype="calendar", filename="droneviewer-session.ics",
+        params={"method": method, "charset": "utf-8"})
     return _send_message(message)
 
 
@@ -715,9 +790,13 @@ def _send_via_mail_api(message):
                 text_body = part.get_payload(decode=True).decode(
                     "utf-8", "replace")
             elif part.get_filename():
+                content_type = part.get_content_type()
+                if content_type == "text/calendar":
+                    content_type += "; method=%s; charset=utf-8" % (
+                        part.get_param("method") or "REQUEST")
                 attachments.append({
                     "filename": part.get_filename(),
-                    "content_type": part.get_content_type(),
+                    "content_type": content_type,
                     "content_b64": base64.b64encode(
                         part.get_payload(decode=True)).decode()})
     else:
@@ -791,37 +870,59 @@ def send_push_notifications(conn, title, body, url):
     return sent
 
 
-def notify_cancellation(conn, session, base_url):
-    """Prevenir les inscrits : l'operateur a annule la session.
+def invitation_recipients(conn, session):
+    """Organisateur, spectateurs inscrits et boîte du projet.
 
-    Email individuel a chaque spectateur inscrit ayant accepte
-    l'invitation, plus notification push aux abonnes. Retourne
-    le nombre d'emails envoyes.
+    Chaque adresse reçoit sa propre invitation personnalisée.
+    Les doublons sont fusionnés ; le rôle organisateur prime
+    pour le libellé et la checklist.
     """
-    message = (
-        "L'operateur a annule la session de drone.\n\n"
-        "La session de %s prevue le %s n'aura pas lieu. "
-        "droneviewer se desinscrit du rendez-vous ; pensez a "
-        "retirer l'evenement de votre agenda, ou laissez votre "
-        "agenda appliquer l'annulation jointe.\n"
-        % (session["pseudo"], format_time(session["starts_at"])))
+    recipients = {}
+    for row in conn.execute(
+            "SELECT DISTINCT email FROM invitation_downloads "
+            "WHERE session_id = ?", (session["id"],)):
+        recipients[row[0]] = "spectator"
+    if session.get("organizer_email"):
+        recipients[session["organizer_email"]] = "organizer"
+    project = setting("project_email")
+    if project:
+        recipients.setdefault(project, "organizer")
+    return recipients
+
+
+def notify_invitation(conn, session, base_url, method, subject):
+    """Envoie REQUEST ou CANCEL à chaque participant connu."""
     sent = 0
-    emails = {row[0] for row in conn.execute(
-        "SELECT DISTINCT email FROM invitation_downloads "
-        "WHERE session_id = ?", (session["id"],))}
-    for email in sorted(emails):
+    for email, role in sorted(
+            invitation_recipients(conn, session).items()):
         try:
-            if send_plain_email(
-                    email, "Session droneviewer annulee", message):
+            ics_text = invitation_ics(
+                session, base_url, DEFAULT_REMINDER_MIN, email,
+                role=role, method=method)
+            if send_ics_email(
+                    email, session, ics_text, subject,
+                    role=role, method=method):
                 sent += 1
         except Exception:
             pass
+    return sent
+
+
+def notify_cancellation(conn, session, base_url):
+    """Annulation iTIP à l'organisateur et aux spectateurs.
+
+    METHOD:CANCEL, même UID et SEQUENCE incrémentée : les agendas
+    retirent le rendez-vous au lieu de recevoir seulement un
+    message texte leur demandant de le faire à la main.
+    """
+    sent = notify_invitation(
+        conn, session, base_url, "CANCEL",
+        "Annulation de la session droneviewer")
     send_push_notifications(
         conn, "Session droneviewer annulee",
         "L'operateur a annule la session de drone.",
         base_url + "/")
     return sent
-
 
 def parse_itip_cancellation(raw_text):
     """Lit une reponse d'agenda iTIP : annulation ou refus.
@@ -967,19 +1068,21 @@ class Server:
             conn.commit()
             row = self.load_session(conn, session_id)
             session = session_private(conn, row, now)
-            ics_text = calendar_ics([session],
-                                    self.base_url(environ),
-                                    DEFAULT_REMINDER_MIN,
-                                    exact=True)
-            # Copie a la boite du projet : elle recoit tous les
-            # evenements .ics, pour integration a l'agenda Google
-            # avec les coordonnees exactes.
+            # Invitations iTIP distinctes : la boite du projet et
+            # l'organisateur sont chacun participant de leur propre
+            # METHOD:REQUEST, donc leur agenda propose Accepter /
+            # Refuser au lieu d'un simple import .ics.
             if setting("project_email"):
                 try:
                     send_ics_email(
-                        setting("project_email"), session, ics_text,
-                        "Copie organisateur : session droneviewer "
-                        "de %s" % fields["pseudo"],
+                        setting("project_email"), session,
+                        invitation_ics(
+                            session, self.base_url(environ),
+                            DEFAULT_REMINDER_MIN,
+                            setting("project_email"),
+                            role="organizer"),
+                        "Invitation organisateur : session "
+                        "droneviewer de %s" % fields["pseudo"],
                         role="organizer")
                 except Exception:
                     pass
@@ -987,8 +1090,13 @@ class Server:
             if fields["organizer_email"]:
                 try:
                     email_sent = send_ics_email(
-                        fields["organizer_email"], session, ics_text,
-                        "Votre session droneviewer (.ics)",
+                        fields["organizer_email"], session,
+                        invitation_ics(
+                            session, self.base_url(environ),
+                            DEFAULT_REMINDER_MIN,
+                            fields["organizer_email"],
+                            role="organizer"),
+                        "Invitation a votre session droneviewer",
                         role="organizer")
                 except Exception:
                     email_sent = False
@@ -1035,6 +1143,9 @@ class Server:
                 starts_at = row["starts_at"]
             duration = validate_duration(
                 data.get("duration_min", row["duration_min"]))
+            schedule_changed = (
+                starts_at != row["starts_at"]
+                or duration != row["duration_min"])
             ends_at = max(starts_at, now) + duration * 60 \
                 if starts_at <= now else starts_at + duration * 60
             conn.execute(
@@ -1044,6 +1155,14 @@ class Server:
                 "WHERE id = ?",
                 (starts_at, ends_at, duration, session_id))
             conn.commit()
+            if schedule_changed:
+                session = session_private(
+                    conn, self.load_session(conn, session_id), now)
+                notify_invitation(
+                    conn, session, self.base_url(environ),
+                    "REQUEST",
+                    "Session droneviewer deplacee : nouvelle "
+                    "invitation")
         finally:
             conn.close()
         return self.respond_json(start_response, "200 OK", {
@@ -1234,7 +1353,7 @@ class Server:
                             "text/html; charset=utf-8")
 
     def invite_send(self, environ, start_response, session_id):
-        """Envoie le .ics a l'email saisi par le spectateur.
+        """Envoie l'invitation iTIP a l'email du spectateur.
 
         L'email est stocke pour cette invitation et le retour
         d'experience apres la session, puis supprime par la purge
@@ -1262,20 +1381,27 @@ class Server:
                 (session_id,))]
         finally:
             conn.close()
-        ics_text = calendar_ics([session], self.base_url(environ),
-                                self.reminder_min(environ),
-                                exact=True)
         try:
             sent = send_ics_email(
-                email, session, ics_text,
-                "Invitation droneviewer avec %s" % session["pseudo"])
+                email, session,
+                invitation_ics(
+                    session, self.base_url(environ),
+                    self.reminder_min(environ), email,
+                    role="spectator"),
+                "Invitation droneviewer avec %s"
+                % session["pseudo"], role="spectator")
         except Exception:
             sent = False
         if setting("project_email"):
             try:
                 send_ics_email(
-                    setting("project_email"), session, ics_text,
-                    "Copie inscription spectateur : %s" % email)
+                    setting("project_email"), session,
+                    invitation_ics(
+                        session, self.base_url(environ),
+                        self.reminder_min(environ),
+                        setting("project_email"), role="organizer"),
+                    "Inscription spectateur : %s" % email,
+                    role="organizer")
             except Exception:
                 pass
         # Si l'organisateur a laisse son email, il est prevenu et
@@ -1630,6 +1756,11 @@ class Server:
                     "'annulation par moderation admin')",
                     (session_id, now))
             conn.commit()
+            if cursor.rowcount:
+                session = session_private(
+                    conn, self.load_session(conn, session_id), now)
+                notify_cancellation(
+                    conn, session, self.base_url(environ))
         finally:
             conn.close()
         message = ("Session annulée par modération."
@@ -1868,7 +1999,7 @@ button { background: #1f8fff; color: #fff; border: 0;
 </style></head><body>
 <h1>Recevoir l'invitation</h1>
 <p>Session de vol avec <b>%s</b>, %s → %s.</p>
-<p>Votre email reçoit le rendez-vous (.ics, rappel). L'organisateur
+<p>Votre email reçoit une invitation d'agenda à accepter ou refuser, rappel inclus. L'organisateur
 est notifié. Usage : invitation et retour d'expérience, purge
 30 jours après, jamais de liste de diffusion. Détail :
 Traduire cette page : <a href="__DV_TRANSLATE_EN_URL__">English</a> · <a href="__DV_DEEPL_URL__">DeepL</a><br>
