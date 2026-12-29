@@ -279,9 +279,14 @@ puis le modèle et le sujet, par exemple
 `000012.000s-picodet-s-320-une-personne-1.jpg`. Pour une scène
 Places365, la capture est le recadrage central que le modèle a vu.
 Les captures suivent la vidéo en suppression et en rotation FIFO.
-Au plus trois captures par instant, réparties sur toute la durée de
-la vidéo : des sujets nombreux au début ne privent plus la fin de
-ses popups. Dans la galerie de l'administration, le bouton
+Toutes les détections confirmées alimentent un registre par vidéo,
+puis une sélection globale unique arbitre les vignettes : couverture
+par tranches de dix secondes d'abord, diversité des étiquettes et des
+modèles ensuite, score en départage, budget global borné. Chaque vidéo
+reçoit le premier modèle avant qu'une seule enchaîne tous les siens,
+et une vidéo traitée avant l'arrivée des captures reçoit un cycle de
+rattrapage unique : toutes les vidéos ont leurs popups, pas seulement
+celles forcées à la main. Dans la galerie de l'administration, le bouton
 **Supprimer l'IA** d'une vidéo retire toutes les mentions image de
 ses sous-titres, ses captures et son état de cycles, en gardant la
 parole transcrite : la post-production repart de zéro pour elle.

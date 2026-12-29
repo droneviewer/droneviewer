@@ -344,6 +344,26 @@ def captures_for(media_dir, name):
     """
     stem = name[:-4]
     directory = os.path.join(media_dir, stem)
+    # Manifeste de la selection globale : libelles exacts.
+    try:
+        with open(os.path.join(directory, "manifest.json"),
+                  encoding="utf-8") as f:
+            manifest = json.load(f)
+        captures = []
+        for item in manifest.get("captures", []):
+            filename = os.path.basename(item.get("file", ""))
+            if filename and os.path.isfile(
+                    os.path.join(directory, filename)):
+                captures.append({
+                    "t": float(item["t"]),
+                    "src": urllib.parse.quote(stem) + "/" +
+                           urllib.parse.quote(filename),
+                    "label": item.get("label") or "sujet détecté"})
+        if captures:
+            return sorted(captures,
+                          key=lambda item: (item["t"], item["src"]))
+    except Exception:
+        pass
     try:
         files = sorted(os.listdir(directory))
     except OSError:

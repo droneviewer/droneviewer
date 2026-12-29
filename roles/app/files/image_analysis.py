@@ -70,6 +70,12 @@ MAX_IMAGE_LABELS = 3
 COLLAPSED_IMAGE_CUE_SECONDS = 16.0
 MAX_CAPTURES_PER_TASK = 240
 MAX_CAPTURES_PER_INSTANT = 3
+# Captures v2 : registre de detections par video, selection globale.
+CAPTURE_ALGORITHM_VERSION = 2
+MAX_CAPTURES_PER_VIDEO = 180
+CAPTURE_BUCKET_SECONDS = 10.0
+MAX_CAPTURES_PER_BUCKET = 2
+MAX_CAPTURE_CANDIDATES = 4000
 # En vue aérienne, ces classes sont confondues avec des toits, des
 # routes ou le drone lui-même : seuil haut et voisin obligatoire.
 STRICT_CLASS_THRESHOLDS = {4: 0.75, 5: 0.70, 6: 0.75, 8: 0.75}
@@ -1063,7 +1069,17 @@ def pending_tasks(cfg, state):
     for mtime, name, identity, stat in gallery_videos(state):
         entry = _video_state(state, identity, name, stat)
         if entry.get("treated"):
-            continue
+            # Traitee avant l'algorithme de captures v2 et sans
+            # manifeste : un cycle de rattrapage unique, sinon
+            # seules les videos forcees a la main ont des popups.
+            manifest = os.path.join(capture_directory(name),
+                                    "manifest.json")
+            if entry.get("capture_v2_done") or \
+                    os.path.isfile(manifest):
+                continue
+            entry["treated"] = False
+            entry["capture_backfill"] = True
+            entry["current"] = None
         cycle = int(entry.get("cycles_completed", 0)) + 1
         current = entry.get("current") or {}
         done = set(current.get("models_done") or []) \
@@ -1082,8 +1098,12 @@ def pending_tasks(cfg, state):
                 "model_index": index,
                 "phase": sampling_phase(cycle),
             })
-    tasks.sort(key=lambda task: (task["cycle"], task["mtime"],
-                                 task["name"], task["model_index"]))
+    # Equite entre videos : a cycle egal, chaque video recoit le
+    # premier modele avant qu'une seule enchaine tous les siens,
+    # donc chaque video a des vignettes des le premier passage.
+    tasks.sort(key=lambda task: (task["cycle"],
+                                 task["model_index"],
+                                 task["mtime"], task["name"]))
     return tasks
 
 
@@ -1150,6 +1170,9 @@ def _finish_cycle_if_complete(entry, current, current_hash,
     entry["treated"] = (
         int(entry.get("unchanged_cycles", 0)) >= unchanged_cycles
         or int(current["cycle"]) >= unchanged_cycles * 3)
+    if entry.pop("capture_backfill", None):
+        entry["capture_v2_done"] = True
+        entry["treated"] = True
     entry["last_cycle_hash"] = current_hash
     entry["last_cycle_changed"] = changed
     entry["last_cycle_failed"] = failed
@@ -1814,75 +1837,207 @@ def _capture_crop(model, detection, dimensions):
     return crop_w, crop_h, crop_x, crop_y
 
 
+
+def _capture_candidate_id(candidate):
+    raw = json.dumps(candidate, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
+
+
+def _load_capture_ledger(directory):
+    try:
+        with open(os.path.join(directory, "candidates.json"),
+                  encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(
+                data.get("candidates"), list):
+            return [c for c in data["candidates"]
+                    if isinstance(c, dict) and "instant" in c]
+    except Exception:
+        pass
+    return []
+
+
+def _save_json_atomic(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def select_capture_candidates(candidates, duration=None):
+    """Selection globale des vignettes d'une video.
+
+    Ancien algorithme : chaque tache modele/cycle capturait ses
+    detections jusqu'a son plafond, donc doublons entre modeles,
+    debut de video sature, et videos deja traitees avant l'arrivee
+    des captures jamais revisitees. Ici toutes les detections
+    confirmees alimentent un registre, puis une selection unique
+    par video arbitre : couverture par tranches de dix secondes
+    d'abord, diversite des etiquettes et des modeles ensuite,
+    score en departage, budget global borne. Une etiquette deja
+    montree recemment est penalisee, une nouvelle est bonifiee.
+    """
+    # Dedoublonnage : meme etiquette a moins de deux secondes,
+    # on garde le meilleur score, tous modeles confondus.
+    deduped = []
+    for cand in sorted(candidates,
+                       key=lambda c: -float(c.get("score", 0))):
+        duplicate = False
+        for other in deduped:
+            if other.get("label") == cand.get("label") and abs(
+                    float(other["instant"]) -
+                    float(cand["instant"])) < 2.0:
+                duplicate = True
+                break
+        if not duplicate:
+            deduped.append(cand)
+    if not deduped:
+        return []
+    last = max(float(c["instant"]) for c in deduped)
+    span = max(float(duration or 0), last + 1)
+    budget = max(24, min(MAX_CAPTURES_PER_VIDEO,
+                         int(span // 4) + 1))
+    selected = []
+    buckets = {}
+    labels_seen = {}
+    models_seen = {}
+    instants = {}
+    pool = list(deduped)
+    while pool and len(selected) < budget:
+        best = None
+        best_value = None
+        for cand in pool:
+            instant = float(cand["instant"])
+            bucket = int(instant // CAPTURE_BUCKET_SECONDS)
+            if buckets.get(bucket, 0) >= MAX_CAPTURES_PER_BUCKET:
+                continue
+            if instants.get(round(instant, 3), 0) >= \
+                    MAX_CAPTURES_PER_INSTANT:
+                continue
+            value = float(cand.get("score", 0))
+            # Couverture temporelle : tranche vierge bonifiee.
+            if buckets.get(bucket, 0) == 0:
+                value += 0.60
+            # Diversite : etiquette et modele nouveaux bonifies,
+            # repetitions penalisees.
+            if cand.get("label") not in labels_seen:
+                value += 0.35
+            else:
+                value -= 0.08 * labels_seen[cand.get("label")]
+            if cand.get("model_id") not in models_seen:
+                value += 0.10
+            # Meme etiquette montree il y a moins de vingt
+            # secondes : forte penalite, le popup se repeterait.
+            for other in selected:
+                if other.get("label") == cand.get("label") and abs(
+                        float(other["instant"]) - instant) < 20:
+                    value -= 0.45
+                    break
+            if best_value is None or value > best_value:
+                best, best_value = cand, value
+        if best is None:
+            break
+        pool.remove(best)
+        selected.append(best)
+        bucket = int(float(best["instant"]) //
+                     CAPTURE_BUCKET_SECONDS)
+        buckets[bucket] = buckets.get(bucket, 0) + 1
+        labels_seen[best.get("label")] = \
+            labels_seen.get(best.get("label"), 0) + 1
+        models_seen[best.get("model_id")] = \
+            models_seen.get(best.get("model_id"), 0) + 1
+        key = round(float(best["instant"]), 3)
+        instants[key] = instants.get(key, 0) + 1
+    return sorted(selected, key=lambda c: float(c["instant"]))
+
+
+def _video_duration(video, watchdog=None):
+    if not shutil.which("ffprobe"):
+        return None
+    code, out = _run_capture_command(
+        ["ffprobe", "-v", "error", "-show_entries",
+         "format=duration", "-of", "csv=p=0", video], watchdog)
+    if code != 0:
+        return None
+    try:
+        return float(out.decode().strip())
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
 def save_detection_captures(name, model_id, samples, interval,
                             watchdog=None, force=False):
-    """Capture chaque zone détectée et confirmée, en JPEG.
+    """Registre, selection globale, extraction synchronisee.
 
-    Le nom commence par l'instant dans la vidéo, en secondes, puis
-    le modèle et le sujet : deux sujets au même instant, ou le même
-    sujet vu par deux modèles, ne s'écrasent pas. Un échec de
-    capture ne fait pas échouer l'analyse ni les sous-titres.
+    Chaque tache ajoute ses detections confirmees au registre de
+    la video, puis la selection globale est recalculee et le
+    repertoire synchronise : extraction des nouvelles choisies,
+    retrait des vignettes sorties de la selection, manifeste
+    manifest.json decrivant couverture et vignettes presentes.
+    Un echec d'extraction ne perd rien : le candidat reste au
+    registre et sera retente a la tache suivante.
     """
     model = MODELS[model_id]
     detections = confirmed_detections(
         samples, model["classes"], model["strong"])
-    if not detections:
+    directory = capture_directory(name)
+    os.makedirs(directory, exist_ok=True)
+    candidates = _load_capture_ledger(directory)
+    known = {_capture_candidate_id(c) for c in candidates}
+    for detection in detections:
+        candidate = {
+            "instant": round(float(detection["instant"]), 3),
+            "class": detection["class"],
+            "label": model["classes"].get(detection["class"],
+                                         "sujet"),
+            "model_id": model_id,
+            "score": round(float(detection["score"]), 4),
+            "box": detection.get("box"),
+        }
+        cid = _capture_candidate_id(candidate)
+        if cid not in known:
+            candidate["id"] = cid
+            candidates.append(candidate)
+            known.add(cid)
+    if len(candidates) > MAX_CAPTURE_CANDIDATES:
+        candidates = sorted(
+            candidates, key=lambda c: -float(c.get("score", 0))
+        )[:MAX_CAPTURE_CANDIDATES]
+    _save_json_atomic(os.path.join(directory, "candidates.json"), {
+        "version": CAPTURE_ALGORITHM_VERSION,
+        "candidates": candidates})
+    if not candidates:
+        _save_json_atomic(os.path.join(directory, "manifest.json"), {
+            "version": CAPTURE_ALGORITHM_VERSION, "captures": [],
+            "candidates": 0, "buckets_covered": 0})
         return 0, 0
-    # Au plus trois vignettes par instant, comme les trois
-    # popups affichables, et un choix réparti sur toute la
-    # durée : avant, les sujets nombreux du début épuisaient
-    # le plafond et la fin de la vidéo n'avait plus de popup
-    # alors que les sous-titres continuaient.
-    by_instant = {}
-    for detection in sorted(detections, key=lambda d: -d["score"]):
-        instant = round(detection["instant"], 3)
-        group = by_instant.setdefault(instant, [])
-        if len(group) < MAX_CAPTURES_PER_INSTANT and all(
-                item["class"] != detection["class"] or
-                item.get("box") != detection.get("box")
-                for item in group):
-            group.append(detection)
-    instants = sorted(by_instant)
-    if len(instants) * MAX_CAPTURES_PER_INSTANT > MAX_CAPTURES_PER_TASK:
-        keep = max(1, MAX_CAPTURES_PER_TASK // MAX_CAPTURES_PER_INSTANT)
-        chosen = {instants[round(i * (len(instants) - 1) /
-                                  max(1, keep - 1))]
-                  for i in range(keep)} if keep > 1 else {instants[0]}
-        instants = [instant for instant in instants
-                    if instant in chosen]
-    detections = [detection for instant in instants
-                  for detection in sorted(
-                      by_instant[instant],
-                      key=lambda d: -d["score"])]
     video = os.path.join(MEDIA, name)
     dimensions = _video_dimensions(video, watchdog)
     if not dimensions:
         log(name, "captures impossibles : dimensions inconnues")
-        return 0, len(detections)
-    directory = capture_directory(name)
-    os.makedirs(directory, exist_ok=True)
+        return 0, len(candidates)
+    duration = _video_duration(video, watchdog)
+    selected = select_capture_candidates(candidates, duration)
+    wanted = {}
+    for candidate in selected:
+        filename = "%010.3fs-%s-%s-%s.jpg" % (
+            float(candidate["instant"]), candidate["model_id"],
+            _capture_slug(candidate["label"]),
+            candidate.get("id") or _capture_candidate_id(candidate))
+        wanted[filename] = candidate
     created = failed = 0
-    ranks = {}
     jobs = []
-    for detection in detections[:MAX_CAPTURES_PER_TASK]:
-        label = model["classes"].get(detection["class"], "sujet")
-        key = (round(detection["instant"], 3), detection["class"])
-        ranks[key] = ranks.get(key, 0) + 1
-        filename = "%010.3fs-%s-%s-%d.jpg" % (
-            detection["instant"], model_id, _capture_slug(label),
-            ranks[key])
+    for filename, candidate in wanted.items():
         target = os.path.join(directory, filename)
         if os.path.isfile(target) and os.path.getsize(target) > 0:
             continue
-        jobs.append((detection, target))
-    # Un seul décodage par instant : plusieurs sujets vus sur la
-    # même image partagent l'image pleine, recadrée ensuite. Sans
-    # cela, chaque capture redécodait jusqu'à l'image clé, très
-    # coûteux sur cette carte pour une vidéo 1080p.
+        jobs.append((candidate, target))
     instants = {}
-    for detection, target in jobs:
-        instants.setdefault(round(detection["instant"], 3),
-                            []).append((detection, target))
+    for candidate, target in jobs:
+        instants.setdefault(round(float(candidate["instant"]), 3),
+                            []).append((candidate, target))
     for instant, group in sorted(instants.items()):
         if not force and not load_config().get("image_postproduction"):
             raise InterruptedError("post-production désactivée")
@@ -1908,9 +2063,10 @@ def save_detection_captures(name, model_id, samples, interval,
             source = frame_path
             seek = []
         try:
-            for detection, target in group:
+            for candidate, target in group:
+                crop_model = MODELS.get(candidate["model_id"], model)
                 crop_w, crop_h, crop_x, crop_y = _capture_crop(
-                    model, detection, dimensions)
+                    crop_model, candidate, dimensions)
                 filters = ("crop=%d:%d:%d:%d,"
                            "scale=min(iw\\,960):min(ih\\,960):"
                            "force_original_aspect_ratio=decrease"
@@ -1936,10 +2092,32 @@ def save_detection_captures(name, model_id, samples, interval,
                     os.unlink(frame_path)
                 except OSError:
                     pass
-    if len(detections) > MAX_CAPTURES_PER_TASK:
-        failed += len(detections) - MAX_CAPTURES_PER_TASK
-        log(name, "captures bornées à", MAX_CAPTURES_PER_TASK,
-            "pour cette tâche")
+    # Synchronisation : les vignettes sorties de la selection
+    # globale sont retirees, le repertoire reflete le manifeste.
+    present = []
+    for filename in sorted(os.listdir(directory)):
+        if filename.endswith(".jpg") and \
+                not filename.startswith(".frame-"):
+            if filename in wanted:
+                present.append(filename)
+            else:
+                try:
+                    os.unlink(os.path.join(directory, filename))
+                except OSError:
+                    pass
+    buckets = {int(float(wanted[f]["instant"]) //
+                   CAPTURE_BUCKET_SECONDS) for f in present}
+    _save_json_atomic(os.path.join(directory, "manifest.json"), {
+        "version": CAPTURE_ALGORITHM_VERSION,
+        "candidates": len(candidates),
+        "selected": len(selected),
+        "buckets_covered": len(buckets),
+        "duration": duration,
+        "captures": [{
+            "file": f, "t": float(wanted[f]["instant"]),
+            "label": wanted[f]["label"],
+            "model_id": wanted[f]["model_id"],
+            "score": wanted[f]["score"]} for f in present]})
     return created, failed
 
 

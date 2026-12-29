@@ -75,8 +75,16 @@ with tempfile.TemporaryDirectory() as tmp:
             assert not summary["changed"] and not summary["failed"]
             assert summary["unchanged_cycles"] == cycle
             assert summary["treated"] == (cycle == 4)
+        # Traitee sans manifeste de captures v2 : un cycle de
+        # rattrapage unique, puis exclue pour de bon.
+        tasks = ia.pending_tasks(cfg, state)
+        assert {task["cycle"] for task in tasks} == {5}
+        for task in tasks:
+            ia.ensure_current_cycle(state, task, "hash-stable")
+            ia.record_task_success(state, task, "hash-stable")
         assert ia.pending_tasks(cfg, state) == []
         assert state["videos"][identity]["treated"]
+        assert state["videos"][identity]["capture_v2_done"]
         # Un changement remet le compteur à zéro.
         state["videos"][identity].update({
             "treated": False, "cycles_completed": 4,
@@ -239,9 +247,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (created, failed) == (2, 0), (created, failed)
         directory = os.path.join(tmp, "vol")
         assert os.path.isdir(directory)
-        assert sorted(os.listdir(directory)) == [
-            "000000.000s-picodet-s-320-un-chat-1.jpg",
-            "000004.000s-picodet-s-320-un-chat-1.jpg"]
+        jpgs = sorted(f for f in os.listdir(directory)
+                      if f.endswith(".jpg"))
+        assert len(jpgs) == 2 and jpgs[0].startswith(
+            "000000.000s-picodet-s-320-un-chat-"), jpgs
+        assert os.path.isfile(os.path.join(directory,
+                                           "candidates.json"))
+        assert os.path.isfile(os.path.join(directory,
+                                           "manifest.json"))
         # Même passage rejoué : aucun doublon, aucun écrasement.
         created, failed = ia.save_detection_captures(
             "vol.mp4", "picodet-s-320", capture_samples, 4,
@@ -554,12 +567,28 @@ with tempfile.TemporaryDirectory() as tmp:
         open(os.path.join(tmp, "long.mp4"), "wb").write(b"video")
         created, failed = ia.save_detection_captures(
             "long.mp4", "picodet-s-320", many, 4, force=True)
-        names = sorted(os.listdir(os.path.join(tmp, "long")))
-        assert created == len(names) <= ia.MAX_CAPTURES_PER_TASK
-        assert names[-1].startswith("000396"), names[-3:]
+        names = sorted(f for f in os.listdir(
+            os.path.join(tmp, "long")) if f.endswith(".jpg"))
+        assert created == len(names) <= ia.MAX_CAPTURES_PER_VIDEO
+        assert names[-1].startswith("00039"), names[-3:]
+        # Couverture : des vignettes dans toutes les tranches.
+        buckets = {int(float(n.split("s-")[0])) // 10
+                   for n in names}
+        assert len(buckets) >= 35, len(buckets)
     finally:
         ia.MEDIA = old_media
         ia._video_dimensions, ia._run_capture_command = \
             old_dimensions, old_run
+
+# Selection globale : couverture et diversite avant score brut.
+cands = [{"instant": float(t), "label": "un chat",
+          "model_id": "picodet-s-320", "score": 0.99,
+          "class": 15, "box": None} for t in range(0, 20, 2)]
+cands += [{"instant": float(t), "label": "une maison",
+           "model_id": "places365-resnet18", "score": 0.30,
+           "class": 183, "box": None} for t in (50, 90)]
+chosen = ia.select_capture_candidates(cands, duration=100)
+assert any(c["instant"] >= 90 for c in chosen), chosen
+assert len({c["label"] for c in chosen}) == 2, chosen
 
 print("analyse image OK")
