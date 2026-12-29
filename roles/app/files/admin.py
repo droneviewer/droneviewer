@@ -6819,6 +6819,32 @@ class Handler(BaseHTTPRequestHandler):
                 self._flash_msg = "Session terminée."
             save(SOCIAL, {"server": cfg.get("server", "")}, 0o600)
             self._flash_msg = "Serveur d'invitations enregistré."
+        elif path == "/media/delete-ai":
+            name = os.path.basename(get("name"))
+            done = False
+            removed = 0
+            try:
+                import image_analysis
+                removed = image_analysis.purge_ai_subtitles(name)
+                done = True
+            except Exception:
+                pass
+            msg = urllib.parse.quote(
+                "Sous-titres IA supprimés (%d mention(s)), "
+                "post-production relancée : %s" % (removed, name)
+                if done else
+                "Suppression IA impossible : " + name)
+            if get("_sub") == "galerie":
+                loc = "/?flash=%s&msg=%s&tab=direct&sub=galerie" % (
+                    "ok" if done else "err", msg)
+            else:
+                loc = "/media?flash=%s&msg=%s" % (
+                    "ok" if done else "err", msg)
+            self.send_response(303)
+            self.send_header("Location", loc)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         elif path == "/media/delete":
             name = os.path.basename(get("name"))
             done = False

@@ -69,6 +69,7 @@ MAX_IMAGE_LABELS = 3
 # Au-delà, l'instant réel d'une ancienne mention chaînée est perdu.
 COLLAPSED_IMAGE_CUE_SECONDS = 16.0
 MAX_CAPTURES_PER_TASK = 240
+MAX_CAPTURES_PER_INSTANT = 3
 # En vue aérienne, ces classes sont confondues avec des toits, des
 # routes ou le drone lui-même : seuil haut et voisin obligatoire.
 STRICT_CLASS_THRESHOLDS = {4: 0.75, 5: 0.70, 6: 0.75, 8: 0.75}
@@ -152,52 +153,462 @@ def selected_postproduction_models(cfg=None):
                 if model_id in wanted]
     return selected or list(POSTPRODUCTION_MODELS)
 
-# Classes COCO utiles au récit d'un vol, en français. Le mobilier et
-# les petits objets d'intérieur sont volontairement exclus : vus du
-# ciel, ils donnent surtout de fausses mentions.
+# Toutes les classes COCO du modèle, en français : tout ce que
+# le modèle remarque peut enrichir les sous-titres, sans liste
+# de mots clés restrictive. Les seuils et la confirmation sur
+# échantillons voisins restent les garde-fous contre le bruit.
 CLASSES = {
-    0: "une personne", 1: "un vélo", 2: "une voiture", 3: "une moto",
-    4: "un avion", 5: "un bus", 6: "un train", 7: "un camion",
-    8: "un bateau", 13: "un banc", 14: "un oiseau", 15: "un chat",
-    16: "un chien", 17: "un cheval", 18: "un mouton", 19: "une vache",
+    0: "une personne",
+    1: "un vélo",
+    2: "une voiture",
+    3: "une moto",
+    4: "un avion",
+    5: "un bus",
+    6: "un train",
+    7: "un camion",
+    8: "un bateau",
+    9: "un feu de circulation",
+    10: "une bouche d'incendie",
+    11: "un panneau stop",
+    12: "un parcmètre",
+    13: "un banc",
+    14: "un oiseau",
+    15: "un chat",
+    16: "un chien",
+    17: "un cheval",
+    18: "un mouton",
+    19: "une vache",
+    20: "un éléphant",
+    21: "un ours",
+    22: "un zèbre",
+    23: "une girafe",
+    24: "un sac à dos",
+    25: "un parapluie",
+    26: "un sac à main",
+    27: "une cravate",
+    28: "une valise",
+    29: "un frisbee",
+    30: "des skis",
+    31: "un snowboard",
+    32: "un ballon de sport",
+    33: "un cerf-volant",
+    34: "une batte de baseball",
+    35: "un gant de baseball",
+    36: "un skateboard",
+    37: "une planche de surf",
+    38: "une raquette de tennis",
+    39: "une bouteille",
+    40: "un verre à vin",
+    41: "une tasse",
+    42: "une fourchette",
+    43: "un couteau",
+    44: "une cuillère",
+    45: "un bol",
+    46: "une banane",
+    47: "une pomme",
+    48: "un sandwich",
+    49: "une orange",
+    50: "un brocoli",
+    51: "une carotte",
+    52: "un hot-dog",
+    53: "une pizza",
+    54: "un beignet",
+    55: "un gâteau",
+    56: "une chaise",
+    57: "un canapé",
+    58: "une plante en pot",
+    59: "un lit",
+    60: "une table à manger",
+    61: "des toilettes",
+    62: "un téléviseur",
+    63: "un ordinateur portable",
+    64: "une souris d'ordinateur",
+    65: "une télécommande",
+    66: "un clavier d'ordinateur",
+    67: "un téléphone portable",
+    68: "un micro-ondes",
+    69: "un four",
+    70: "un grille-pain",
+    71: "un évier",
+    72: "un réfrigérateur",
+    73: "un livre",
+    74: "une horloge",
+    75: "un vase",
+    76: "des ciseaux",
+    77: "un ours en peluche",
+    78: "un sèche-cheveux",
+    79: "une brosse à dents",
 }
 
-# Classes de scène Places365 utiles au récit d'un vol, en français.
-# Indices de la liste officielle categories_places365.txt du projet
-# CSAILVision/places365. Les intérieurs et les scènes sans rapport
-# avec un vol sont exclus : vus du ciel, ils donnent surtout de
-# fausses mentions. Arbres et buissons n'ont pas de classe propre :
-# forêt, verger, parc et jardin les couvrent au niveau de la scène.
+# Toutes les classes de scène Places365, en français, dans
+# l’ordre officiel categories_places365.txt : tout ce que le
+# modèle remarque peut enrichir les sous-titres.
 SCENE_CLASSES = {
-    8: "un immeuble", 36: "une forêt", 40: "une grange",
-    48: "une plage", 49: "une maison", 62: "un jardin",
-    66: "un pont", 67: "un immeuble", 74: "un chalet",
-    78: "un canal", 84: "un château", 87: "un chalet",
-    91: "une église", 94: "une falaise", 97: "la côte",
-    104: "un champ", 107: "une maison", 110: "un ruisseau",
-    116: "un désert", 125: "un centre-ville", 138: "une ferme",
-    140: "un champ", 141: "un champ", 150: "une forêt",
-    151: "une forêt", 152: "une forêt", 153: "un jardin",
-    163: "un glacier", 164: "un golf", 166: "une serre",
-    171: "un port", 173: "un champ", 175: "une autoroute",
-    181: "un hôtel", 183: "une maison", 192: "une zone industrielle",
-    197: "un jardin", 204: "un lagon", 205: "un lac",
-    209: "une pelouse", 214: "un phare", 220: "une grande maison",
-    224: "un marais", 232: "une montagne", 233: "une montagne",
-    234: "une montagne enneigée", 242: "une maison",
-    243: "l'océan", 245: "un immeuble", 249: "un verger",
-    252: "un palais", 254: "un parc", 258: "un pré",
-    265: "une aire de pique-nique", 279: "une forêt",
+    0: "un terrain d'aviation",
+    1: "une cabine d'avion",
+    2: "un terminal d'aéroport",
+    3: "une alcôve",
+    4: "une ruelle",
+    5: "un amphithéâtre",
+    6: "une salle de jeux d'arcade",
+    7: "un parc d'attractions",
+    8: "un immeuble",
+    9: "un aquarium",
+    10: "un aqueduc",
+    11: "une arcade",
+    12: "une arche",
+    13: "des fouilles archéologiques",
+    14: "des archives",
+    15: "une patinoire de hockey",
+    16: "une salle de spectacle",
+    17: "une arène de rodéo",
+    18: "une base militaire",
+    19: "une galerie d'art",
+    20: "une école d'art",
+    21: "un atelier d'art",
+    22: "un loft d'artiste",
+    23: "une chaîne de montage",
+    24: "un terrain d'athlétisme",
+    25: "un atrium",
+    26: "un grenier",
+    27: "un auditorium",
+    28: "une usine automobile",
+    29: "un showroom automobile",
+    30: "des badlands",
+    31: "une boulangerie",
+    32: "un balcon extérieur",
+    33: "un balcon intérieur",
+    34: "une piscine à balles",
+    35: "une salle de bal",
+    36: "une forêt de bambous",
+    37: "un coffre-fort de banque",
+    38: "une salle de banquet",
+    39: "un bar",
+    40: "une grange",
+    41: "une porte de grange",
+    42: "un terrain de baseball",
+    43: "un sous-sol",
+    44: "un terrain de basket intérieur",
+    45: "une salle de bain",
+    46: "un bazar intérieur",
+    47: "un bazar extérieur",
+    48: "une plage",
+    49: "une maison de plage",
+    50: "un salon de beauté",
+    51: "une chambre à coucher",
+    52: "une chambre",
+    53: "un jardin de brasserie",
+    54: "une brasserie",
+    55: "une couchette",
+    56: "un laboratoire de biologie",
+    57: "une promenade en bois",
+    58: "un pont de bateau",
+    59: "un hangar à bateaux",
+    60: "une librairie",
+    61: "un stand intérieur",
+    62: "un jardin botanique",
+    63: "une fenêtre en baie",
+    64: "un bowling",
+    65: "un ring de boxe",
+    66: "un pont",
+    67: "une façade de bâtiment",
+    68: "des arènes de corrida",
+    69: "une chambre funéraire",
+    70: "un intérieur de bus",
+    71: "une gare routière",
+    72: "une boucherie",
+    73: "une butte",
+    74: "une cabane",
+    75: "une cafétéria",
+    76: "un camping",
+    77: "un campus",
+    78: "un canal naturel",
+    79: "un canal urbain",
+    80: "un magasin de bonbons",
+    81: "un canyon",
+    82: "un intérieur de voiture",
+    83: "un manège",
+    84: "un château",
+    85: "une catacombe",
+    86: "un cimetière",
+    87: "un chalet",
+    88: "un laboratoire de chimie",
+    89: "une chambre d'enfant",
+    90: "un intérieur d'église",
+    91: "une église",
+    92: "une salle de classe",
+    93: "une salle blanche",
+    94: "une falaise",
+    95: "un placard",
+    96: "un magasin de vêtements",
+    97: "la côte",
+    98: "un cockpit",
+    99: "un café",
+    100: "une salle informatique",
+    101: "un centre de conférences",
+    102: "une salle de conférence",
+    103: "un chantier de construction",
+    104: "un champ de maïs",
+    105: "un corral",
+    106: "un couloir",
+    107: "un cottage",
+    108: "un palais de justice",
+    109: "une cour intérieure",
+    110: "un ruisseau",
+    111: "une crevasse",
+    112: "un passage piéton",
+    113: "un barrage",
+    114: "une épicerie fine",
+    115: "un grand magasin",
+    116: "un désert de sable",
+    117: "un désert végétal",
+    118: "une route de désert",
+    119: "un restaurant en plein air",
+    120: "un réfectoire",
+    121: "une salle à manger",
+    122: "une discothèque",
+    123: "un seuil de porte",
+    124: "une chambre d'étudiant",
+    125: "un centre-ville",
+    126: "un dressing",
+    127: "une allée de garage",
+    128: "une pharmacie",
+    129: "une porte d'ascenseur",
+    130: "un hall d'ascenseur",
+    131: "une cage d'ascenseur",
+    132: "une ambassade",
+    133: "une salle des machines",
+    134: "un hall d'entrée",
+    135: "un escalier mécanique intérieur",
+    136: "une excavation",
+    137: "un magasin de tissus",
+    138: "une ferme",
+    139: "un fast-food",
+    140: "un champ",
+    141: "un champ sauvage",
+    142: "un chemin de champ",
+    143: "un escalier de secours",
+    144: "une caserne de pompiers",
+    145: "un étang à poissons",
+    146: "un marché aux puces intérieur",
+    147: "un fleuriste intérieur",
+    148: "une aire de restauration",
+    149: "un terrain de football américain",
+    150: "une forêt",
+    151: "un chemin forestier",
+    152: "une route forestière",
+    153: "un jardin à la française",
+    154: "une fontaine",
+    155: "une cuisine de bateau",
+    156: "un garage intérieur",
+    157: "un garage extérieur",
+    158: "une station-service",
+    159: "un kiosque de jardin",
+    160: "un magasin général intérieur",
+    161: "un magasin général extérieur",
+    162: "une boutique de cadeaux",
+    163: "un glacier",
+    164: "un golf",
+    165: "une serre intérieure",
+    166: "une serre",
+    167: "une grotte",
+    168: "un gymnase intérieur",
+    169: "un hangar intérieur",
+    170: "un hangar",
+    171: "un port",
+    172: "une quincaillerie",
+    173: "un champ de foin",
+    174: "un héliport",
+    175: "une autoroute",
+    176: "un bureau à domicile",
+    177: "un home cinéma",
+    178: "un hôpital",
+    179: "une chambre d'hôpital",
+    180: "une source chaude",
+    181: "un hôtel",
+    182: "une chambre d'hôtel",
+    183: "une maison",
+    184: "un pavillon de chasse",
+    185: "un glacier artisanal",
+    186: "une banquise",
+    187: "une barrière de glace",
+    188: "une patinoire intérieure",
+    189: "une patinoire extérieure",
+    190: "un iceberg",
+    191: "un igloo",
+    192: "une zone industrielle",
+    193: "une auberge",
+    194: "un îlot",
+    195: "un jacuzzi intérieur",
+    196: "une cellule de prison",
+    197: "un jardin japonais",
+    198: "une bijouterie",
+    199: "une casse automobile",
+    200: "une casbah",
+    201: "un chenil extérieur",
+    202: "une classe de maternelle",
+    203: "une cuisine",
+    204: "un lagon",
+    205: "un lac",
+    206: "une décharge",
+    207: "un pont d'atterrissage",
+    208: "une laverie",
+    209: "une pelouse",
+    210: "une salle de cours",
+    211: "une chambre législative",
+    212: "une bibliothèque intérieure",
+    213: "une bibliothèque extérieure",
+    214: "un phare",
+    215: "un salon",
+    216: "un quai de chargement",
+    217: "un hall d'accueil",
+    218: "une écluse",
+    219: "un vestiaire",
+    220: "une grande maison",
+    221: "une maison préfabriquée",
+    222: "un marché intérieur",
+    223: "un marché extérieur",
+    224: "un marais",
+    225: "un dojo d'arts martiaux",
+    226: "un mausolée",
+    227: "une médina",
+    228: "une mezzanine",
+    229: "des douves",
+    230: "une mosquée",
+    231: "un motel",
+    232: "une montagne",
+    233: "un sentier de montagne",
+    234: "une montagne enneigée",
+    235: "un cinéma intérieur",
+    236: "un musée intérieur",
+    237: "un musée extérieur",
+    238: "un studio de musique",
+    239: "un musée d'histoire naturelle",
+    240: "une crèche",
+    241: "une maison de retraite",
+    242: "une maison de séchage du houblon",
+    243: "l'océan",
+    244: "un bureau",
+    245: "un immeuble de bureaux",
+    246: "des box de bureau",
+    247: "une plateforme pétrolière",
+    248: "une salle d'opération",
+    249: "un verger",
+    250: "une fosse d'orchestre",
+    251: "une pagode",
+    252: "un palais",
+    253: "un garde-manger",
+    254: "un parc",
+    255: "un parking intérieur",
+    256: "un parking extérieur",
+    257: "un parking",
+    258: "un pré",
+    259: "un patio",
+    260: "un pavillon",
+    261: "une animalerie",
+    262: "une pharmacie",
+    263: "une cabine téléphonique",
+    264: "un laboratoire de physique",
+    265: "une aire de pique-nique",
+    266: "une jetée",
+    267: "une pizzeria",
+    268: "une aire de jeux",
+    269: "une salle de jeux",
+    270: "une place publique",
+    271: "un étang",
+    272: "un porche",
+    273: "une promenade",
+    274: "un pub intérieur",
+    275: "un champ de courses hippiques",
+    276: "un circuit automobile",
+    277: "un radeau",
+    278: "une voie ferrée",
+    279: "une forêt tropicale",
+    280: "une réception",
+    281: "une salle de loisirs",
+    282: "un atelier de réparation",
     283: "un quartier résidentiel",
-    288: "une rivière", 292: "des ruines", 296: "une école",
-    299: "une cabane", 305: "une piste de ski",
-    307: "un gratte-ciel", 310: "un terrain de sport",
-    319: "une rue", 326: "une piscine", 334: "une tour",
-    338: "des arbres", 339: "une cabane dans les arbres",
-    344: "une vallée", 345: "un potager", 348: "un village",
-    349: "un vignoble", 350: "un volcan", 355: "une cascade",
-    359: "un champ", 360: "des éoliennes", 361: "un moulin",
+    284: "un restaurant",
+    285: "une cuisine de restaurant",
+    286: "une terrasse de restaurant",
+    287: "une rizière",
+    288: "une rivière",
+    289: "une arche rocheuse",
+    290: "un jardin sur le toit",
+    291: "un pont de corde",
+    292: "des ruines",
+    293: "une piste d'atterrissage",
+    294: "un bac à sable",
+    295: "un sauna",
+    296: "une école",
+    297: "un musée des sciences",
+    298: "une salle de serveurs",
+    299: "une cabane",
+    300: "un magasin de chaussures",
+    301: "une devanture de magasin",
+    302: "un centre commercial intérieur",
+    303: "une douche",
+    304: "une station de ski",
+    305: "une piste de ski",
+    306: "le ciel",
+    307: "un gratte-ciel",
+    308: "un bidonville",
+    309: "un champ de neige",
+    310: "un terrain de football",
+    311: "une écurie",
+    312: "un stade de baseball",
+    313: "un stade de football américain",
+    314: "un stade de football",
+    315: "une scène intérieure",
+    316: "une scène extérieure",
+    317: "un escalier",
+    318: "un débarras",
+    319: "une rue",
+    320: "un quai de métro",
+    321: "un supermarché",
+    322: "un bar à sushis",
+    323: "un marécage",
+    324: "un trou d'eau de baignade",
+    325: "une piscine intérieure",
+    326: "une piscine extérieure",
+    327: "une synagogue",
+    328: "une salle de télévision",
+    329: "un studio de télévision",
+    330: "un temple d'Asie",
+    331: "une salle du trône",
+    332: "un guichet de billets",
+    333: "un jardin de topiaires",
+    334: "une tour",
+    335: "un magasin de jouets",
+    336: "un intérieur de train",
+    337: "un quai de gare",
+    338: "des arbres",
+    339: "une cabane dans les arbres",
+    340: "une tranchée",
+    341: "une toundra",
+    342: "les fonds océaniques",
+    343: "une buanderie",
+    344: "une vallée",
+    345: "un potager",
+    346: "un cabinet vétérinaire",
+    347: "un viaduc",
+    348: "un village",
+    349: "un vignoble",
+    350: "un volcan",
+    351: "un terrain de volley extérieur",
+    352: "une salle d'attente",
+    353: "un parc aquatique",
+    354: "un château d'eau",
+    355: "une cascade",
+    356: "un point d'eau",
+    357: "une vague",
+    358: "un bar intérieur",
+    359: "un champ de blé",
+    360: "des éoliennes",
+    361: "un moulin",
     362: "un jardin",
+    363: "une auberge de jeunesse",
+    364: "un jardin zen",
 }
 for _model_id, _model in MODELS.items():
     _model["classes"] = (SCENE_CLASSES
@@ -1074,6 +1485,54 @@ def read_subtitles(name):
     except OSError:
         return "WEBVTT\n\n"
 
+def purge_ai_subtitles(name):
+    """Supprime tout ce que les modèles locaux ont généré.
+
+    Mentions [image : ...] retirées des sous-titres, captures
+    supprimées, état de cycles de la vidéo effacé : la prochaine
+    post-production repart de zéro. Parole transcrite et contexte
+    sont conservés. Rend le nombre de mentions retirées.
+    """
+    name = os.path.basename(name)
+    if not name.endswith(".mp4"):
+        raise ValueError("vidéo inconnue")
+    video = os.path.join(MEDIA, name)
+    if not os.path.isfile(video):
+        raise ValueError("vidéo inconnue")
+    existing = read_subtitles(name)
+    kept = []
+    removed = 0
+    for block in re.split(r"\n\s*\n", existing.strip()):
+        lines = [line for line in block.splitlines() if line.strip()]
+        if not lines or lines[0].startswith("WEBVTT"):
+            continue
+        timing = next((i for i, line in enumerate(lines)
+                       if "-->" in line), None)
+        if timing is None:
+            continue
+        text = "\n".join(lines[timing + 1:])
+        if text.startswith("[image :"):
+            removed += 1
+            continue
+        kept.append("\n".join(lines))
+    cleaned = "WEBVTT\n\n" + ("\n\n".join(kept) + "\n" if kept else "")
+    vtt_path = video[:-4] + ".vtt"
+    tmp = vtt_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(cleaned)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, vtt_path)
+    shutil.rmtree(capture_directory(name), ignore_errors=True)
+    state = load_state()
+    stat = os.stat(video)
+    state.get("videos", {}).pop(video_identity(name, stat), None)
+    save_state(state)
+    log(name, "sous-titres IA supprimés :", removed,
+        "mention(s), captures et cycles effacés")
+    return removed
+
+
 class _PriorityWatchdog(threading.Thread):
     """Suspend ffmpeg et le détecteur dès que l'admin a besoin.
 
@@ -1369,6 +1828,32 @@ def save_detection_captures(name, model_id, samples, interval,
         samples, model["classes"], model["strong"])
     if not detections:
         return 0, 0
+    # Au plus trois vignettes par instant, comme les trois
+    # popups affichables, et un choix réparti sur toute la
+    # durée : avant, les sujets nombreux du début épuisaient
+    # le plafond et la fin de la vidéo n'avait plus de popup
+    # alors que les sous-titres continuaient.
+    by_instant = {}
+    for detection in sorted(detections, key=lambda d: -d["score"]):
+        instant = round(detection["instant"], 3)
+        group = by_instant.setdefault(instant, [])
+        if len(group) < MAX_CAPTURES_PER_INSTANT and all(
+                item["class"] != detection["class"] or
+                item.get("box") != detection.get("box")
+                for item in group):
+            group.append(detection)
+    instants = sorted(by_instant)
+    if len(instants) * MAX_CAPTURES_PER_INSTANT > MAX_CAPTURES_PER_TASK:
+        keep = max(1, MAX_CAPTURES_PER_TASK // MAX_CAPTURES_PER_INSTANT)
+        chosen = {instants[round(i * (len(instants) - 1) /
+                                  max(1, keep - 1))]
+                  for i in range(keep)} if keep > 1 else {instants[0]}
+        instants = [instant for instant in instants
+                    if instant in chosen]
+    detections = [detection for instant in instants
+                  for detection in sorted(
+                      by_instant[instant],
+                      key=lambda d: -d["score"])]
     video = os.path.join(MEDIA, name)
     dimensions = _video_dimensions(video, watchdog)
     if not dimensions:

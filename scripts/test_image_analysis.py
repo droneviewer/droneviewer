@@ -169,6 +169,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert progress["percent"] == 100, progress
     assert "traitée" in progress["label"]
 
+# Toutes les classes des modèles : aucun mot clé restrictif.
+assert len(ia.CLASSES) == 80 and set(ia.CLASSES) == set(range(80))
+assert len(ia.SCENE_CLASSES) == 365
+assert set(ia.SCENE_CLASSES) == set(range(365))
 # Maison et château absents de COCO, présents en scènes Places365.
 assert "maison" not in " ".join(ia.CLASSES.values())
 assert "château" not in " ".join(ia.CLASSES.values())
@@ -505,4 +509,57 @@ admin_unit = open(os.path.join(
     "droneviewer-admin.service.j2"), encoding="utf-8").read()
 assert "Nice=-5" in admin_unit and "CPUWeight=500" in admin_unit
 assert "CPUAffinity=2 3" in admin_unit
+# Purge IA : mentions image, captures et cycles effacés, parole gardée.
+with tempfile.TemporaryDirectory() as tmp:
+    old_media, old_state = ia.MEDIA, ia.STATE
+    ia.MEDIA = tmp
+    ia.STATE = os.path.join(tmp, "state.json")
+    try:
+        video = os.path.join(tmp, "vol.mp4")
+        open(video, "wb").write(b"video")
+        open(os.path.join(tmp, "vol.vtt"), "w").write(
+            "WEBVTT\n\n00:00:00.000 --> 00:00:04.000\n"
+            "[image : une maison]\n\n"
+            "00:00:05.000 --> 00:00:07.000\nBonjour.\n")
+        os.makedirs(os.path.join(tmp, "vol"))
+        open(os.path.join(tmp, "vol", "x.jpg"), "wb").write(b"jpg")
+        stat = os.stat(video)
+        ia.save_state({"version": 2, "videos": {
+            ia.video_identity("vol.mp4", stat): {"treated": True}}})
+        assert ia.purge_ai_subtitles("vol.mp4") == 1
+        cleaned = open(os.path.join(tmp, "vol.vtt")).read()
+        assert "[image" not in cleaned and "Bonjour." in cleaned
+        assert not os.path.exists(os.path.join(tmp, "vol"))
+        assert ia.load_state()["videos"] == {}
+    finally:
+        ia.MEDIA, ia.STATE = old_media, old_state
+
+# Captures réparties : sujets nombreux au début, popup jusqu'au bout.
+many = [(t, {0: 0.9, 2: 0.9, 15: 0.9, 16: 0.9},
+         [{"class": c, "score": 0.9,
+           "box": [c * 3, 0, c * 3 + 2, 10]}
+          for c in (0, 2, 15, 16)])
+        for t in range(0, 400, 4)]
+with tempfile.TemporaryDirectory() as tmp:
+    old_media = ia.MEDIA
+    ia.MEDIA = tmp
+    old_dimensions, old_run = ia._video_dimensions, ia._run_capture_command
+    ia._video_dimensions = lambda video, watchdog=None: (1920, 1080)
+    def fake_many(command, watchdog=None):
+        with open(command[-1], "wb") as f:
+            f.write(b"jpeg")
+        return 0, b""
+    ia._run_capture_command = fake_many
+    try:
+        open(os.path.join(tmp, "long.mp4"), "wb").write(b"video")
+        created, failed = ia.save_detection_captures(
+            "long.mp4", "picodet-s-320", many, 4, force=True)
+        names = sorted(os.listdir(os.path.join(tmp, "long")))
+        assert created == len(names) <= ia.MAX_CAPTURES_PER_TASK
+        assert names[-1].startswith("000396"), names[-3:]
+    finally:
+        ia.MEDIA = old_media
+        ia._video_dimensions, ia._run_capture_command = \
+            old_dimensions, old_run
+
 print("analyse image OK")

@@ -19,7 +19,9 @@ import mimetypes
 import os
 import re
 import signal
+import shutil
 import socket
+import subprocess
 import struct
 import sys
 import threading
@@ -127,22 +129,28 @@ def system_update_id():
 
 def scan_media():
     """[(relpath, size, mtime)] sorted by name, recursive, capped."""
+    # Niveau supérieur seulement : les répertoires de captures
+    # de post-production portent des JPEG qui ne sont pas des
+    # vidéos de galerie et polluaient la liste DLNA.
     out = []
-    for dirpath, dirnames, filenames in os.walk(MEDIA_DIR):
-        dirnames.sort()
-        for name in sorted(filenames):
-            if os.path.splitext(name)[1].lower() not in MEDIA_EXT \
-                    or name.endswith(".part.mp4"):
-                continue
-            full = os.path.join(dirpath, name)
-            try:
-                st = os.stat(full)
-            except OSError:
-                continue
-            out.append((os.path.relpath(full, MEDIA_DIR),
-                        st.st_size, int(st.st_mtime)))
-            if len(out) >= 2000:
-                return out
+    try:
+        names = sorted(os.listdir(MEDIA_DIR))
+    except OSError:
+        return out
+    for name in names:
+        if os.path.splitext(name)[1].lower() not in MEDIA_EXT \
+                or name.endswith(".part.mp4"):
+            continue
+        full = os.path.join(MEDIA_DIR, name)
+        try:
+            st = os.stat(full)
+        except OSError:
+            continue
+        if not os.path.isfile(full):
+            continue
+        out.append((name, st.st_size, int(st.st_mtime)))
+        if len(out) >= 2000:
+            break
     return out
 
 
@@ -164,7 +172,9 @@ def didl_item(rel, size, host):
         '<item id="%s" parentID="0" restricted="1">'
         "<dc:title>%s</dc:title>"
         "<upnp:class>%s</upnp:class>"
-        '<res protocolInfo="http-get:*:%s:*" size="%d">%s</res>'
+        '<res protocolInfo="http-get:*:%s:DLNA.ORG_OP=01;'
+        'DLNA.ORG_CI=0;DLNA.ORG_FLAGS='
+        '01700000000000000000000000000000" size="%d">%s</res>'
         "</item>" % (escape(rel, {'"': "&quot;"}), escape(title),
                      upnp_class(rel), mime, size, escape(url)))
 
@@ -455,6 +465,93 @@ def parse_range(header, size):
     return (start, min(end, size - 1), 206)
 
 
+_remux_locks = {}
+_remux_locks_guard = threading.Lock()
+
+
+def _is_fragmented_mp4(path):
+    """MP4 fragmenté des enregistrements go2rtc : moof avant mdat.
+
+    VLC sur Android TV (Sony) affiche un écran noir sur ces
+    fichiers servis tels quels, alors que les MP4 classiques
+    (DJI, Bebop remuxé) passent. Le contenu est sain : c'est
+    l'enveloppe par fragments d'une image qui le perd.
+    """
+    try:
+        with open(path, "rb") as f:
+            head = f.read(65536)
+    except OSError:
+        return False
+    return b"moof" in head and b"mdat" in head and \
+        head.index(b"moof") < head.index(b"mdat")
+
+
+def dlna_playable_path(full):
+    """Chemin lisible en DLNA, remuxé en MP4 classique si besoin.
+
+    Remuxage sans transcodage (copie des flux, moov en tête),
+    mis en cache hors galerie, clé taille et date : la première
+    lecture attend quelques secondes, les suivantes sont
+    immédiates et cherchables par plages. En cas d'échec, le
+    fichier d'origine est servi tel quel.
+    """
+    if os.path.splitext(full)[1].lower() != ".mp4" \
+            or not _is_fragmented_mp4(full) \
+            or not shutil.which("ffmpeg"):
+        return full
+    try:
+        st = os.stat(full)
+    except OSError:
+        return full
+    cache_dir = os.environ.get(
+        "CACHE_DIRECTORY", "/var/cache/droneviewer-dlna").split(":")[0]
+    key = hashlib.sha256(("%s|%d|%d" % (
+        os.path.basename(full), st.st_size,
+        int(st.st_mtime))).encode()).hexdigest()[:24]
+    cached = os.path.join(cache_dir, key + ".mp4")
+    if os.path.isfile(cached) and os.path.getsize(cached) > 0:
+        return cached
+    with _remux_locks_guard:
+        lock = _remux_locks.setdefault(key, threading.Lock())
+    with lock:
+        if os.path.isfile(cached) and os.path.getsize(cached) > 0:
+            return cached
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            tmp = cached + ".tmp.mp4"
+            result = subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-y",
+                 "-i", full, "-map", "0", "-c", "copy",
+                 "-movflags", "+faststart", tmp],
+                timeout=300, capture_output=True)
+            if result.returncode == 0 and os.path.getsize(tmp) > 0:
+                os.replace(tmp, cached)
+                log("remux DLNA prêt :", os.path.basename(full))
+                return cached
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        except Exception as exc:
+            log("remux DLNA impossible :", type(exc).__name__)
+    return full
+
+
+def warm_remux_cache():
+    """Prépare les remux en arrière-plan, mode calme seulement.
+
+    La première lecture DLNA d'un enregistrement fragmenté
+    attendait le remux, une quinzaine de secondes sur la carte :
+    assez pour qu'un lecteur TV abandonne. Le service DLNA ne
+    tourne qu'hors vol, il prépare donc le cache dès son départ.
+    """
+    for rel, _size, _mtime in scan_media():
+        try:
+            dlna_playable_path(os.path.join(MEDIA_DIR, rel))
+        except Exception:
+            pass
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 20
     server_version = "droneviewer-dlna/1.0"
@@ -499,6 +596,7 @@ class Handler(BaseHTTPRequestHandler):
                 or not os.path.isfile(full):
             self._send(404, "not found", "text/plain")
             return
+        full = dlna_playable_path(full)
         size = os.path.getsize(full)
         mime = mimetypes.guess_type(full)[0] or "video/mp4"
         parsed = parse_range(self.headers.get("Range", ""), size)
@@ -512,6 +610,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(length))
         self.send_header("Accept-Ranges", "bytes")
+        self.send_header("transferMode.dlna.org", "Streaming")
+        self.send_header(
+            "contentFeatures.dlna.org",
+            "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS="
+            "01700000000000000000000000000000")
         if code == 206:
             self.send_header("Content-Range",
                              "bytes %d-%d/%d" % (start, end, size))
@@ -611,6 +714,8 @@ def main():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.daemon_threads = True
     log("serving", MEDIA_DIR, "on port", PORT, "as", FRIENDLY)
+    threading.Thread(target=warm_remux_cache, daemon=True,
+                     name="dlna-remux").start()
 
     def stop(signum, frame):
         ssdp.stop()

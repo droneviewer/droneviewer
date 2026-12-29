@@ -226,11 +226,11 @@ sous-titres, avec les modèles cochés dans le bloc, tous cochés par défaut.
 Uniquement quand la carte n’a aucune activité, par exemple la nuit,
 sans flux, spectateur, portail, administration ni surchauffe, un service en
 priorité basse échantillonne quelques images de chaque vidéo et y
-cherche personne, vélo, voiture, moto, avion, bus, train, camion,
-bateau, banc, oiseau, chat, chien, cheval, mouton, vache, et aussi
-les scènes du paysage : maison, château, immeuble, village, église,
-forêt, champ, pré, verger, jardin, parc, lac, rivière, montagne,
-vallée, pont, plage et côte. Les
+cherche tout ce que ses modèles savent remarquer : les 80 classes
+d'objets COCO des modèles PP-PicoDet et les 365 classes de scènes
+Places365, sans liste de mots clés restrictive. Les seuils de score
+et la confirmation sur images voisines restent les garde-fous contre
+le bruit. Les
 mentions retenues, par exemple « [image : un chien, une voiture] »,
 sont fusionnées dans le fichier WebVTT de la vidéo, créé s'il
 n'existait pas, sans écraser les phrases transcrites par les
@@ -279,6 +279,12 @@ puis le modèle et le sujet, par exemple
 `000012.000s-picodet-s-320-une-personne-1.jpg`. Pour une scène
 Places365, la capture est le recadrage central que le modèle a vu.
 Les captures suivent la vidéo en suppression et en rotation FIFO.
+Au plus trois captures par instant, réparties sur toute la durée de
+la vidéo : des sujets nombreux au début ne privent plus la fin de
+ses popups. Dans la galerie de l'administration, le bouton
+**Supprimer l'IA** d'une vidéo retire toutes les mentions image de
+ses sous-titres, ses captures et son état de cycles, en gardant la
+parole transcrite : la post-production repart de zéro pour elle.
 Pendant la lecture dans les galeries publique et d’administration, chaque capture apparaît en popup éphémère au moment où le sujet a été détecté, avec son libellé et son instant, puis disparaît seule après quelques secondes. Un retour en arrière dans la vidéo la rejoue.
 Le bloc règle aussi la finesse
 d'échantillonnage, le silence complet avant reprise, la température

@@ -3,7 +3,7 @@
 
 Une seule source pour les cartes, leur style et leur lecteur : les deux
 galeries ne peuvent plus dériver. L'administration ajoute seulement la
-suppression. Le lecteur garde les contrôles natifs du navigateur, PiP et
+suppression et la purge des sous-titres IA. Le lecteur garde les contrôles natifs du navigateur, PiP et
 Cast compris ; l'envoi par la carte reste un repli.
 """
 import html
@@ -60,6 +60,8 @@ CSS = (
     "border:0;cursor:pointer}"
     ".dv-gallery-actions .gallery-delete{background:transparent;"
     "color:#fca5a5;border:1px solid #7f2d2d;cursor:pointer}"
+    ".dv-gallery-actions .gallery-delete-ai{background:transparent;"
+    "color:#fcd34d;border:1px solid #92600a;cursor:pointer}"
     ".dv-gallery-actions .cast-state{display:block;flex-basis:100%;"
     "margin-top:.5rem;color:#9fb6c9}"
     ".dv-gallery-actions .cast-choice{margin:.3rem .3rem 0 0;"
@@ -339,7 +341,19 @@ def cards_html(media_dir, admin=False, progress=None):
                 % (html.escape(label), percent,
                    html.escape(label, quote=True)))
         delete = ""
+        delete_ai = ""
         if admin:
+            delete_ai = (
+                "<form method='post' action='/media/delete-ai' "
+                "onsubmit=\"return confirm("
+                "'Supprimer les sous-titres et captures générés "
+                "par les modèles IA locaux, et relancer la "
+                "post-production de cette vidéo ?')\">"
+                "<input type='hidden' name='name' value='%s'>"
+                "<input type='hidden' name='_sub' value='galerie'>"
+                "<button class='gallery-delete-ai'>"
+                "Supprimer l'IA</button></form>"
+                % html.escape(name, quote=True))
             delete = (
                 "<form method='post' action='/media/delete' "
                 "onsubmit=\"return confirm("
@@ -374,7 +388,8 @@ def cards_html(media_dir, admin=False, progress=None):
             % (quoted, captures_attr, quoted, track,
                html.escape(name), date,
                st.st_size / 1048576, progress_html, quoted,
-               html.escape(name, quote=True), subtitle_link, delete))
+               html.escape(name, quote=True), subtitle_link,
+               delete_ai + delete))
     if not rows:
         return ("<p class='dv-gallery-empty'>Aucune vidéo "
                 "enregistrée pour le moment.</p>" + SCRIPT)

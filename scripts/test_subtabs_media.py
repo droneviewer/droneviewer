@@ -134,11 +134,14 @@ def test_gallery():
             assert "watchAvailability" in cards
             assert "class='cast-gallery'" in cards
             assert "class='gallery-delete'" in cards
+            assert "class='gallery-delete-ai'" in cards
+            assert "Supprimer l'IA" in cards
+            assert "delete-ai" not in public
             # Hors suppression et indicateur admin, les cartes sont
             # identiques.
             import re
             stripped = re.sub(
-                r"<form method='post' action='/media/delete'.*?</form>",
+                r"<form method='post' action='/media/delete[^']*'.*?</form>",
                 "", cards)
             stripped = re.sub(
                 r"<div class='dv-post-progress'>.*?</div>",

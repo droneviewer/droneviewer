@@ -222,6 +222,28 @@ def test_cast_parsing():
     print("Parsing Cast/DNS : OK")
 
 
+def test_dlna():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        media = os.path.join(tmp, "media")
+        os.makedirs(os.path.join(media, "vol"))
+        open(os.path.join(media, "vol.mp4"), "wb").write(
+            b"\x00\x00\x00\x18ftypisom" + b"moof" + b"x" * 32 + b"mdat")
+        open(os.path.join(media, "vol", "capture.jpg"), "wb").write(b"jpg")
+        old = dlna.MEDIA_DIR
+        dlna.MEDIA_DIR = media
+        try:
+            # Captures de post-production hors liste DLNA.
+            assert [item[0] for item in dlna.scan_media()] == ["vol.mp4"]
+            assert dlna._is_fragmented_mp4(
+                os.path.join(media, "vol.mp4"))
+            item = dlna.didl_item("vol.mp4", 123, "192.0.2.1")
+            assert "DLNA.ORG_OP=01" in item
+        finally:
+            dlna.MEDIA_DIR = old
+    print("DLNA : OK")
+
+
 if __name__ == "__main__":
     test_range()
     test_csrf()
@@ -229,4 +251,5 @@ if __name__ == "__main__":
     test_scan()
     test_recorder()
     test_cast_parsing()
+    test_dlna()
     print("Rationalisation : tests OK.")
