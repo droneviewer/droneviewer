@@ -101,7 +101,7 @@ ln -sf "/usr/share/zoneinfo/$DV_TIMEZONE" /etc/localtime
 printf '%s\n' "$DV_TIMEZONE" > /etc/timezone
 
 # ------------------------------------------------------------- code applicatif
-for f in dvconfig.py certmode.py debugjournal.py statusbar.py transcription.py subtitles.py audio_transcription.py image_analysis.py image-detector-armhf request_origin.py media_hls.py gallery.py manager.py button.py bt_agent.py admin.py portal.py recorder.py relay.py \
+for f in dvconfig.py certmode.py debugjournal.py statusbar.py transcription.py subtitles.py audio_transcription.py image_analysis.py model3d.py image-detector-armhf model3d-helper-armhf request_origin.py media_hls.py gallery.py manager.py button.py bt_agent.py admin.py portal.py recorder.py relay.py \
          demo.py analytics.py dlna.py silence_aac.py updater.py video.sh; do
   install -m 0755 "$APP_FILES/$f" "/usr/local/lib/droneviewer/$f"
 done
@@ -114,6 +114,8 @@ for f in index.html index-minimal.html style.css config.js header.jpg favicon.ic
 done
 install -m 0644 "$APP_FILES/admin/analytics.html" \
   /usr/local/share/droneviewer/admin/analytics.html
+install -m 0644 "$APP_FILES/admin/three.min.js" \
+  /usr/local/share/droneviewer/admin/three.min.js
 # Wiki embarque : documentation lisible hors-ligne dans l'admin.
 for f in "$REPO_DIR"/wiki/*.md; do
   [ -f "$f" ] && install -m 0644 "$f" /usr/local/share/droneviewer/wiki/

@@ -121,6 +121,8 @@ def test_updater():
         os.makedirs(os.path.join(src, "admin"), exist_ok=True)
         open(os.path.join(src, "admin", "analytics.html"),
              "w").write("<html></html>")
+        open(os.path.join(src, "admin", "three.min.js"),
+             "w").write("// three\n")
         open(os.path.join(src, "droneviewer-set-password"),
              "w").write("#!/bin/sh\n")
         os.makedirs(os.path.join(root, "wiki"), exist_ok=True)
@@ -158,6 +160,12 @@ def test_updater():
                 updater.APP_DIR, "droneviewer.conf"))
             assert os.path.isfile(os.path.join(
                 updater.APP_DIR, "updater.py"))
+            assert os.path.isfile(os.path.join(
+                updater.APP_DIR, "model3d.py"))
+            assert os.path.isfile(os.path.join(
+                updater.APP_DIR, "model3d-helper-armhf"))
+            assert os.path.isfile(os.path.join(
+                updater.ADMIN_ASSETS, "three.min.js"))
         finally:
             for name, value in saved.items():
                 setattr(updater, name, value)

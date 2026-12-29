@@ -29,6 +29,21 @@ d'usage réels — voir le processus de release dans le wiki.
   la verbosité choisie.
 
 ### Ajouté
+- Post-production 3D après les sous-titres : en silence complet,
+  vidéos traitées une par une des plus anciennes aux plus
+  récentes, passes reprenables après interruption, disque borné
+  (chantier, modèle, plafond global et réserve), nuage de points
+  PLY consultable en galerie d'administration avec Three.js
+  embarqué hors ligne, barre de progression dédiée, validation,
+  suppression pour recalcul et invalidation sans recalcul.
+  Bouton de purge des sous-titres IA en icône bulle/cerveau barrée.
+  Frontal photogrammétrique frugal : binaire C générique optimisé
+  processeur/NEON (FAST multi-échelle, BRIEF binaire, Hamming),
+  images 640×360 traitées une à une sans stockage du lot, paires
+  décalées, focale jugée aux triangulations, rejet par
+  reprojection, déduplication par voxel ; repli Python pur.
+  GPU Mali-400 écarté faute de calcul général, profondeur IA
+  monoculaire écartée à ce stade pour taille, RAM et relativité.
 - Transcription locale de la bande-son d'origine des vidéos, en
   post-production et en silence complet : modèle français léger
   Vosk téléchargé une fois avec empreinte vérifiée, utilisé hors

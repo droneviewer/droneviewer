@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Post-production 3D : reprise, disque, décisions, galerie."""
+import math
+import os
+import random
+import sys
+import tempfile
+import time
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+sys.path.insert(0, os.path.join(ROOT, "roles", "app", "files"))
+import gallery  # noqa: E402
+import image_analysis as ia  # noqa: E402
+import model3d  # noqa: E402
+
+# Géométrie synthétique : deux caméras, points connus.
+rng = random.Random(7)
+first, second, matches = [], [], []
+yaw = 0.08
+rotation = [[math.cos(yaw), 0, math.sin(yaw)], [0, 1, 0],
+            [-math.sin(yaw), 0, math.cos(yaw)]]
+translation = [-0.4, 0, 0.05]
+focal = model3d.FRAME_WIDTH * 1.15
+for _ in range(180):
+    point = [rng.uniform(-2, 2), rng.uniform(-1, 1),
+             rng.uniform(4, 9)]
+    moved = [sum(rotation[a][k] * point[k] for k in range(3))
+             + translation[a] for a in range(3)]
+    def project(v):
+        return (160 + focal * v[0] / v[2],
+                90 + focal * v[1] / v[2])
+    x1, y1 = project(point)
+    x2, y2 = project(moved)
+    if not (0 < x1 < 320 and 0 < y1 < 180
+            and 0 < x2 < 320 and 0 < y2 < 180):
+        continue
+    descriptor = [rng.uniform(-1, 1) for _ in range(25)]
+    first.append({"x": x1, "y": y1, "d": descriptor,
+                  "c": [200, 100, 50]})
+    second.append({"x": x2, "y": y2, "d": descriptor,
+                   "c": [200, 100, 50]})
+    matches.append([len(first) - 1, len(second) - 1, 0])
+cloud = model3d.pair_geometry(first, second, matches)
+assert len(cloud) > 80, len(cloud)
+assert all(0 < item["p"][2] < 30 for item in cloud)
+
+with tempfile.TemporaryDirectory() as tmp:
+    old_media, old_work = model3d.MEDIA, model3d.WORK_ROOT
+    old_ia_media = ia.MEDIA
+    model3d.MEDIA = tmp
+    model3d.WORK_ROOT = os.path.join(tmp, ".model3d")
+    ia.MEDIA = tmp
+    model3d.MIN_FREE_BYTES = 0
+    try:
+        name = "ancien.mp4"
+        video = os.path.join(tmp, name)
+        open(video, "wb").write(b"video")
+        past = time.time() - 7200
+        os.utime(video, (past, past))
+        entry = {}
+        # Pause avant la première passe : checkpoint conservé.
+        result, reason = model3d.run_one_pass(
+            name, entry, lambda: "administration prioritaire")
+        assert (result, reason) == (
+            "paused", "administration prioritaire")
+        checkpoint = model3d.load_checkpoint(name)
+        assert checkpoint["stage"] == "frames"
+        assert checkpoint["done"] == 0
+        assert entry["model3d"]["percent"] == 0
+        # Reprise : les images déjà là ne sont pas refaites.
+        directory = model3d.work_dir(name)
+        frame = os.path.join(directory, "features-000.json.gz")
+        with open(frame, "wb") as f:
+            f.write(b"P6\n320 180\n255\n" + bytes([120]) * 320 * 180 * 3)
+        stamp = os.path.getmtime(frame)
+        result, _ = model3d.run_one_pass(name, entry, lambda: "")
+        assert result == "running"
+        assert model3d.load_checkpoint(name)["done"] == 1
+        assert os.path.getmtime(frame) == stamp
+        # Décisions : valider, supprimer-recalculer, invalider.
+        model3d.export_ply(
+            name, [([0.0, 0.0, 1.0], [255, 0, 0])] * 100)
+        entry["model3d"] = {"status": "ready", "percent": 100}
+        model3d.apply_action(name, entry, "validate")
+        assert entry["model3d"]["status"] == "validated"
+        assert os.path.isfile(model3d.model_path(name))
+        model3d.apply_action(name, entry, "delete")
+        assert entry["model3d"]["status"] == "waiting"
+        assert not os.path.exists(model3d.model_path(name))
+        assert not os.path.exists(directory)
+        model3d.export_ply(
+            name, [([0.0, 0.0, 1.0], [255, 0, 0])] * 100)
+        model3d.apply_action(name, entry, "invalidate")
+        assert entry["model3d"]["status"] == "invalidated"
+        assert not os.path.exists(model3d.model_path(name))
+        # File : plus ancienne d'abord, sous-titres traités exigés.
+        newer = os.path.join(tmp, "recent.mp4")
+        open(newer, "wb").write(b"video")
+        os.utime(newer, (past + 3600, past + 3600))
+        cfg = {"model3d_postproduction": True,
+               "audio_transcription": False}
+        state = {"version": 2, "videos": {}}
+        assert ia.pending_model3d_task(cfg, state) is None
+        for video_name in (name, "recent.mp4"):
+            stat = os.stat(os.path.join(tmp, video_name))
+            item = ia._video_state(
+                state, ia.video_identity(video_name, stat),
+                video_name, stat)
+            item["treated"] = True
+            item["capture_v2_done"] = True
+        task = ia.pending_model3d_task(cfg, state)
+        assert task["name"] == name, task
+        # Invalidée : jamais recalculée, la suivante passe.
+        stat = os.stat(video)
+        state["videos"][ia.video_identity(name, stat)][
+            "model3d"] = {"status": "invalidated"}
+        task = ia.pending_model3d_task(cfg, state)
+        assert task["name"] == "recent.mp4", task
+        # Galerie admin : deux barres, lien 3D, icône barrée.
+        progress = {name: {
+            "percent": 100, "label": "Sous-titres traités",
+            "model3d": {"percent": 42, "status": "running",
+                        "label": "Modèle 3D : 42 %"}}}
+        cards = gallery.cards_html(tmp, admin=True,
+                                   progress=progress)
+        assert cards.count("<progress") >= 2
+        assert "Modèle 3D : 42 %" in cards
+        assert "/media/model3d/ancien.mp4" in cards
+        assert "Supprimer l'IA</button>" not in cards
+        assert "aria-label='Supprimer les sous-titres IA'" in cards
+        assert "<svg" in cards and "M10 56L56 8" in cards
+        # Restitution : menu labellisé complet.
+        page = model3d.viewer_html(
+            name, {"model3d": {"status": "ready", "points": 100}})
+        for needle in ("three.min.js", "Valider le modèle",
+                       "Supprimer et recalculer",
+                       "Invalider sans recalcul",
+                       "model3d-file/ancien.mp4"):
+            assert needle in page, needle
+    finally:
+        model3d.MEDIA, model3d.WORK_ROOT = old_media, old_work
+        ia.MEDIA = old_ia_media
+
+print("modèle 3D post-production : OK")

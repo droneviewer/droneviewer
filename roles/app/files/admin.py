@@ -4356,6 +4356,7 @@ if(e.persisted)location.reload();}});</script>
 <form method="post" action="/image-postproduction">
 <label><input type="checkbox" name="image_postproduction" value="1"{post_image_checked}> Activer la post-production en silence complet</label><br>
 <label><input type="checkbox" name="audio_transcription" value="1"{post_audio_checked}> Transcrire la bande-son d’origine de chaque vidéo, en français sur la carte</label><br>
+<label><input type="checkbox" name="model3d_postproduction" value="1"{post_model3d_checked}> Après les sous-titres, générer un modèle 3D par vidéo, plus anciennes d’abord, disque borné</label><br>
 <fieldset class="plain-fieldset"><legend>Modèles des cycles</legend>{post_image_model_checkboxes}</fieldset>
 <label>Cycles sans changement avant « traitée » <input name="image_unchanged_cycles" type="number" min="1" max="12" value="{post_unchanged_cycles}"></label><br>
 <label>Échantillonnage <select name="image_sample_scale"><option value="2"{post_sample_light}>Léger — une image deux fois moins souvent</option><option value="1"{post_sample_normal}>Normal</option><option value="0.5"{post_sample_fine}>Fin — une image deux fois plus souvent</option></select></label><br>
@@ -4922,9 +4923,14 @@ def _gallery_postproduction_progress():
         import image_analysis
         rec = load(RECORDING, {})
         state = image_analysis.load_state()
+        import model3d
         for name, stat in gallery.entries(MEDIA):
             progress[name] = image_analysis.postproduction_progress(
                 name, stat, rec, state)
+            identity = image_analysis.video_identity(name, stat)
+            entry = (state.get("videos") or {}).get(identity) or {}
+            progress[name]["model3d"] = model3d.progress(
+                name, entry)
     except Exception:
         for name, _stat in gallery.entries(MEDIA):
             progress[name] = {
@@ -5091,6 +5097,8 @@ def _image_settings(rec):
             rec.get("image_pause_on_spectator", True)),
         "audio_transcription": bool(
             rec.get("audio_transcription", True)),
+        "model3d_postproduction": bool(
+            rec.get("model3d_postproduction", True)),
     }
 
 
@@ -5962,6 +5970,47 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/media":
             self._send(200, gallery_page_html())
             return
+        if path == "/media/three.min.js":
+            asset = os.path.join(
+                os.path.join(CONF.get("DV_SHARE_DIR",
+                         "/usr/local/share/droneviewer"), "admin"),
+                "three.min.js")
+            if not os.path.isfile(asset):
+                asset = os.path.join(
+                    os.path.dirname(os.path.abspath(__file__)),
+                    "admin", "three.min.js")
+            if not os.path.isfile(asset):
+                self._send(404, "absent")
+                return
+            self._send_file(asset,
+                            ctype="application/javascript")
+            return
+        if path.startswith("/media/model3d-file/"):
+            name = os.path.basename(urllib.parse.unquote(path))
+            fp = os.path.join(MEDIA, name[:-4] + ".ply") \
+                if name.endswith(".mp4") else ""
+            if not fp or not os.path.isfile(fp):
+                self._send(404, "absent")
+                return
+            self._send_file(fp, ctype="text/plain; charset=utf-8")
+            return
+        if path.startswith("/media/model3d/"):
+            name = os.path.basename(urllib.parse.unquote(path))
+            if not name.endswith(".mp4") or not os.path.isfile(
+                    os.path.join(MEDIA, name)):
+                self._send(404, "absent")
+                return
+            try:
+                import image_analysis
+                import model3d
+                stat = os.stat(os.path.join(MEDIA, name))
+                state = image_analysis.load_state()
+                entry = (state.get("videos") or {}).get(
+                    image_analysis.video_identity(name, stat)) or {}
+                self._send(200, model3d.viewer_html(name, entry))
+            except Exception:
+                self._send(500, "modèle 3D indisponible")
+            return
         if path.startswith("/media/hls/"):
             name = os.path.basename(urllib.parse.unquote(path))
             if name.endswith(".mp4.m3u8"):
@@ -6293,6 +6342,9 @@ class Handler(BaseHTTPRequestHandler):
             post_image_checked=" checked" if post["enabled"] else "",
             post_audio_checked=(
                 " checked" if post["audio_transcription"] else ""),
+            post_model3d_checked=(
+                " checked" if post["model3d_postproduction"]
+                else ""),
             post_image_model_checkboxes=_image_model_checkboxes(
                 post["post_models"]),
             post_image_status=_image_analysis_status(),
@@ -6702,6 +6754,8 @@ class Handler(BaseHTTPRequestHandler):
                     "image_pause_on_spectator": True,
                     "audio_transcription":
                         get("audio_transcription") == "1",
+                    "model3d_postproduction":
+                        get("model3d_postproduction") == "1",
                 })
                 save(RECORDING, cfg, 0o644)
                 if self._flash_ok:
@@ -6837,6 +6891,39 @@ class Handler(BaseHTTPRequestHandler):
                 self._flash_msg = "Session terminée."
             save(SOCIAL, {"server": cfg.get("server", "")}, 0o600)
             self._flash_msg = "Serveur d'invitations enregistré."
+        elif path == "/media/model3d-action":
+            name = os.path.basename(get("name"))
+            action = get("action")
+            done = False
+            try:
+                import image_analysis
+                import model3d
+                stat = os.stat(os.path.join(MEDIA, name))
+                state = image_analysis.load_state()
+                identity = image_analysis.video_identity(name, stat)
+                entry = image_analysis._video_state(
+                    state, identity, name, stat)
+                model3d.apply_action(name, entry, action)
+                image_analysis.save_state(state)
+                done = True
+            except Exception:
+                pass
+            labels = {
+                "validate": "Modèle 3D validé : ",
+                "delete": "Modèle 3D supprimé, recalcul en file : ",
+                "invalidate": "Modèle 3D invalidé sans recalcul : ",
+            }
+            msg = urllib.parse.quote(
+                labels.get(action, "Modèle 3D : ") + name
+                if done else "Action modèle 3D impossible : " + name)
+            loc = "/media/model3d/%s?flash=%s&msg=%s" % (
+                urllib.parse.quote(name),
+                "ok" if done else "err", msg)
+            self.send_response(303)
+            self.send_header("Location", loc)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         elif path == "/media/delete-ai":
             name = os.path.basename(get("name"))
             done = False
@@ -6882,6 +6969,14 @@ class Handler(BaseHTTPRequestHandler):
                 # meme nom que le fichier sous-titres, sans extension.
                 shutil.rmtree(os.path.join(MEDIA, name[:-4]),
                               ignore_errors=True)
+                try:
+                    os.unlink(os.path.join(
+                        MEDIA, name[:-4] + ".ply"))
+                except OSError:
+                    pass
+                shutil.rmtree(os.path.join(
+                    MEDIA, ".model3d", name[:-4]),
+                    ignore_errors=True)
             msg = urllib.parse.quote(
                 "Vidéo supprimée : " + name if done
                 else "Suppression impossible : " + name)

@@ -149,13 +149,16 @@ def _unlink_sidecar(video_name):
     L'ancien .srt eventuel suit aussi, pour les segments
     enregistres avant le passage a WebVTT."""
     if video_name.endswith(".mp4"):
-        for ext in (".vtt", ".srt"):
+        for ext in (".vtt", ".srt", ".ply"):
             try:
                 os.unlink(os.path.join(MEDIA, video_name[:-4] + ext))
             except OSError:
                 pass
         shutil.rmtree(os.path.join(MEDIA, video_name[:-4]),
                       ignore_errors=True)
+        shutil.rmtree(os.path.join(
+            MEDIA, ".model3d", video_name[:-4]),
+            ignore_errors=True)
 
 
 def _json_file(path):

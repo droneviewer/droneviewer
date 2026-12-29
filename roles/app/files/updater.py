@@ -78,7 +78,7 @@ WIKI_DIR = PREFIX + "/usr/local/share/droneviewer/wiki"
 ADMIN_ASSETS = PREFIX + "/usr/local/share/droneviewer/admin"
 SBIN = PREFIX + "/usr/local/sbin"
 BACKUP_ROOT = PREFIX + "/var/lib/droneviewer"
-APP_FILES = ["dvconfig.py", "certmode.py", "debugjournal.py", "statusbar.py", "transcription.py", "subtitles.py", "audio_transcription.py", "image_analysis.py", "request_origin.py",
+APP_FILES = ["dvconfig.py", "certmode.py", "debugjournal.py", "statusbar.py", "transcription.py", "subtitles.py", "audio_transcription.py", "image_analysis.py", "model3d.py", "request_origin.py",
              "gallery.py", "media_hls.py",
              "manager.py", "button.py", "bt_agent.py", "admin.py",
              "portal.py", "recorder.py", "relay.py", "demo.py",
@@ -86,7 +86,7 @@ APP_FILES = ["dvconfig.py", "certmode.py", "debugjournal.py", "statusbar.py", "t
              "updater.py", "video.sh"]
 PORTAL_FILES = ["index.html", "index-minimal.html", "style.css",
                 "config.js", "header.jpg", "favicon.ico", "attente.mp4"]
-BINARY_FILES = ["image-detector-armhf"]
+BINARY_FILES = ["image-detector-armhf", "model3d-helper-armhf"]
 SERVICES = ["droneviewer-net", "droneviewer-portal",
             "droneviewer-video", "droneviewer-analytics",
             "droneviewer-recorder", "droneviewer-image-analysis",
@@ -533,6 +533,8 @@ def _require_archive(src_files):
         _require_file(os.path.join(src_files, "portal", name))
     _require_file(os.path.join(src_files, "admin",
                                "analytics.html"))
+    _require_file(os.path.join(src_files, "admin",
+                               "three.min.js"))
     _require_file(os.path.join(wiki_src, "Home.md"))
     _require_file(os.path.join(repo_root, "config",
                                "droneviewer.conf"))
@@ -561,6 +563,9 @@ def _install(src_files, version, commit=""):
     _atomic_copy(
         os.path.join(src_files, "admin", "analytics.html"),
         os.path.join(ADMIN_ASSETS, "analytics.html"), 0o644)
+    _atomic_copy(
+        os.path.join(src_files, "admin", "three.min.js"),
+        os.path.join(ADMIN_ASSETS, "three.min.js"), 0o644)
     # Wiki embarque : pages .md et images du dossier wiki/ du depot,
     # pour une documentation complete et lisible hors ligne.
     os.makedirs(WIKI_DIR, exist_ok=True)

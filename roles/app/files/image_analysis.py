@@ -41,6 +41,7 @@ import urllib.request
 
 import audio_transcription
 import dvconfig
+import model3d
 import subtitles
 import transcription
 
@@ -676,6 +677,9 @@ def load_config():
     # post-production seulement : activée par défaut.
     cfg["audio_transcription"] = bool(
         cfg.get("audio_transcription", True))
+    # Modèle 3D après les sous-titres, en veille utile seulement.
+    cfg["model3d_postproduction"] = bool(
+        cfg.get("model3d_postproduction", True))
     cfg["recording_enabled"] = bool(cfg.get("enabled"))
     cfg["recording_subtitles"] = bool(cfg.get("subtitles", True))
     return cfg
@@ -1149,6 +1153,37 @@ def pending_audio_tasks(cfg, state):
     return tasks
 
 
+def pending_model3d_task(cfg, state):
+    """Plus ancienne vidéo candidate au modèle 3D, ou None.
+
+    Seulement quand ses sous-titres sont totalement traités,
+    bande-son comprise, et qu'aucune tâche de sous-titres ne
+    reste dans la file globale : la 3D est la veille utile
+    d'après les sous-titres, jamais avant. Validé et invalidé
+    ne reviennent pas ; échec définitif non plus, jusqu'à une
+    suppression manuelle pour recalculer.
+    """
+    if not cfg.get("model3d_postproduction", True):
+        return None
+    if pending_audio_tasks(cfg, state) or pending_tasks(cfg, state):
+        return None
+    for mtime, name, identity, stat in gallery_videos(state):
+        entry = _video_state(state, identity, name, stat)
+        if not entry.get("treated"):
+            continue
+        if cfg.get("audio_transcription", True) and \
+                (entry.get("audio") or {}).get("status") != "done":
+            continue
+        status = ((entry.get("model3d") or {}).get("status")
+                  or "waiting")
+        if status in ("validated", "invalidated", "failed",
+                      "ready"):
+            continue
+        return {"mtime": mtime, "name": name,
+                "identity": identity}
+    return None
+
+
 def analyse_audio_video(name, cfg, force=False):
     """Transcrit la bande-son d'origine et fusionne ses phrases.
 
@@ -1584,7 +1619,21 @@ def purge_ai_subtitles(name):
     shutil.rmtree(capture_directory(name), ignore_errors=True)
     state = load_state()
     stat = os.stat(video)
-    state.get("videos", {}).pop(video_identity(name, stat), None)
+    old = state.get("videos", {}).pop(
+        video_identity(name, stat), None)
+    # Une décision 3D explicite survit à la purge des
+    # sous-titres : validé reste validé, invalidé ne recalcule
+    # pas. Un modèle non décidé repart avec la post-production.
+    decision = ((old or {}).get("model3d") or {}).get("status")
+    if decision in ("validated", "invalidated"):
+        entry = _video_state(
+            state, video_identity(name, stat), name, stat)
+        entry["model3d"] = old["model3d"]
+    elif decision:
+        try:
+            model3d.apply_action(name, {}, "delete")
+        except Exception:
+            pass
     save_state(state)
     log(name, "sous-titres IA supprimés :", removed,
         "mention(s), captures et cycles effacés")
@@ -2506,11 +2555,53 @@ def main(argv):
             save_state(state)
             continue
         if not tasks:
-            status = _status_for_tasks(tasks, state, cfg)
-            if state.get("status") != status:
-                state["status"] = status
+            task3d = pending_model3d_task(cfg, state)
+            if task3d is None:
+                status = _status_for_tasks(tasks, state, cfg)
+                if state.get("status") != status:
+                    state["status"] = status
+                    save_state(state)
+                time.sleep(15)
+                continue
+            entry = state["videos"][task3d["identity"]]
+            state["status"] = (
+                "post-production 3D : %s" % task3d["name"])
+            state["queue"] = 1
+            save_state(state)
+            try:
+                result, reason = model3d.run_one_pass(
+                    task3d["name"], entry,
+                    lambda: idle_reason(for_start=False))
+            except Exception as e:
+                entry["model3d"] = {
+                    "status": "failed", "percent": 0,
+                    "error": str(e)[:160],
+                    "failed_at": int(time.time())}
+                log("échec modèle 3D", task3d["name"], e)
+                state["status"] = (
+                    "modèle 3D en échec : %s" % task3d["name"])
                 save_state(state)
-            time.sleep(15)
+                time.sleep(60)
+                continue
+            if result == "paused":
+                state["status"] = "en pause : %s" % reason
+            elif result == "blocked":
+                state["status"] = "modèle 3D en pause : %s" % reason
+            elif result == "ready":
+                state["status"] = (
+                    "modèle 3D prêt à valider : %s"
+                    % task3d["name"])
+            else:
+                model = entry.get("model3d") or {}
+                state["status"] = (
+                    "post-production 3D : %s · %d %% · %s"
+                    % (task3d["name"], model.get("percent", 0),
+                       model3d.STAGE_LABELS.get(
+                           model.get("stage"), "calcul")))
+            save_state(state)
+            # Une sous-étape par tour : la boucle revérifie le
+            # silence complet et les sous-titres prioritaires.
+            time.sleep(1)
             continue
         task = tasks[0]
         # Ouvrir le cycle et figer l'empreinte de départ avant de

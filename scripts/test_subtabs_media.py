@@ -135,7 +135,8 @@ def test_gallery():
             assert "class='cast-gallery'" in cards
             assert "class='gallery-delete'" in cards
             assert "class='gallery-delete-ai'" in cards
-            assert "Supprimer l'IA" in cards
+            assert "aria-label='Supprimer les sous-titres IA'" in cards
+            assert "Supprimer l'IA</button>" not in cards
             assert "delete-ai" not in public
             # Hors suppression et indicateur admin, les cartes sont
             # identiques.

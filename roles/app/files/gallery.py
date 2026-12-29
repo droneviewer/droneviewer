@@ -63,7 +63,11 @@ CSS = (
     ".dv-gallery-actions .gallery-delete{background:transparent;"
     "color:#fca5a5;border:1px solid #7f2d2d;cursor:pointer}"
     ".dv-gallery-actions .gallery-delete-ai{background:transparent;"
-    "color:#fcd34d;border:1px solid #92600a;cursor:pointer}"
+    "color:#fcd34d;border:1px solid #92600a;cursor:pointer;"
+    "width:2.75rem;padding:.35rem}"
+    ".dv-gallery-actions .gallery-delete-ai svg{width:1.65rem;"
+    "height:1.65rem;display:block}"
+    ".dv-gallery-actions .model3d-link{background:#14532d}"
     ".dv-gallery-actions .cast-state{display:block;flex-basis:100%;"
     "margin-top:.5rem;color:#9fb6c9}"
     ".dv-gallery-actions .cast-choice{margin:.3rem .3rem 0 0;"
@@ -423,10 +427,34 @@ def cards_html(media_dir, admin=False, progress=None):
                 "aria-label='%s'></progress></div>"
                 % (html.escape(label), percent,
                    html.escape(label, quote=True)))
+            model = item.get("model3d") or {}
+            if model:
+                m_percent = max(
+                    0, min(100, int(model.get("percent", 0))))
+                m_label = model.get("label") or "Modèle 3D"
+                progress_html += (
+                    "<div class='dv-post-progress'>%s"
+                    "<progress max='100' value='%d' "
+                    "aria-label='%s'></progress></div>"
+                    % (html.escape(m_label), m_percent,
+                       html.escape(m_label, quote=True)))
         delete = ""
         delete_ai = ""
         if admin:
-            delete_ai = (
+            # Icône fusion des deux images fournies : bulle de
+            # sous-titres et cerveau-circuit, barrés.
+            delete_ai_icon = (
+                "<svg viewBox='0 0 64 64' aria-hidden='true' "
+                "fill='none' stroke='currentColor' "
+                "stroke-width='3.4' stroke-linecap='round' "
+                "stroke-linejoin='round'>"
+                "<path d='M8 10h34v26H24L12 48V36H8z'/>"
+                "<path d='M15 18h15M36 18h-3M15 26h6M27 26h9'/>"
+                "<path d='M43 22c7-5 15 1 13 9-1 6-7 8-12 6'/>"
+                "<path d='M47 27h.1M52 34h.1M45 38c4 4 10 3 12-2'/>"
+                "<path d='M10 56L56 8' stroke='#f87171' "
+                "stroke-width='4.5'/></svg>")
+            delete_ai = ((
                 "<form method='post' action='/media/delete-ai' "
                 "onsubmit=\"return confirm("
                 "'Supprimer les sous-titres et captures générés "
@@ -434,8 +462,10 @@ def cards_html(media_dir, admin=False, progress=None):
                 "post-production de cette vidéo ?')\">"
                 "<input type='hidden' name='name' value='%s'>"
                 "<input type='hidden' name='_sub' value='galerie'>"
-                "<button class='gallery-delete-ai'>"
-                "Supprimer l'IA</button></form>"
+                "<button class='gallery-delete-ai' "
+                "aria-label='Supprimer les sous-titres IA' "
+                "title='Supprimer les sous-titres IA'>"
+                + delete_ai_icon + "</button></form>")
                 % html.escape(name, quote=True))
             delete = (
                 "<form method='post' action='/media/delete' "
@@ -446,6 +476,16 @@ def cards_html(media_dir, admin=False, progress=None):
                 "<button class='gallery-delete'>"
                 "Supprimer</button></form>"
                 % html.escape(name, quote=True))
+        model_link = ""
+        if admin and progress is not None:
+            model = (progress.get(name) or {}).get("model3d") or {}
+            if model.get("status") in ("ready", "validated",
+                                       "running", "failed",
+                                       "blocked", "invalidated"):
+                model_link = (
+                    "<a class='model3d-link' "
+                    "href='/media/model3d/%s'>Modèle 3D</a>"
+                    % quoted)
         captures = captures_for(media_dir, name)
         captures_attr = (
             " data-captures='%s'" % html.escape(
@@ -473,7 +513,7 @@ def cards_html(media_dir, admin=False, progress=None):
                html.escape(name), date,
                st.st_size / 1048576, progress_html, quoted,
                html.escape(name, quote=True), subtitle_link,
-               delete_ai + delete))
+               model_link + delete_ai + delete))
     if not rows:
         return ("<p class='dv-gallery-empty'>Aucune vidéo "
                 "enregistrée pour le moment.</p>" + SCRIPT)

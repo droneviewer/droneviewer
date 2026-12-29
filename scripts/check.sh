@@ -46,6 +46,7 @@ python3 scripts/test_relay_subtitles.py
 python3 scripts/test_transcription.py
 python3 scripts/test_image_analysis.py
 python3 scripts/test_audio_transcription.py
+python3 scripts/test_model3d.py
 echo "== Transfert debug navigateur et copie lien TV =="
 if command -v node >/dev/null 2>&1; then
     node scripts/test_debug_transfer.mjs
@@ -65,6 +66,11 @@ ansible = open("roles/app/tasks/main.yml").read()
 for name in updater.APP_FILES:
     assert name in install, ("install.sh", name)
     assert name in ansible, ("ansible", name)
+    assert __import__("os").path.isfile(
+        "roles/app/files/" + name), name
+for name in updater.BINARY_FILES:
+    assert name in install, ("install.sh binary", name)
+    assert name in ansible, ("ansible binary", name)
     assert __import__("os").path.isfile(
         "roles/app/files/" + name), name
 for name in updater.PORTAL_FILES:
@@ -111,6 +117,15 @@ for needle in ("droneviewer_go2rtc_port", "droneviewer_rtsp_port",
 print("go2rtc API/RTSP boucle locale, rendu propre : OK")
 PYEOF
 
+echo "== Frontal photogrammétrique C =="
+if command -v gcc >/dev/null 2>&1; then
+    gcc -O2 -Wall -Wextra -fsyntax-only \
+        roles/app/files/model3d-helper.c
+    echo "model3d-helper.c : OK"
+else
+    echo "gcc absent, syntaxe C non vérifiée"
+fi
+
 echo "== Shell =="
 for f in scripts/*.sh roles/app/files/video.sh; do
     sh -n "$f"
@@ -153,13 +168,15 @@ print("droneviewer.conf :", len(dvconfig.CONF), "cles")
 PYEOF
 
 echo "== Aucune URL en dur hors config/droneviewer.conf =="
-# Perimetre : code executable. Documentation exclue (voir
-# scripts/url-exceptions.txt pour les exceptions assumees).
+# Perimetre : code executable du projet. Documentation exclue
+# (voir scripts/url-exceptions.txt) et bibliotheque tierce
+# embarquee telle quelle : three.min.js, restitution 3D locale.
 hits=$(grep -rnE 'https?://|rtmps?://' \
     roles/app/files roles/video server/server.py server/dvconfig.py \
     scripts/install.sh scripts/make-release.sh \
     --include='*.py' --include='*.js' --include='*.html' \
     --include='*.sh' --include='*.yml' --include='*.j2' \
+    --exclude='three.min.js' \
     | grep -v __pycache__ || true)
 if [ -n "$hits" ]; then
   while IFS= read -r line; do

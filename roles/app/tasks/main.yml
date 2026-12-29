@@ -1,7 +1,7 @@
 ---
 - name: Code applicatif
   ansible.builtin.copy: {src: "{{ item }}", dest: "/usr/local/lib/droneviewer/{{ item }}", mode: "0755"}
-  loop: [dvconfig.py, certmode.py, debugjournal.py, statusbar.py, transcription.py, subtitles.py, audio_transcription.py, image_analysis.py, image-detector-armhf, request_origin.py, media_hls.py, gallery.py, manager.py, button.py, bt_agent.py, admin.py, portal.py, recorder.py, relay.py, demo.py, analytics.py, dlna.py, silence_aac.py, updater.py, video.sh]
+  loop: [dvconfig.py, certmode.py, debugjournal.py, statusbar.py, transcription.py, subtitles.py, audio_transcription.py, image_analysis.py, model3d.py, image-detector-armhf, model3d-helper-armhf, request_origin.py, media_hls.py, gallery.py, manager.py, button.py, bt_agent.py, admin.py, portal.py, recorder.py, relay.py, demo.py, analytics.py, dlna.py, silence_aac.py, updater.py, video.sh]
   notify: restart droneviewer
 - name: Configuration unique (URL et parametres, config/droneviewer.conf)
   ansible.builtin.copy: {src: "{{ playbook_dir }}/config/droneviewer.conf", dest: /usr/local/lib/droneviewer/droneviewer.conf, mode: "0644"}
@@ -13,6 +13,8 @@
   loop: [index.html, index-minimal.html, style.css, config.js, header.jpg, favicon.ico, attente.mp4]
 - name: Dashboard analytics
   ansible.builtin.copy: {src: admin/analytics.html, dest: /usr/local/share/droneviewer/admin/analytics.html, mode: "0644"}
+- name: Three.js local, restitution des modeles 3D hors ligne
+  ansible.builtin.copy: {src: admin/three.min.js, dest: /usr/local/share/droneviewer/admin/three.min.js, mode: "0644"}
 - name: Wiki embarque (documentation hors-ligne dans l'admin)
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/wiki/"

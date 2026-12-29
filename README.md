@@ -134,6 +134,7 @@ Le prototype de référence sait notamment :
   uniquement quand la carte n’a aucune activité, en priorité basse, elle transcrit d’abord la bande-son d’origine de chaque vidéo sur la carte, en français et hors ligne, puis analyse les vidéos de la galerie et ajoute
   aux sous-titres les objets et scènes reconnus sur la carte ;
   quand les enrichissements se recouvrent, la priorité est bande-son, commentaires spectateurs, métadonnées, mentions image ;
+  une fois les sous-titres totalement traités, la même veille utile génère ensuite, vidéo par vidéo des plus anciennes aux plus récentes, un nuage de points 3D expérimental consultable dans la galerie d'administration avec Three.js local ; calcul reprenable après interruption, disque borné, modèle à valider, supprimer pour recalculer ou invalider sans recalcul ; le frontal photogrammétrique est un petit binaire C générique optimisé pour le processeur (coins FAST multi-échelle, descripteurs BRIEF binaires, appariements Hamming, NEON sur Cortex-A7, repli Python pur), le GPU Mali-400 OpenGL ES 2.0 sans calcul général n'étant pas utilisable pour cette géométrie et une profondeur monoculaire IA de 80 à 100 Mio étant écartée à ce stade pour la RAM et son caractère seulement relatif ;
   (personne, vélo, voiture, chat, chien, maison, château, immeuble,
   village, forêt, champ…), avec un modèle léger rapide en direct, priorité moindre que les spectateurs, et tous les modèles en post-production, qui n'est pas remplacée ; les arbres et buissons
   sont reconnus au niveau de la scène (forêt, verger, parc, jardin),
