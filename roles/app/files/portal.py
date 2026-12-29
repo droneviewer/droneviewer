@@ -1482,7 +1482,7 @@ class Handler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(
             urllib.parse.urlparse(self.path).query)
         for prefix in ("/media/file/", "/media/download/",
-                       "/media/hls/"):
+                       "/media/hls/", "/media/poster/"):
             if path.startswith(prefix):
                 query["name"] = [urllib.parse.unquote(
                     path[len(prefix):])]
@@ -1539,6 +1539,23 @@ class Handler(BaseHTTPRequestHandler):
                        "text/plain")
             return
         self._send(200, text, "application/vnd.apple.mpegurl")
+
+    def _media_poster(self, query):
+        name = os.path.basename(query.get("name", [""])[0])
+        if name.endswith(".mp4.jpg"):
+            name = name[:-4]
+        poster = gallery.poster_file(self.MEDIA_DIR, name)
+        if not poster:
+            self._send(404, "introuvable", "text/plain")
+            return
+        with open(poster, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _media_file(self, query, head_only=False):
         name = os.path.basename(query.get("name", [""])[0])
@@ -1779,6 +1796,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/capture/"):
             self._media_capture(path)
+            return
+        if path.startswith("/media/poster/"):
+            self._media_poster(self._media_query(path))
             return
         if path == "/media/file" or path.startswith("/media/file/") \
                 or path.startswith("/media/download/"):

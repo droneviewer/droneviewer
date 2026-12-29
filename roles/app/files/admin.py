@@ -5977,6 +5977,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, text,
                        "application/vnd.apple.mpegurl")
             return
+        if path.startswith("/media/poster/"):
+            name = os.path.basename(urllib.parse.unquote(path))
+            if name.endswith(".mp4.jpg"):
+                name = name[:-4]
+            poster = gallery.poster_file(MEDIA, name)
+            if not poster:
+                self._send(404, "absent")
+                return
+            self._send_file(poster, ctype="image/jpeg")
+            return
         if path.startswith("/media/capture/"):
             rest = urllib.parse.unquote(path[len("/media/capture/"):])
             parts = rest.split("/")
@@ -6020,6 +6030,7 @@ class Handler(BaseHTTPRequestHandler):
                            "<div class='dv-gallery-player'>"
                            "<video controls autoplay playsinline "
                            "preload='metadata' "
+                           "poster='/media/poster/" + name + ".jpg' "
                            "data-hls='/media/hls/" + name + ".m3u8'"
                            + captures_attr +
                            " style='width:100vw;height:100vh' "

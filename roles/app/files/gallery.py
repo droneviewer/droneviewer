@@ -10,6 +10,8 @@ import html
 import json
 import os
 import re
+import subprocess
+import threading
 import time
 import urllib.parse
 
@@ -110,7 +112,11 @@ SCRIPT = """<script>
     // et premiere image : apercu lent. La playlist donne duree
     // et segments d'environ une seconde, donc l'apercu demarre
     // sur le premier segment. Sans HLS natif, repli MP4.
-    if (v.canPlayType("application/vnd.apple.mpegurl"))
+    // HLS natif seulement en contexte securise : en HTTP simple,
+    // Chrome Android annonce parfois HLS mais ne montre aucun
+    // apercu. Le MP4 par plages et le poster prennent le relais.
+    if (window.isSecureContext &&
+        v.canPlayType("application/vnd.apple.mpegurl"))
       v.src = v.dataset.hls;
     watchRemote(v);
     v.addEventListener("loadedmetadata", function(){
@@ -272,6 +278,63 @@ CAPTURE_MODELS = (
     "picodet-s-416", "places365-resnet18")
 
 
+_poster_lock = threading.Lock()
+
+
+def poster_file(media_dir, name):
+    """Apercu JPEG d'une video, genere une fois puis en cache.
+
+    L'attribut poster s'affiche en HTTP comme en HTTPS, sans
+    attendre que le navigateur decode la premiere image du MP4
+    fragmente ou de la playlist HLS. Generation paresseuse a la
+    premiere demande, verrouillee, image a une seconde.
+    """
+    name = os.path.basename(name)
+    if not name.endswith(".mp4") or name.endswith(".part.mp4"):
+        return None
+    video = os.path.join(media_dir, name)
+    if not os.path.isfile(video):
+        return None
+    poster = os.path.join(media_dir, ".poster-" + name[:-4] + ".jpg")
+    try:
+        if os.path.getsize(poster) > 0 and \
+                os.path.getmtime(poster) >= os.path.getmtime(video):
+            return poster
+    except OSError:
+        pass
+    with _poster_lock:
+        try:
+            if os.path.getsize(poster) > 0 and \
+                    os.path.getmtime(poster) >= os.path.getmtime(video):
+                return poster
+        except OSError:
+            pass
+        tmp = poster + ".tmp.jpg"
+        for seek in ("1", "0"):
+            try:
+                result = subprocess.run(
+                    ["ffmpeg", "-nostdin", "-v", "error",
+                     "-threads", "1", "-filter_threads", "1",
+                     "-ss", seek, "-i", video, "-frames:v", "1",
+                     "-vf", "scale=min(iw\\,640):-2", "-q:v", "4",
+                     "-y", tmp],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=30)
+            except Exception:
+                return None
+            try:
+                if result.returncode == 0 and os.path.getsize(tmp) > 0:
+                    os.replace(tmp, poster)
+                    return poster
+            except OSError:
+                pass
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    return None
+
+
 def captures_for(media_dir, name):
     """Captures de post-production d'une vidéo, par instant.
 
@@ -372,6 +435,7 @@ def cards_html(media_dir, admin=False, progress=None):
             "<li class='dv-gallery-card'>"
             "<div class='dv-gallery-player'>"
             "<video controls preload='metadata' playsinline "
+            "poster='/media/poster/%s.jpg' "
             "data-hls='/media/hls/%s.m3u8'%s "
             "src='/media/file/%s'>%s</video>"
             "<div class='dv-capture-popups' aria-live='polite'></div>"
@@ -385,7 +449,7 @@ def cards_html(media_dir, admin=False, progress=None):
             "%s%s"
             "<span class='cast-state' aria-live='polite'></span>"
             "</div></div></li>"
-            % (quoted, captures_attr, quoted, track,
+            % (quoted, quoted, captures_attr, quoted, track,
                html.escape(name), date,
                st.st_size / 1048576, progress_html, quoted,
                html.escape(name, quote=True), subtitle_link,

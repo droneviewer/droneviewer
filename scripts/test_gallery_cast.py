@@ -172,6 +172,12 @@ def test_capture_popups():
             ROOT, "roles", "app", "files", "admin.py")).read()
         assert 'path.startswith("/media/capture/")' in source
         assert 'path.startswith("/media/capture/")' in admin_source
+        # Apercu en HTTP comme en HTTPS : poster JPEG en cache,
+        # HLS natif reserve au contexte securise.
+        assert "poster='/media/poster/vol.mp4.jpg'" in public
+        assert "window.isSecureContext" in gallery.SCRIPT
+        assert 'path.startswith("/media/poster/")' in source
+        assert 'path.startswith("/media/poster/")' in admin_source
 
 if __name__ == "__main__":
     test_playlist()
