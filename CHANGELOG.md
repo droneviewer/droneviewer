@@ -29,6 +29,13 @@ d'usage réels — voir le processus de release dans le wiki.
   la verbosité choisie.
 
 ### Ajouté
+- Transcription locale de la bande-son d'origine des vidéos, en
+  post-production et en silence complet : modèle français léger
+  Vosk téléchargé une fois avec empreinte vérifiée, utilisé hors
+  ligne sur la carte, phrases fusionnées dans le WebVTT.
+  Priorités des enrichissements : bande-son d'origine,
+  commentaires spectateurs, métadonnées, mentions des modèles
+  d'IA d'image ; le contexte télétexte reste le fond.
 - Modèle de scènes Places365 ResNet18 en post-production : maison,
   château, immeuble, village, forêt, champ, lac, montagne et autres
   paysages ajoutés aux sous-titres par les mêmes cycles, échantillonnés

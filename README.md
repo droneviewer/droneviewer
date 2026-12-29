@@ -130,9 +130,10 @@ Le prototype de référence sait notamment :
   un spectateur volontaire peut y contribuer en direct par la
   transcription de la parole captée autour du pilote, souvenir
   collectif de la session, encore en balbutiements best efforts ;
-  l’opérateur peut aussi cocher une post-production image locale :
-  uniquement quand la carte n’a aucune activité, en priorité basse, elle analyse les vidéos de la galerie et ajoute
-  aux sous-titres les objets et scènes reconnus sur la carte
+  l’opérateur peut aussi cocher une post-production locale :
+  uniquement quand la carte n’a aucune activité, en priorité basse, elle transcrit d’abord la bande-son d’origine de chaque vidéo sur la carte, en français et hors ligne, puis analyse les vidéos de la galerie et ajoute
+  aux sous-titres les objets et scènes reconnus sur la carte ;
+  quand les enrichissements se recouvrent, la priorité est bande-son, commentaires spectateurs, métadonnées, mentions image ;
   (personne, vélo, voiture, chat, chien, maison, château, immeuble,
   village, forêt, champ…), avec un modèle léger rapide en direct, priorité moindre que les spectateurs, et tous les modèles en post-production, qui n'est pas remplacée ; les arbres et buissons
   sont reconnus au niveau de la scène (forêt, verger, parc, jardin),

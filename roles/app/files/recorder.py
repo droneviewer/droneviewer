@@ -14,8 +14,9 @@ Subtitles follow SD recording: each closed segment gets a
 same-name WebVTT (.vtt) sidecar looping the context known on the board,
 teletext style -- date and clock, place and coordinates when an
 invitation session provides them, stream format, Wi-Fi mode,
-spectators, relay host, temperature. No speech transcription is
-attempted on the board. If the operator also allows it, volunteer
+spectators, relay host, temperature. The original soundtrack is
+transcribed later, in post-production on the board itself. If
+the operator also allows it, volunteer
 spectator browsers transcribe the stream audio track (never their
 microphone) and send final phrases back in bounded batches; all
 transcriptions merge, deduplicated, into this same single WebVTT file,
@@ -31,6 +32,7 @@ import threading
 import time
 
 import dvconfig
+import subtitles
 import transcription
 
 CONF = dvconfig.CONF  # URL/parametres : config/droneviewer.conf
@@ -294,56 +296,34 @@ def _subtitle_pages(ctx, elapsed, duration, written):
 
 
 def build_vtt(ctx, duration, written, spoken=None):
-    """Sous-titre WebVTT unique : phrases transcrites par les
-    navigateurs spectateurs volontaires a leur instant, pages
-    de contexte teletext toutes les 4 secondes dans les
-    silences. Sans transcription, boucle de contexte seule."""
+    """Sous-titre WebVTT unique, priorités des enrichissements.
+
+    Commentaires spectateurs d'abord, mentions image live
+    ensuite, pages de contexte télétexte en fond dans les
+    silences. La bande-son d'origine, transcrite en
+    post-production, passera devant tout le monde à la fusion.
+    """
     duration = max(1.0, float(duration))
     started = ctx["started"]
-    timeline = []
+    cues = []
     for cue in spoken or []:
         begin = max(0.0, cue["start"] - started)
         finish = min(duration, cue["end"] - started)
         if finish > begin:
-            timeline.append((begin, finish, cue["text"], None))
-    timeline.sort()
-    # Pas de chevauchement : une phrase qui commence pendant la
-    # precedente attend sa fin, sans depasser le segment.
-    merged = []
-    for begin, finish, text, _ in timeline:
-        if merged and begin < merged[-1][1]:
-            begin = merged[-1][1]
-            finish = max(finish, min(duration, begin + 1.0))
-        if begin < duration and finish > begin:
-            merged.append((begin, min(duration, finish), text, None))
-    cues = []
-    index = 1
+            cues.append(subtitles.make_cue(
+                begin, finish, cue["text"]))
     elapsed = 0.0
     page_no = 0
-    pos = 0
     while elapsed < duration:
-        if pos < len(merged) and merged[pos][0] <= elapsed + 0.01:
-            begin, finish, text, _ = merged[pos]
-            pos += 1
-            cues.append("%s --> %s %s\n%s\n" % (
-                _vtt_time(elapsed), _vtt_time(finish),
-                VTT_CUE_SETTINGS, text))
-            index += 1
-            elapsed = finish
-            continue
-        next_spoken = merged[pos][0] if pos < len(merged) else duration
-        end = min(duration, elapsed + 4.0, next_spoken)
-        if end <= elapsed:
-            end = min(duration, elapsed + 0.5)
+        end = min(duration, elapsed + 4.0)
         pages = _subtitle_pages(ctx, elapsed, duration, written)
         page = pages[page_no % len(pages)]
         page_no += 1
-        cues.append("%s --> %s %s\n%s\n%s\n" % (
-            _vtt_time(elapsed), _vtt_time(end),
-            VTT_CUE_SETTINGS, page[0], page[1]))
-        index += 1
+        cues.append(subtitles.make_cue(
+            elapsed, end, page[0] + "\n" + page[1],
+            kind="context"))
         elapsed = end
-    return "WEBVTT\n\n" + "\n".join(cues)
+    return subtitles.render_vtt(subtitles.apply_priorities(cues))
 
 
 def write_subtitles(video_path, ctx, duration, written):

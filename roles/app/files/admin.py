@@ -4350,11 +4350,12 @@ if(e.persisted)location.reload();}});</script>
 <button>Enregistrer les réglages</button></form><script>(function(){{var r=document.getElementById("recording-enabled");document.querySelectorAll(".recording-option").forEach(function(e){{e.disabled=!r.checked}});}})();</script>
 <p>SD : {sd_gb} Go, plafond {cap_gb} Go, galerie {media_used} Go. Segment visible à sa fermeture.</p>
 </details>
-<details class="card" style="order:{ord_post}"><summary id="postproduction">Post-production image <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
+<details class="card" style="order:{ord_post}"><summary id="postproduction">Post-production <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Mode-d-emploi-organisateur&quot;);return false">Wiki</a></summary>
 <p>État : <b>{post_image_status}</b></p>
-<p>Le temps sans activité remplace la veille : les modèles cochés, même les plus lents, enrichissent les sous-titres. Toute activité suspend l’analyse ; l’administration reste prioritaire.</p>
+<p>Le temps sans activité remplace la veille : bande-son transcrite sur la carte et modèles cochés, même les plus lents, enrichissent les sous-titres. Toute activité suspend l’analyse ; l’administration reste prioritaire. Priorités : bande-son d’origine, commentaires spectateurs, métadonnées, mentions image.</p>
 <form method="post" action="/image-postproduction">
-<label><input type="checkbox" name="image_postproduction" value="1"{post_image_checked}> Analyser toutes les vidéos par cycles</label><br>
+<label><input type="checkbox" name="image_postproduction" value="1"{post_image_checked}> Activer la post-production en silence complet</label><br>
+<label><input type="checkbox" name="audio_transcription" value="1"{post_audio_checked}> Transcrire la bande-son d’origine de chaque vidéo, en français sur la carte</label><br>
 <fieldset class="plain-fieldset"><legend>Modèles des cycles</legend>{post_image_model_checkboxes}</fieldset>
 <label>Cycles sans changement avant « traitée » <input name="image_unchanged_cycles" type="number" min="1" max="12" value="{post_unchanged_cycles}"></label><br>
 <label>Échantillonnage <select name="image_sample_scale"><option value="2"{post_sample_light}>Léger — une image deux fois moins souvent</option><option value="1"{post_sample_normal}>Normal</option><option value="0.5"{post_sample_fine}>Fin — une image deux fois plus souvent</option></select></label><br>
@@ -5088,6 +5089,8 @@ def _image_settings(rec):
             "image_sample_scale", 1.0, 0.5, 3.0, float),
         "pause_on_spectator": bool(
             rec.get("image_pause_on_spectator", True)),
+        "audio_transcription": bool(
+            rec.get("audio_transcription", True)),
     }
 
 
@@ -6288,6 +6291,8 @@ class Handler(BaseHTTPRequestHandler):
                 " checked" if rec.get("transcription_browser")
                 else ""),
             post_image_checked=" checked" if post["enabled"] else "",
+            post_audio_checked=(
+                " checked" if post["audio_transcription"] else ""),
             post_image_model_checkboxes=_image_model_checkboxes(
                 post["post_models"]),
             post_image_status=_image_analysis_status(),
@@ -6695,6 +6700,8 @@ class Handler(BaseHTTPRequestHandler):
                     "image_max_load": bounded(
                         "image_max_load", 0.35, 0.1, 0.75, float),
                     "image_pause_on_spectator": True,
+                    "audio_transcription":
+                        get("audio_transcription") == "1",
                 })
                 save(RECORDING, cfg, 0o644)
                 if self._flash_ok:

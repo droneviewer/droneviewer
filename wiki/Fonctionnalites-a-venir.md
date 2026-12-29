@@ -347,11 +347,15 @@ les fournit, format du flux et débit moyen, mode Wi-Fi et
 spectateurs, hôte du relais, température au départ. Aucune
 adresse, aucun SSID et aucun identifiant n'y figurent.
 
-La transcription des conversations captées par le micro du
-téléphone n'est pas tentée sur la carte : décoder l'audio et le
-reconnaître demanderait un modèle et un processeur que le direct
-utilise mieux, sur une carte de 512 Mio sans transcodage. Elle
-peut en revanche être déportée chez un spectateur volontaire,
+La bande-son d'origine des vidéos enregistrées est transcrite
+sur la carte, en post-production seulement, quand elle n'a
+aucune activité : modèle français léger Vosk, téléchargé une
+fois avec empreinte vérifiée puis utilisé hors ligne, phrases
+fusionnées dans le WebVTT de la vidéo avec la priorité la plus
+forte, devant les commentaires des spectateurs, les
+métadonnées et les mentions des modèles d'IA d'image. Pendant
+le direct, en revanche, aucune transcription ne tourne sur la
+carte : elle peut être déportée chez un spectateur volontaire,
 si l'opérateur coche l'autorisation dans Enregistrement SD.
 
 Le spectateur compatible voit alors une icône document et micro

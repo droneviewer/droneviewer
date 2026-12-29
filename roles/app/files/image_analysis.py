@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyse d'image locale et post-production des vidéos.
+"""Post-production locale des vidéos : image et bande-son.
 
 La post-production traite toutes les vidéos de la galerie avec tous
 les modèles et toutes leurs déclinaisons, par cycles complets,
@@ -39,7 +39,9 @@ import time
 import unicodedata
 import urllib.request
 
+import audio_transcription
 import dvconfig
+import subtitles
 import transcription
 
 CONF = dvconfig.CONF
@@ -670,6 +672,10 @@ def load_config():
     # permettait de continuer malgré un spectateur est ignoré.
     cfg["image_pause_on_spectator"] = True
     cfg["image_live_enabled"] = bool(cfg.get("image_live_enabled", True))
+    # Bande-son d'origine transcrite sur la carte, en
+    # post-production seulement : activée par défaut.
+    cfg["audio_transcription"] = bool(
+        cfg.get("audio_transcription", True))
     cfg["recording_enabled"] = bool(cfg.get("enabled"))
     cfg["recording_subtitles"] = bool(cfg.get("subtitles", True))
     return cfg
@@ -1026,7 +1032,9 @@ def postproduction_progress(name, stat, cfg=None, state=None):
             entry = candidate
     unchanged = max(0, int(entry.get("unchanged_cycles", 0) or 0))
     completed = max(0, int(entry.get("cycles_completed", 0) or 0))
-    if entry.get("treated"):
+    audio_pending = bool(cfg.get("audio_transcription", True)) \
+        and (entry.get("audio") or {}).get("status") != "done"
+    if entry.get("treated") and not audio_pending:
         return {
             "percent": 100,
             "label": ("Post-production des sous-titres : traitée "
@@ -1044,14 +1052,14 @@ def postproduction_progress(name, stat, cfg=None, state=None):
     fraction = (min(unchanged, target) +
                 (done / len(selected) if selected else 0)) / target
     percent = min(99, int(round(100 * fraction)))
-    return {
-        "percent": percent,
-        "label": ("Post-production des sous-titres : %d %% · "
-                  "cycle %d · %d/%d modèles · %d/%d cycles "
-                  "sans changement"
-                  % (percent, cycle, done, len(selected),
-                     min(unchanged, target), target)),
-    }
+    label = ("Post-production des sous-titres : %d %% · "
+             "cycle %d · %d/%d modèles · %d/%d cycles "
+             "sans changement"
+             % (percent, cycle, done, len(selected),
+                min(unchanged, target), target))
+    if audio_pending:
+        label += " · bande-son à transcrire"
+    return {"percent": percent, "label": label}
 
 
 def pending_tasks(cfg, state):
@@ -1113,6 +1121,68 @@ def pending_videos(cfg, state):
              "%s|%s|cycle-%d" % (task["identity"], task["model_id"],
                                   task["cycle"]))
             for task in pending_tasks(cfg, state)]
+
+
+def pending_audio_tasks(cfg, state):
+    """Vidéos dont la bande-son d'origine reste à transcrire.
+
+    Un seul passage par vidéo, pas de cycle : la bande-son ne
+    change pas d'un échantillonnage à l'autre. Une vidéo déjà
+    traitée par les cycles image repasse ici si sa bande-son
+    n'a jamais été transcrite, sans rouvrir ses cycles. Après
+    trois échecs, on n'insiste plus jusqu'à la purge ou au
+    relancement complet.
+    """
+    if not cfg.get("audio_transcription", True):
+        return []
+    tasks = []
+    for mtime, name, identity, stat in gallery_videos(state):
+        entry = _video_state(state, identity, name, stat)
+        audio = entry.get("audio") or {}
+        if audio.get("status") == "done":
+            continue
+        if int(audio.get("attempts", 0) or 0) >= 3:
+            continue
+        tasks.append({"mtime": mtime, "name": name,
+                      "identity": identity})
+    tasks.sort(key=lambda task: (task["mtime"], task["name"]))
+    return tasks
+
+
+def analyse_audio_video(name, cfg, force=False):
+    """Transcrit la bande-son d'origine et fusionne ses phrases.
+
+    Même garde-fous que les cycles image : silence complet,
+    administration prioritaire par suspension du processus
+    fils, rien d'écrit si le réglage est désactivé en cours de
+    route. Rend le nombre de phrases retenues.
+    """
+    video = os.path.join(MEDIA, name)
+    vtt_path = video[:-4] + ".vtt"
+    watchdog = None if force else _PriorityWatchdog(cfg, ())
+    if watchdog is not None:
+        watchdog.start()
+    try:
+        cues = audio_transcription.transcribe_video(
+            video, watchdog=watchdog)
+    finally:
+        if watchdog is not None:
+            watchdog.close()
+    if not force and not load_config().get("audio_transcription",
+                                           True):
+        raise InterruptedError("transcription bande-son désactivée")
+    existing = read_subtitles(name)
+    merged = merge_audio_cues(existing, cues)
+    if merged != existing:
+        tmp = vtt_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(merged)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, vtt_path)
+    log(name, "bande-son transcrite sur la carte :",
+        len(cues), "phrase(s)")
+    return len(cues)
 
 
 def ensure_current_cycle(state, task, baseline_hash):
@@ -1410,82 +1480,43 @@ def merge_image_cues(vtt_text, cues):
 
     Les mentions image déjà présentes sont conservées et unies aux
     nouvelles, donc les modèles et les cycles s'accumulent sans se
-    dupliquer. Une mention image remplace le contexte télétexte sur
-    son intervalle ; les phrases transcrites sont conservées et
-    gagnent en cas de chevauchement.
+    dupliquer. Les priorités des enrichissements s'appliquent
+    ensuite : bande-son d'origine, commentaires spectateurs,
+    métadonnées ponctuelles, puis mentions image ; le contexte
+    télétexte en boucle reste le fond et s'efface devant tout.
     """
-    blocks = []
     existing_image = []
-    for block in re.split(r"\n\s*\n", vtt_text.strip()):
-        lines = [line for line in block.splitlines() if line.strip()]
-        if not lines or lines[0].startswith("WEBVTT"):
-            continue
-        timing = None
-        for index, line in enumerate(lines):
-            if "-->" in line:
-                timing = index
-                break
-        if timing is None:
-            continue
-        begin_text, finish_text = lines[timing].split("-->", 1)
-        begin = _vtt_seconds(begin_text)
-        finish = _vtt_seconds(finish_text.split()[0])
-        text = "\n".join(lines[timing + 1:])
-        if begin is None or finish is None or finish <= begin:
-            continue
-        if text.startswith("[image :"):
+    kept = []
+    for cue in subtitles.parse_vtt(vtt_text):
+        if cue["kind"] == "image":
             # Mention effondrée d'avant le plafond : son instant
             # réel est perdu, elle est retirée et régénérée par
             # les cycles plutôt qu'affichée sur toute la vidéo.
-            if finish - begin <= COLLAPSED_IMAGE_CUE_SECONDS:
-                existing_image.append([begin, finish, text])
+            if cue["finish"] - cue["begin"] <= \
+                    COLLAPSED_IMAGE_CUE_SECONDS:
+                existing_image.append(
+                    [cue["begin"], cue["finish"], cue["text"]])
             continue
-        blocks.append([begin, finish, text])
-    duration = max([b[1] for b in blocks]
-                   + [c[1] for c in existing_image]
-                   + [c[1] for c in cues] + [1.0])
-    context_starts = ("droneviewer —", "Coordonnées du lieu",
-                      "Flux enregistré", "Wi-Fi cliente",
-                      "point d'accès", "Relais RTMP", "Carte :",
-                      "Session de vol", "lieu de la session")
-    spoken = [b for b in blocks
-              if not b[2].startswith(context_starts)
-              and not b[2].endswith("lieu de la session")]
-    # Les nouvelles mentions qui recouvrent la parole sont écartées
-    # avant l'union, pour ne pas emporter une mention ancienne.
-    fresh = [list(cue) for cue in cues
-             if not any(cue[0] < b[1] and cue[1] > b[0] for b in spoken)]
-    result = []
-    for begin, finish, text in _union_image_cues(existing_image, fresh):
-        begin = max(0.0, begin)
-        finish = min(duration, max(finish, begin + 2.0))
-        if any(begin < b[1] and finish > b[0] for b in spoken):
-            continue
-        result.append([begin, finish, text])
-    for begin, finish, text in blocks:
-        pieces = [[begin, finish]]
-        for cue_begin, cue_finish, _ in result:
-            next_pieces = []
-            for piece_begin, piece_finish in pieces:
-                if cue_finish <= piece_begin or cue_begin >= piece_finish:
-                    next_pieces.append([piece_begin, piece_finish])
-                    continue
-                if cue_begin > piece_begin:
-                    next_pieces.append([piece_begin, cue_begin])
-                if cue_finish < piece_finish:
-                    next_pieces.append([cue_finish, piece_finish])
-            pieces = next_pieces
-        for piece_begin, piece_finish in pieces:
-            if piece_finish - piece_begin >= 0.5:
-                result.append([piece_begin, piece_finish, text])
-    result.sort(key=lambda item: (item[0], item[1]))
-    out = ["WEBVTT", ""]
-    for begin, finish, text in result:
-        out.append("%s --> %s %s" % (
-            _vtt_time(begin), _vtt_time(finish), VTT_CUE_SETTINGS))
-        out.append(text)
-        out.append("")
-    return "\n".join(out)
+        kept.append(cue)
+    fresh = [[float(cue[0]), float(cue[1]), cue[2]] for cue in cues]
+    image_cues = [
+        subtitles.make_cue(begin, finish, text, kind="image")
+        for begin, finish, text in _union_image_cues(
+            existing_image, fresh)]
+    return subtitles.render_vtt(
+        subtitles.apply_priorities(kept + image_cues))
+
+
+def merge_audio_cues(vtt_text, cues):
+    """Fusionne les phrases de la bande-son d'origine.
+
+    Priorité la plus forte : elles découpent commentaires
+    spectateurs, métadonnées, mentions image et contexte sur
+    leur intervalle. Les anciennes phrases de bande-son sont
+    remplacées, jamais dupliquées.
+    """
+    return subtitles.merge_cues(
+        vtt_text, cues, replace_kinds=("audio",))
 
 
 def subtitle_hash(vtt_text):
@@ -1511,10 +1542,12 @@ def read_subtitles(name):
 def purge_ai_subtitles(name):
     """Supprime tout ce que les modèles locaux ont généré.
 
-    Mentions [image : ...] retirées des sous-titres, captures
-    supprimées, état de cycles de la vidéo effacé : la prochaine
-    post-production repart de zéro. Parole transcrite et contexte
-    sont conservés. Rend le nombre de mentions retirées.
+    Mentions [image : ...] et phrases de la bande-son d'origine
+    retirées des sous-titres, captures supprimées, état de la
+    vidéo effacé : la prochaine post-production repart de zéro,
+    bande-son comprise. Commentaires spectateurs, métadonnées
+    et contexte sont conservés. Rend le nombre de mentions
+    retirées.
     """
     name = os.path.basename(name)
     if not name.endswith(".mp4"):
@@ -1534,7 +1567,9 @@ def purge_ai_subtitles(name):
         if timing is None:
             continue
         text = "\n".join(lines[timing + 1:])
-        if text.startswith("[image :"):
+        identifier = lines[timing - 1].strip() if timing else ""
+        if subtitles.classify(text, identifier) in ("image",
+                                                    "audio"):
             removed += 1
             continue
         kept.append("\n".join(lines))
@@ -2344,7 +2379,13 @@ def repair_image_cues(state):
 repair_collapsed_image_cues = repair_image_cues
 
 
-def _status_for_tasks(tasks, state, cfg=None):
+def _status_for_tasks(tasks, state, cfg=None, audio_tasks=()):
+    if audio_tasks:
+        return ("post-production bande-son : %s · %s "
+                "(%d tâche(s) en file)"
+                % (audio_tasks[0]["name"],
+                   audio_transcription.MODEL_LABEL.split(" — ")[0],
+                   len(audio_tasks) + len(tasks)))
     if not tasks:
         treated = sum(1 for entry in state.get("videos", {}).values()
                       if entry.get("treated"))
@@ -2363,6 +2404,13 @@ def _status_for_tasks(tasks, state, cfg=None):
 
 
 def main(argv):
+    if len(argv) >= 3 and argv[1] == "--audio-video":
+        cfg = load_config()
+        cfg["image_postproduction"] = True
+        cfg["audio_transcription"] = True
+        print(analyse_audio_video(
+            os.path.basename(argv[2]), cfg, force=True))
+        return 0
     if len(argv) >= 3 and argv[1] == "--video":
         cfg = load_config()
         cfg["image_analysis"] = True
@@ -2414,8 +2462,49 @@ def main(argv):
                 save_state(state)
             time.sleep(15)
             continue
+        audio_tasks = pending_audio_tasks(cfg, state)
         tasks = pending_tasks(cfg, state)
-        state["queue"] = len(tasks)
+        state["queue"] = len(audio_tasks) + len(tasks)
+        if audio_tasks:
+            audio_task = audio_tasks[0]
+            state["status"] = _status_for_tasks(
+                tasks, state, cfg, audio_tasks)
+            save_state(state)
+            entry = state["videos"][audio_task["identity"]]
+            try:
+                count = analyse_audio_video(audio_task["name"], cfg)
+            except InterruptedError as e:
+                state["status"] = "en pause : %s" % e
+                save_state(state)
+                time.sleep(15)
+                continue
+            except Exception as e:
+                audio = entry.setdefault("audio", {})
+                audio["attempts"] = int(
+                    audio.get("attempts", 0) or 0) + 1
+                audio["error"] = type(e).__name__
+                log("échec bande-son", audio_task["name"],
+                    type(e).__name__, e,
+                    "essai %d/3" % audio["attempts"])
+                state["status"] = (
+                    "échec bande-son sur %s, essai %d/3"
+                    % (audio_task["name"], audio["attempts"]))
+                save_state(state)
+                time.sleep(60)
+                continue
+            entry["audio"] = {
+                "status": "done",
+                "model": audio_transcription.MODEL_ID,
+                "cues": count,
+                "at": int(time.time()),
+            }
+            state["status"] = _status_for_tasks(
+                pending_tasks(cfg, state), state, cfg,
+                pending_audio_tasks(cfg, state))
+            state["queue"] = len(pending_audio_tasks(cfg, state)) \
+                + len(pending_tasks(cfg, state))
+            save_state(state)
+            continue
         if not tasks:
             status = _status_for_tasks(tasks, state, cfg)
             if state.get("status") != status:

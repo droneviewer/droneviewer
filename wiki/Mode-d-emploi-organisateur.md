@@ -213,13 +213,24 @@ le compteur détaillé reste dans le titre de la rubrique Mise à jour. À l'ouv
 
 L’enregistrement SD est décoché par défaut. Le cocher active d’office les sous-titres WebVTT pour chaque segment. Les sous-titres sont placés en bas de l’image, centrés, dans le direct comme dans les galeries.
 
-La **post-production image** a son bloc repliable dédié, juste
+La **post-production** a son bloc repliable dédié, juste
 après **Enregistrement SD**.
 
 Le principe est simple : **la post-production remplace la veille**.
 Quand la carte n’a aucune activité, son temps libre sert à enrichir
 les sous-titres, y compris avec les modèles les plus lents et les
-plus consommateurs. Dès qu’une activité apparaît, elle se suspend ;
+plus consommateurs. Elle transcrit d’abord, sur la carte même,
+la **bande-son d’origine** de chaque vidéo qui en porte une, en
+français, avec le modèle léger Vosk téléchargé une fois puis
+utilisé hors ligne : aucune voix ne part sur le réseau. Les
+phrases reconnues avec assez de confiance rejoignent le fichier
+WebVTT de la vidéo ; sans piste audio ou sans parole sûre, rien
+n’est inventé. La case du bloc permet de couper cette
+transcription. Quand plusieurs enrichissements se recouvrent,
+la priorité est : **bande-son d’origine, commentaires des
+spectateurs, métadonnées, mentions des modèles d’IA d’image**.
+Les pages de contexte télétexte restent le fond qui remplit les
+silences et s’efface devant tout le reste. Dès qu’une activité apparaît, elle se suspend ;
 l’accès à l’administration reste prioritaire et préservé. Elle passe sur toutes les vidéos de la
 galerie, anciennes et importées comprises, y compris celles sans
 sous-titres, avec les modèles cochés dans le bloc, tous cochés par défaut.

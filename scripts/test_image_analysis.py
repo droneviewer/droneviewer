@@ -151,7 +151,8 @@ with tempfile.TemporaryDirectory() as tmp:
     open(path, "wb").write(b"video")
     stat = os.stat(path)
     identity = ia.video_identity("progression.mp4", stat)
-    cfg = {"image_unchanged_cycles": 4}
+    cfg = {"image_unchanged_cycles": 4,
+           "audio_transcription": False}
     progress = ia.postproduction_progress(
         "progression.mp4", stat, cfg, {"videos": {}})
     assert progress["percent"] == 0, progress
@@ -443,7 +444,7 @@ with tempfile.TemporaryDirectory() as tmp:
 admin = open(os.path.join(os.path.dirname(__file__), "..", "roles",
                           "app", "files", "admin.py"),
              encoding="utf-8").read()
-for needle in ('id="postproduction">Post-production image',
+for needle in ('id="postproduction">Post-production',
                'action="/image-postproduction"',
                'name="image_postproduction"',
                'name="image_live_model"',
