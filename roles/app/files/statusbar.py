@@ -439,6 +439,10 @@ def _wifi(board):
              and uplink.get("kind") == "client")
             or (mode == "ap" and uplink.get("kind") == "ig")):
         client_ssid = _clean_ssid(uplink.get("ssid"))
+    elif mode == "client" and board.get("client_ip"):
+        # En cliente seule, le gestionnaire ne remplit pas uplink :
+        # le SSID attache est a la racine de l'etat, avec son IP.
+        client_ssid = _clean_ssid(board.get("ssid"))
     ap_ssid = (_clean_ssid(board.get("ap_ssid"))
                if mode in ("ap", "ap_client") else None)
     signal = None

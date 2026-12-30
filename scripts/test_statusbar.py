@@ -104,6 +104,17 @@ wifi = statusbar._wifi({"mode": "ap_client", "ap_clients": 0,
                                    "attached": False}})
 assert wifi["client_ssid"] is None
 assert "cliente en recherche" in wifi["detail_expanded"]
+# Cliente seule : SSID a la racine de l'etat, uplink vide.
+wifi = statusbar._wifi({"mode": "client", "ssid": "box-maison",
+                        "client_ip": "192.0.2.10",
+                        "uplink": {"kind": None, "ssid": None,
+                                   "attached": False}})
+assert wifi["client_ssid"] == "box-maison"
+assert "cliente de \u00ab box-maison \u00bb" in wifi["detail_expanded"]
+wifi = statusbar._wifi({"mode": "client", "ssid": "box-maison",
+                        "client_ip": None, "uplink": {}})
+assert wifi["client_ssid"] is None
+assert "cliente en recherche" in wifi["detail_expanded"]
 assert "wifi.detail_expanded" in statusbar.script("status.json")
 script = statusbar.script("status.json")
 assert "dvStatusWifiSsid" in script
