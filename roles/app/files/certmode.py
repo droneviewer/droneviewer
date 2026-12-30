@@ -16,7 +16,7 @@ regle le comportement propose, pas l'existence de l'ecoute :
 Les certificats auto-signes sont generes sur la carte au
 demarrage du portail, avant la premiere requete HTTPS, pour les
 noms et adresses connus : nom local, nom du reseau maison, point
-d'acces 192.168.4.1, adresse cliente et nom/adresse Tailscale si detectables.
+d'acces 192.168.4.1, adresse cliente et adresses des interfaces si detectables.
 Chaque nom demande en SNI recoit ensuite son propre certificat,
 coherent avec l'URL appelee ; une adresse IP sans SNI est servie
 selon l'adresse locale visee. Generation bornee en nombre et en
@@ -291,7 +291,7 @@ def _allowed_identity(identity):
     """Identite acceptable pour un certificat auto-signe local.
 
     Aucun nom public : seuls le nom seul, les suffixes locaux
-    probables, le nom Tailscale et les noms explicitement
+    probables et les noms explicitement
     configures par l'operateur sont acceptes. La generation
     dynamique reste bornee plus bas en nombre total et en
     frequence, contre les balayages de noms.
@@ -307,7 +307,7 @@ def _allowed_identity(identity):
     if len(labels) == 1:
         return True
     if identity.endswith((".local", ".home", ".lan", ".box",
-                          ".internal", ".ts.net")):
+                          ".internal")):
         return True
     configured = [_identity(value) for value in _split_conf(
         "DV_CERT_KNOWN_HOSTS", "")]
@@ -322,7 +322,7 @@ def _add_identity(result, value):
 
 
 def _interface_identities(result):
-    """Adresses presentes sur la carte, client, AP et Tailscale."""
+    """Adresses presentes sur la carte, toutes interfaces."""
     try:
         r = subprocess.run(
             ["ip", "-j", "addr", "show", "up"],
@@ -355,20 +355,6 @@ def _state_identities(result):
         _add_identity(result, ig.get("ip", ""))
 
 
-def _tailscale_identities(result):
-    """Nom MagicDNS et adresses Tailscale, si detectables."""
-    try:
-        r = subprocess.run(
-            ["tailscale", "status", "--json"],
-            capture_output=True, text=True, timeout=3)
-        own = (json.loads(r.stdout or "{}") or {}).get("Self") or {}
-    except Exception:
-        return
-    _add_identity(result, own.get("DNSName", ""))
-    for address in own.get("TailscaleIPs", []) or []:
-        _add_identity(result, address)
-
-
 def known_identities():
     """Noms/IP a provisionner d'avance, avant toute requete HTTPS."""
     result = []
@@ -397,7 +383,6 @@ def known_identities():
         _add_identity(result, value)
     _state_identities(result)
     _interface_identities(result)
-    _tailscale_identities(result)
     return result[:32]
 
 

@@ -1,6 +1,6 @@
 """droneviewer Wi-Fi AP/client state machine + LED + BLE name.
 
-Simple rules (Iztoo, 2026-12-17, replacing the idle/force machine):
+Simple rules (2026-12-17, replacing the idle/force machine):
   - boot: scan known SSIDs; if one is seen with sufficient signal,
     join it as client; otherwise start the open AP "droneviewer"
     (192.168.4.1/24, DHCP + captive DNS);
@@ -18,13 +18,13 @@ Simple rules (Iztoo, 2026-12-17, replacing the idle/force machine):
   - safety net only: client Wi-Fi lost for > 30 s -> back to AP;
     failed client switch (no known SSID, association/DHCP failure)
     -> back to AP, clearly logged.
-LED (Iztoo, 2026-12-18 and 2026-12-24): on solid = client
+LED (2026-12-18 and 2026-12-24): on solid = client
 connected, blinking = AP active (or transition), three short
 flashes then one long flash in a loop = AP+client.
 
 Services by mode, applied at each switch (apply_mode_services):
   both modes : portal, video engine, admin, analytics, recorder
-               (all cheap at idle; admin always up, Iztoo 2026-12-17)
+               (all cheap at idle; admin always up, 2026-12-17)
   AP         : hostapd + dnsmasq (manager processes), Bluetooth
                announcement at entry, DLNA up when calm
   client     : wpa_supplicant + dhcpcd (manager processes),
@@ -43,7 +43,7 @@ Field lesson 2026-12-22: a targetless toggle pressed during a failing
 client attempt was lost or inverted, and a single 1 s boot scan that
 saw no BSS at all sent the board to AP next to a -24 dBm Livebox.
 
-Internet Gateway (IG, Iztoo 2026-12-17): at most one known SSID is
+Internet Gateway (IG, 2026-12-17): at most one known SSID is
 flagged "ig": true (phone hotspot, 2.4 GHz mandatory). Boot/client
 scans only consider non-IG (box) SSIDs. In AP mode the manager
 checks for the IG SSID every ~30 s and, as soon as it appears,
@@ -448,7 +448,7 @@ def find_led():
     return os.path.join(base, names[0]) if names else None
 
 
-# One pattern per Wi-Fi mode (Iztoo, 2026-12-24): client = solid
+# One pattern per Wi-Fi mode (2026-12-24): client = solid
 # on, AP = regular blink, AP+client = three short flashes then
 # one long flash, in a loop. Each step is (brightness, seconds).
 LED_PATTERNS = {
@@ -1606,7 +1606,7 @@ def partition_admin(active):
             ble_announce(current_ip(),
                          "client " + (current_ssid or ""))
     # Admin stays up during a stream (tiny idle Python, decided with
-    # Iztoo 2026-12-17); only DLNA is partitioned, and even that can be
+    # 2026-12-17); only DLNA is partitioned, and even that can be
     # force-started from the admin buttons (manual-services.json).
     if active and admin_stopped_for_stream is not True \
             and not manual.get("dlna"):

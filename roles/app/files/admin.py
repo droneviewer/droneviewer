@@ -2210,7 +2210,7 @@ def network_addresses_html(state=None, addr_output=None):
             label = "USB"
         elif re.match(r"(eth|en)\w*$", iface):
             label = "Ethernet"
-        elif iface.startswith(("tailscale", "wg", "tun", "tap")):
+        elif iface.startswith(("wg", "tun", "tap")) or "mesh" in iface:
             label = "VPN"
         else:
             label = iface
@@ -2338,7 +2338,7 @@ li{margin:8px 0}
 def recovery_test_file_html(mode=None, ip=None, bt_share=None,
                             expose_port=None):
     """Fichier de test : aucun mot de passe, liens et IP comme
-    le fichier temporaire, demande d'Iztoo du 2026-12-21."""
+    le fichier temporaire, demande d'du 2026-12-21."""
     return """<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -4124,7 +4124,7 @@ Position exacte</label>
 Position approchée (~500 m)</label><br>
 <label>Lieu nommé<br>
 <input class="wide" type="text" name="place_name" maxlength="80"
-placeholder="ex. plaine de jeux de Marolles"></label><br>
+placeholder="ex. plaine de jeux"></label><br>
 <label>Message ([pseudo], [lieu], [heure], [lien carte] remplacés)<br>
 <textarea class="wide" name="message" rows="4">Objet : session drone à [lieu]
 Vous êtes invité à voler avec [pseudo] à [lieu] à [heure].
@@ -6458,8 +6458,8 @@ class Handler(BaseHTTPRequestHandler):
             geopf_wmts_base=CONF["DV_GEOPF_WMTS_BASE"],
             dgac_link=html.escape(CONF["DV_DGAC_RESTRICTIONS_LINK"], quote=True),
             spaceweather_link=html.escape(CONF["DV_SPACEWEATHER_LINK"], quote=True),
-            map_lat=CONF["DV_SOCIAL_MAP_DEFAULT_LAT"],
-            map_lon=CONF["DV_SOCIAL_MAP_DEFAULT_LON"],
+            map_lat=CONF.get("DV_SOCIAL_MAP_DEFAULT_LAT") or "46.6",
+            map_lon=CONF.get("DV_SOCIAL_MAP_DEFAULT_LON") or "2.5",
             rtmp_ap_url=html.escape(CONF["DV_RTMP_AP_URL"]),
             rtmp_local_url=html.escape(CONF["DV_RTMP_LOCAL_URL"]),
             relay_placeholder=html.escape(

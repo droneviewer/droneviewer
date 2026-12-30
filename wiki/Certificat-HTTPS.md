@@ -6,7 +6,7 @@ certificats auto-signés sont provisionnés d'avance sur la carte
 au démarrage du portail, avant la première requête HTTPS, pour
 les noms et adresses connus : nom seul, noms locaux probables
 en `.local`, `.home`, `.lan`, `.box` et `.internal`, adresse du
-point d'accès, adresse cliente et nom/adresse Tailscale si
+point d'accès, adresse cliente et nom/adresse réseau maillé si
 détectables, sans nom public ni certificat standard. Chaque nom a son propre certificat,
 cohérent avec l'URL appelée : naviguer vers le nom maison ne
 présente plus le certificat du nom local. Le nom demandé par le

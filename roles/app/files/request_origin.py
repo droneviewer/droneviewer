@@ -18,7 +18,7 @@ def normalize_client_ip(value):
     """Adresse cliente lisible, IPv4-mappée ramenée en IPv4.
 
     L'écoute double pile présente les clients IPv4 sous la
-    forme ::ffff:192.168.1.27, et le relais local du portail
+    forme ::ffff:192.168.50.27, et le relais local du portail
     sous ::ffff:127.0.0.1. Sans cette normalisation, la boucle
     locale n'est plus reconnue et l'origine appelée transmise
     par le portail est ignorée.

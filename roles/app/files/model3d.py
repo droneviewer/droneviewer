@@ -63,7 +63,7 @@ MEDIA = CONF["DV_MEDIA_DIR"]
 WORK_ROOT = os.path.join(MEDIA, ".model3d")
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 360
-# Budget d'images calculé depuis la durée, à la demande d'Iztoo
+# Budget d'images calculé depuis la durée de la vidéo.
 # le 2026-12-30, et non plafond figé : environ 3,2 images par
 # seconde de vidéo, soit 384 images et de l'ordre de six heures
 # pour la Bebop de deux minutes. Une vidéo deux fois plus longue
@@ -531,14 +531,23 @@ def _det3(m):
 
 def _extract_frame(video, instant, target):
     tmp = target + ".tmp.ppm"
-    result = subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
-         "-filter_threads", "1", "-ss", "%.3f" % instant,
-         "-i", video, "-frames:v", "1",
-         "-vf", "scale=%d:%d" % (FRAME_WIDTH, FRAME_HEIGHT),
-         "-y", tmp],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        timeout=60)
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
+             "-filter_threads", "1", "-ss", "%.3f" % instant,
+             "-i", video, "-frames:v", "1",
+             "-vf", "scale=%d:%d" % (FRAME_WIDTH, FRAME_HEIGHT),
+             "-y", tmp],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        # Carte lente ou charge voisine : cette candidate est
+        # simplement écartée, le chantier reprend aux suivantes.
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
     if result.returncode != 0 or not os.path.isfile(tmp) \
             or os.path.getsize(tmp) == 0:
         try:
@@ -684,10 +693,13 @@ def _extract_features_xfeat(path, binary_path):
     pad = (480 - FRAME_HEIGHT) // 2
     raw = bytes(pad * FRAME_WIDTH * 3) + bytes(pixels) \
         + bytes(pad * FRAME_WIDTH * 3)
-    result = subprocess.run(
-        [DETECTOR, model, "640", "480", "0.05", "xfeat"],
-        input=raw, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, timeout=180)
+    try:
+        result = subprocess.run(
+            [DETECTOR, model, "640", "480", "0.05", "xfeat"],
+            input=raw, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=180)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     data = result.stdout or b""
     if result.returncode != 0 or len(data) < 10 \
             or data[:6] != b"DV3DX1":
@@ -1268,10 +1280,13 @@ def _run_midas(frame_path):
             src = (src_y * width + src_x) * 3
             dst = ((y + pad) * side + x) * 3
             raw[dst:dst + 3] = pixels[src:src + 3]
-    result = subprocess.run(
-        [DETECTOR, model, "256", "256", "0.5", "midas"],
-        input=bytes(raw), stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, timeout=300)
+    try:
+        result = subprocess.run(
+            [DETECTOR, model, "256", "256", "0.5", "midas"],
+            input=bytes(raw), stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=300)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     data = result.stdout or b""
     if result.returncode != 0 or len(data) < 10 \
             or data[:6] != b"DV3DD1":

@@ -40,7 +40,7 @@ Rien d'autre.
 - **droneviewer-server**, projet parallèle tout aussi ouvert,
   publié avec le projet : il reçoit les invitations, sert la page
   publique des sessions, expire les sessions terminées. Hébergement
-  envisagé : alwaysdata. Le serveur est volontairement minuscule :
+  chez l’hébergeur choisi par l’opérateur. Le serveur est volontairement minuscule :
   pas de démon permanent, une application web classique
   (PHP ou Python + SQLite suffisent), déployable ailleurs en
   quelques minutes par quiconque veut héberger le sien. L'admin
@@ -260,7 +260,7 @@ jamais la publier ni la joindre à un dépôt.**
 Procédure envisagée au déploiement (rien n'est configuré pour
 l'instant, aucun cron réel) :
 
-1. Tâche planifiée chez l'hébergeur (alwaysdata : tâches
+1. Tâche planifiée chez l'hébergeur (tâches
    planifiées / cron), par exemple quotidienne, qui appelle
    l'endpoint avec le jeton admin lu depuis un fichier de
    droits 600, jamais en clair dans la crontab :
@@ -301,3 +301,20 @@ annulée et notifie les participants inscrits ayant accepté :
 « L'opérateur a annulé la session de drone. » Email
 individuel et notification push. La relève IMAP de la boîte
 relève de l'exploitation, le parseur iTIP est dans le serveur.
+
+
+## Configuration personnelle (.env)
+
+Les réglages personnels d'instance et les secrets de tous les
+services — serveur social, SMTP, API mail, boîte du projet,
+formulaire, agenda Infomaniak/kSuite, hCaptcha, Web Push VAPID,
+domaine/certificat, carte, portail, admin, flux, météo et modèles
+IA — se définissent dans un fichier `.env` personnel, jamais
+versionné. Le dépôt ne contient que `.env.example`, sans valeurs :
+copiez-le, remplissez uniquement les lignes utiles, protégez le
+vrai fichier en droits 600. Sur la carte, l'emplacement recommandé
+est `/etc/droneviewer/.env` ; pour le serveur social, `.env` à côté
+de `server.py` ou les variables de l'hébergeur. Les lignes vides
+sont ignorées, l'environnement/.env prime sur les réglages admin
+stockés en base, et les mises à jour n'écrasent jamais le vrai
+`.env`.

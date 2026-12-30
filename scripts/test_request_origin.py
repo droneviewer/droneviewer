@@ -62,13 +62,13 @@ for hostile in (
     assert "evil" not in base["origin"], hostile
 
 # Double pile : clients IPv4 présentés en IPv4-mappé.
-assert ro.normalize_client_ip("::ffff:192.168.1.27") == "192.168.1.27"
+assert ro.normalize_client_ip("::ffff:192.168.50.27") == "192.168.50.27"
 assert ro.normalize_client_ip("::ffff:127.0.0.1") == "127.0.0.1"
 assert ro.is_loopback("::ffff:127.0.0.1")
 assert ro.is_loopback("::1")
-assert not ro.is_loopback("::ffff:192.168.1.27")
-base = ro.called_base("https", "192.168.1.27", 443,
+assert not ro.is_loopback("::ffff:192.168.50.27")
+base = ro.called_base("https", "192.168.50.27", 443,
                       "192.168.4.1", via_portal=True)
-assert base["origin"] == "https://192.168.1.27"
+assert base["origin"] == "https://192.168.50.27"
 
 print("Liens selon URL appelée : OK")

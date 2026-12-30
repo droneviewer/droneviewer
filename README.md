@@ -24,7 +24,7 @@ d’une immersion monoculaire, pas d’une vraie stéréoscopie.
 **21 décembre 2026 — droneviewer est en développement actif, à environ
 70 % du chemin avant la publication de ses premiers builds release.**
 La première release build publique est en préparation, sans date annoncée.
-Page publique du projet : https://droneviewer.alwaysdata.net/
+Page publique du projet : le serveur social configuré par l’opérateur
 
 ## Respect du matériel et des garanties
 
@@ -257,3 +257,20 @@ l'entendez, sans attendre d'approbation de qui que ce soit.
 ---
 
 *DJI et DJI Fly sont des marques de SZ DJI Technology Co., Ltd. droneviewer est un projet indépendant, sans affiliation avec SZ DJI Technology Co., Ltd., et n'est ni approuvé ni parrainé par elle.*
+
+
+## Configuration personnelle (.env)
+
+Les réglages personnels d'instance et les secrets de tous les
+services — serveur social, SMTP, API mail, boîte du projet,
+formulaire, agenda Infomaniak/kSuite, hCaptcha, Web Push VAPID,
+domaine/certificat, carte, portail, admin, flux, météo et modèles
+IA — se définissent dans un fichier `.env` personnel, jamais
+versionné. Le dépôt ne contient que `.env.example`, sans valeurs :
+copiez-le, remplissez uniquement les lignes utiles, protégez le
+vrai fichier en droits 600. Sur la carte, l'emplacement recommandé
+est `/etc/droneviewer/.env` ; pour le serveur social, `.env` à côté
+de `server.py` ou les variables de l'hébergeur. Les lignes vides
+sont ignorées, l'environnement/.env prime sur les réglages admin
+stockés en base, et les mises à jour n'écrasent jamais le vrai
+`.env`.

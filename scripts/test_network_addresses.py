@@ -11,12 +11,12 @@ import portal  # noqa: E402
 
 def test_network_addresses():
     output = """1: lo    inet 127.0.0.1/8 scope host lo
-2: wlan0    inet 192.168.1.27/24 scope global wlan0
+2: wlan0    inet 192.168.50.27/24 scope global wlan0
 3: wlan0ap    inet 192.168.4.1/24 scope global wlan0ap
 4: bnep0    inet 192.168.44.10/24 scope global bnep0
 5: usb0    inet 192.168.7.2/24 scope global usb0
 6: eth0    inet 192.168.1.40/24 scope global eth0
-7: tailscale0    inet 100.64.0.2/32 scope global tailscale0
+7: mesh0    inet 100.64.0.2/32 scope global mesh0
 8: wlan0    inet6 2a01:1234::27/64 scope global dynamic
 """
     state = {"mode": "ap_client",
@@ -24,7 +24,7 @@ def test_network_addresses():
     rendered = admin.network_addresses_html(state, output)
     for label, address in (
             ("Point d’accès", "192.168.4.1"),
-            ("Cliente Wi-Fi", "192.168.1.27"),
+            ("Cliente Wi-Fi", "192.168.50.27"),
             ("Bluetooth", "192.168.44.10"),
             ("USB", "192.168.7.2"),
             ("Ethernet", "192.168.1.40"),

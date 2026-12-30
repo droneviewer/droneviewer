@@ -6,7 +6,7 @@ depending on the DTS revision); RST is a hardware reset and is not
 touched. Semantics (validated by 2026-12-17):
   - short press (< 1 s): unconditional Wi-Fi switch to the next
     mode in the cycle client -> AP -> AP+client -> client
-    (Iztoo, 2026-12-24), no test on AP clients or stream
+    (2026-12-24), no test on AP clients or stream
     activity, via /run/droneviewer/toggle.json. The target is
     decided at press time from state.json so a press during a
     failing attempt cannot be lost or inverted (2026-12-22); a
@@ -128,7 +128,7 @@ def sd_notify(msg):
         pass
 
 
-# Short-press cycle (Iztoo, 2026-12-24): each press moves to the
+# Short-press cycle (2026-12-24): each press moves to the
 # next mode, and after the last one back to the first.
 MODE_CYCLE = ("client", "ap", "ap_client")
 

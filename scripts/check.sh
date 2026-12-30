@@ -53,6 +53,8 @@ if command -v node >/dev/null 2>&1; then
 else
     echo "node absent, transfert debug non teste (node strict en CI)"
 fi
+echo "== Configuration personnelle .env =="
+python3 scripts/test_env_config.py
 echo "== Serveur social (tests) =="
 python3 server/test_server.py
 
@@ -161,9 +163,12 @@ import sys
 sys.path.insert(0, "roles/app/files")
 import dvconfig
 assert len(dvconfig.CONF) >= 50, dvconfig.CONF
-for key in ("DV_GITHUB_REPO_URL", "DV_SOCIAL_SERVER_DEFAULT",
+for key in ("DV_GITHUB_REPO_URL",
             "DV_OSM_TILE_BASE", "DV_ADMIN_PORT", "DV_RTMP_AP_URL"):
     assert dvconfig.CONF.get(key), key
+for key in ("DV_SOCIAL_SERVER_DEFAULT",
+            "DV_SOCIAL_MAP_DEFAULT_LAT", "DV_SOCIAL_MAP_DEFAULT_LON"):
+    assert not dvconfig.CONF.get(key), (key, "reglage personnel versionne")
 print("droneviewer.conf :", len(dvconfig.CONF), "cles")
 PYEOF
 

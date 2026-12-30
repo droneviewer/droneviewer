@@ -197,3 +197,18 @@ with tempfile.TemporaryDirectory() as tmp:
         ia.MEDIA = old_ia_media
 
 print("modèle 3D post-production : OK")
+
+
+# Une extraction ou une inférence trop lente écarte la candidate
+# ou le frontal, sans faire échouer tout le chantier 3D.
+_real_run = model3d.subprocess.run
+def _timeout_run(*args, **kwargs):
+    raise model3d.subprocess.TimeoutExpired(args[0], kwargs.get("timeout"))
+model3d.subprocess.run = _timeout_run
+try:
+    assert model3d._extract_frame("video.mp4", 1.0, "/tmp/dv-frame.ppm") is False
+    with open("/tmp/dv-frame-test.ppm", "wb") as f:
+        f.write(b"P6\n640 360\n255\n" + bytes(640 * 360 * 3))
+    assert model3d._run_midas("/tmp/dv-frame-test.ppm") is None
+finally:
+    model3d.subprocess.run = _real_run

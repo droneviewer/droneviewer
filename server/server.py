@@ -659,10 +659,15 @@ def load_settings(conn):
 
 
 def setting(name, default=""):
-    """Reglage admin du serveur, sinon variable d'environnement."""
-    if _settings_cache.get(name):
-        return _settings_cache[name]
-    return os.environ.get("DRONEVIEWER_" + name.upper(), default)
+    """Environnement/.env d'abord, sinon reglage admin en base.
+
+    Cette priorite permet de garder les secrets hors de SQLite
+    et de ses sauvegardes ; l'admin reste le repli pratique.
+    """
+    value = os.environ.get("DRONEVIEWER_" + name.upper())
+    if value:
+        return value
+    return _settings_cache.get(name) or default
 
 
 def verify_captcha(token):

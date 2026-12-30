@@ -109,6 +109,10 @@ done
 # dans /etc/droneviewer/droneviewer.conf, jamais ecrasees ici.
 install -m 0644 "$REPO_DIR/config/droneviewer.conf" \
   /usr/local/lib/droneviewer/droneviewer.conf
+# Exemple de configuration personnelle, sans valeurs. Le vrai
+# /etc/droneviewer/.env de l'operateur n'est jamais ecrase.
+install -m 0644 "$REPO_DIR/.env.example" \
+  /etc/droneviewer/.env.example
 for f in index.html index-minimal.html style.css config.js header.jpg favicon.ico attente.mp4; do
   install -m 0644 "$APP_FILES/portal/$f" "/usr/local/share/droneviewer/portal/$f"
 done

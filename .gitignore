@@ -8,3 +8,10 @@ __pycache__/
 dist/
 server/*.sqlite3
 android/build/
+
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example

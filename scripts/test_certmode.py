@@ -19,8 +19,8 @@ certmode.CONF.update({
     "DV_CERT_KEY_FILE": tmp + "/cert-key.pem",
     "DV_LOCAL_HOSTNAME": "droneviewer.local",
     "DV_AP_IP": "192.168.4.1",
-    "DV_CERT_KNOWN_HOSTS": "droneviewer,droneviewer.local,droneviewer.home,droneviewer.lan,droneviewer.box,droneviewer.internal,localhost",
-    "DV_CERT_KNOWN_IPS": "192.168.1.23,100.123.209.85",
+    "DV_CERT_KNOWN_HOSTS": "droneviewer,droneviewer.local,droneviewer.home,droneviewer.lan,droneviewer.box,droneviewer.internal,localhost,droneviewer.mesh.internal",
+    "DV_CERT_KNOWN_IPS": "192.168.1.23,100.64.0.2",
     "DV_CERT_MAX_NAMES": "32",
     "DV_CERT_SELF_DAYS": "36500",
     "DV_CERT_RENEW_BEFORE_DAYS": "30",
@@ -28,14 +28,13 @@ certmode.CONF.update({
     "DV_HTTPS_PORT": "443",
 })
 
-# Detection simulee : adresse cliente et nom Tailscale connus
+# Detection simulee : adresse cliente et nom de reseau maillé connus
 # avant la premiere requete, sans toucher la vraie machine.
 certmode._interface_identities = lambda result: None
 certmode._state_identities = lambda result: certmode._add_identity(
     result, "192.168.1.23")
-certmode._tailscale_identities = lambda result: (
-    certmode._add_identity(result, "droneviewer.example.ts.net"),
-    certmode._add_identity(result, "100.123.209.85"))
+certmode._interface_identities = lambda result: (
+    certmode._add_identity(result, "100.64.0.2"))
 
 # Defaut none : HTTPS ecoute quand meme, provisionne d'avance,
 # seul le lien propose depend du choix.
@@ -68,13 +67,13 @@ assert ctx is not None and "provisionné" in state, state
 
 # Un certificat coherent par nom/adresse connu, provisionne
 # avant la premiere requete : home ne doit plus recevoir le
-# certificat de local, client et Tailscale sont couverts.
+# certificat de local, client et reseau maillé sont couverts.
 known = certmode.known_identities()
 for identity in ("droneviewer", "droneviewer.local",
                  "droneviewer.home", "droneviewer.lan",
                  "droneviewer.box", "droneviewer.internal",
                  "192.168.4.1", "192.168.1.23",
-                 "droneviewer.example.ts.net", "100.123.209.85"):
+                 "droneviewer.mesh.internal", "100.64.0.2"):
     assert identity in known, (identity, known)
     pair = certmode._ensure_identity(identity)
     assert pair and certmode._covers(pair[0], identity), identity
@@ -126,9 +125,9 @@ assert fake.context is certmode._context_cache["droneviewer.home"]
 fake = FakeTls("192.168.4.1")
 certmode._sni_callback(fake, None, ctx)
 assert fake.context is certmode._context_cache["192.168.4.1"]
-fake = FakeTls("100.123.209.85")
+fake = FakeTls("100.64.0.2")
 certmode._sni_callback(fake, None, ctx)
-assert fake.context is certmode._context_cache["100.123.209.85"]
+assert fake.context is certmode._context_cache["100.64.0.2"]
 # Nom invalide : aucune generation ; repli sur l'adresse locale
 # visee, deja provisionnee, jamais sur le nom invalide.
 before = certmode._certificate_count()

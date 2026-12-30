@@ -41,7 +41,7 @@ def test_admin_choice_is_current_mode():
 
 def test_button_cycles_modes():
     # Appui court : mode suivant, puis retour au premier
-    # (Iztoo, 2026-12-24).
+    # (2026-12-24).
     assert button.target_for_mode("client") == "ap"
     assert button.target_for_mode("ap") == "ap_client"
     assert button.target_for_mode("ap_client") == "client"

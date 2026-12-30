@@ -182,3 +182,20 @@ en seconde ligne.
 ## Web Bluetooth et Puppeteer, écartés pour la récupération
 
 Web Bluetooth parle au Bluetooth Low Energy en GATT depuis Chrome, en contexte sécurisé, avec sélection manuelle de l appareil. Il ne fait ni association Bluetooth classique, ni envoi de fichier OBEX Object Push vers le téléphone. Puppeteer automatise le sélecteur d appareils Chrome pour tester une application Web Bluetooth, avec un vrai appareil à portée. Utile un jour pour tester une fonction BLE, pas pour pousser le mot de passe temporaire, qui reste en Bluetooth classique côté carte.
+
+
+## Configuration personnelle (.env)
+
+Les réglages personnels d'instance et les secrets de tous les
+services — serveur social, SMTP, API mail, boîte du projet,
+formulaire, agenda Infomaniak/kSuite, hCaptcha, Web Push VAPID,
+domaine/certificat, carte, portail, admin, flux, météo et modèles
+IA — se définissent dans un fichier `.env` personnel, jamais
+versionné. Le dépôt ne contient que `.env.example`, sans valeurs :
+copiez-le, remplissez uniquement les lignes utiles, protégez le
+vrai fichier en droits 600. Sur la carte, l'emplacement recommandé
+est `/etc/droneviewer/.env` ; pour le serveur social, `.env` à côté
+de `server.py` ou les variables de l'hébergeur. Les lignes vides
+sont ignorées, l'environnement/.env prime sur les réglages admin
+stockés en base, et les mises à jour n'écrasent jamais le vrai
+`.env`.

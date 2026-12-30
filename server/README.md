@@ -44,10 +44,10 @@ python3 server.py            # http://127.0.0.1:8899/
 python3 -m unittest test_server -v
 ```
 
-## Déploiement WSGI (type alwaysdata)
+## Déploiement WSGI
 
 L'application WSGI est l'objet `application` de `server.py`.
-Sur alwaysdata : créer un site de type Python WSGI pointant sur
+Chez l’hébergeur : créer un site de type Python WSGI pointant sur
 `server.py`, variable d'environnement `DRONEVIEWER_SERVER_DB`
 vers un chemin inscriptible hors du répertoire servi si possible.
 Aucune dépendance à installer, aucun démon permanent.
@@ -55,7 +55,19 @@ Déployer avec `server.py` : `dvconfig.py` et le fichier unique
 `config/droneviewer.conf` du dépôt, copié à côté de `server.py`
 (toutes les URL et limites du serveur y vivent, aucune en dur).
 
-Variables d'environnement :
+Configuration personnelle : copiez `.env.example` (à la racine
+du dépôt et dans `server/`, sans valeurs) en `.env` à côté de
+`server.py`, ou définissez les mêmes variables chez l'hébergeur.
+Elle couvre tous les services : admin, SMTP, API mail, boîte du
+projet, formulaire, agenda Infomaniak/kSuite, hCaptcha, Web Push
+VAPID, domaine/certificat et toutes les surcharges `DV_*` de la
+carte. Les lignes vides sont ignorées. Une valeur
+d'environnement/.env prime sur les réglages stockés en base :
+les secrets peuvent ainsi rester hors de SQLite et de ses
+sauvegardes. Protégez le vrai `.env` (droits 600), ne le versionnez
+jamais.
+
+Variables principales :
 
 - `DRONEVIEWER_SERVER_DB` : chemin du fichier SQLite
   (défaut : `sessions.sqlite3` à côté de `server.py`) ;
@@ -113,12 +125,13 @@ son agenda : c'est la synchronisation calendrier qui le fait.
 
 ## Administration du serveur
 
-`/admin` : réglages SMTP, API mail et clés VAPID, plus envoi
-d'un email de test. Protégée par le jeton
-`DRONEVIEWER_ADMIN_TOKEN` défini chez l'hébergeur ; sans lui,
-`/admin` répond 503. Les réglages sont stockés en base, les
-secrets ne sont jamais réaffichés (vide = inchangé), et ils
-priment sur les variables d'environnement équivalentes.
+`/admin` : réglages SMTP, API mail, agenda, hCaptcha et clés
+VAPID, plus envoi d'un email de test. Protégée par le jeton
+`DRONEVIEWER_ADMIN_TOKEN` défini chez l'hébergeur ou dans le
+`.env` ; sans lui, `/admin` répond 503. Les réglages saisis ici
+sont stockés en base et les secrets ne sont jamais réaffichés
+(vide = inchangé), mais l'environnement/.env prime : c'est la
+voie recommandée pour les secrets.
 
 ## API
 
@@ -244,6 +257,6 @@ envoyé par email.
   base (API backup sqlite3, nom daté), authentifiée et
   journalisée. Elle contient données personnelles et secrets
   des réglages : à chiffrer avant export. Procédure d'export
-  planifié chez l'hébergeur (cron alwaysdata envisagé, vers
+  planifié chez l'hébergeur (tâche planifiée chez l’hébergeur, vers
   boîte du projet / kDrive) et restauration : wiki, page
   « Social et serveur ». Aucun cron n'est configuré par ce code.

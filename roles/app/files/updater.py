@@ -591,6 +591,12 @@ def _install(src_files, version, commit=""):
     _atomic_copy(
         os.path.join(repo_root, "config", "droneviewer.conf"),
         os.path.join(APP_DIR, "droneviewer.conf"), 0o644)
+    # Exemple .env sans valeurs seulement ; le vrai .env personnel
+    # de l'operateur n'est ni lu, ni copie, ni ecrase.
+    env_example = os.path.join(repo_root, ".env.example")
+    if os.path.isfile(env_example):
+        _atomic_copy(env_example, PREFIX + "/etc/droneviewer/.env.example",
+                     0o644)
     _atomic_copy(
         os.path.join(src_files, "droneviewer-set-password"),
         os.path.join(SBIN, "droneviewer-set-password"), 0o755)
@@ -604,8 +610,9 @@ def _backup():
     dest = os.path.join(BACKUP_ROOT, "backup-%s-%s" % (label, stamp))
     os.makedirs(dest, exist_ok=True)
     if os.path.isdir(APP_DIR):
-        shutil.copytree(APP_DIR, os.path.join(dest, "app"),
-                        dirs_exist_ok=True)
+        shutil.copytree(
+            APP_DIR, os.path.join(dest, "app"), dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(".env", ".env.*"))
     if os.path.isdir(PORTAL_DIR):
         shutil.copytree(PORTAL_DIR, os.path.join(dest, "portal"),
                         dirs_exist_ok=True)
