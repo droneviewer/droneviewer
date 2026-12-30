@@ -52,15 +52,27 @@ MEDIA = CONF["DV_MEDIA_DIR"]
 WORK_ROOT = os.path.join(MEDIA, ".model3d")
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 360
-MAX_FRAMES = 96
+# Plafond relevé à la demande d'Iztoo le 2026-12-30 : jusqu'à
+# 384 images par vidéo, soit quatre fois le plafond initial de
+# 96, pour un traitement de l'ordre de six heures par vidéo en
+# veille utile plutôt qu'une à deux heures. L'échantillonnage
+# monte à quatre images par seconde sur les vidéos courtes pour
+# que le plafond soit réellement atteint dès environ 96 s.
+MAX_FRAMES = 384
+FRAME_INTERVAL = 0.25
 MIN_FRAMES = 12
 MAX_FEATURES = 900
 HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "model3d-helper-armhf")
-PAIR_OFFSETS = (1, 2)
-MAX_POINTS = 30000
-MAX_WORK_BYTES = 24 * 1024 * 1024
-MAX_MODEL_BYTES = 2 * 1024 * 1024
+# Bases temporelles des paires, en secondes : l'échantillonnage
+# plus dense ne doit pas réduire la parallaxe, les décalages en
+# images sont donc recalculés depuis l'espacement réel.
+PAIR_BASELINES = (1.25, 2.5)
+MAX_POINTS = 60000
+# Chantier relevé avec le plafond d'images : les points de
+# 384 images pèsent environ 17 Mio à eux seuls.
+MAX_WORK_BYTES = 64 * 1024 * 1024
+MAX_MODEL_BYTES = 4 * 1024 * 1024
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
 MIN_FREE_BYTES = 1024 * 1024 * 1024
 STAGES = ("frames", "features", "matches", "geometry", "export")
@@ -226,12 +238,37 @@ def frame_times(duration):
     if duration <= 0:
         return [float(i) for i in range(MIN_FRAMES)]
     count = int(max(MIN_FRAMES,
-                    min(MAX_FRAMES, duration / 1.0)))
+                    min(MAX_FRAMES,
+                        duration / FRAME_INTERVAL)))
     if count == 1:
         return [0.0]
     span = max(0.0, duration - 0.5)
     return [round(span * i / (count - 1), 3)
             for i in range(count)]
+
+
+def pair_offsets(times):
+    """Décalages en images pour les bases temporelles visées.
+
+    À 384 images sur une vidéo de deux minutes, l'espacement
+    vaut environ 0,31 s et les décalages 4 et 8 retrouvent les
+    bases de 1,25 s et 2,5 s du plafond initial ; sur une vidéo
+    longue échantillonnée plus lentement, ils redescendent vers
+    1 et 2. La parallaxe par paire reste donc comparable, seul
+    le nombre de paires augmente.
+    """
+    if len(times) < 3:
+        return (1,)
+    spacing = (times[-1] - times[0]) / (len(times) - 1)
+    if spacing <= 0:
+        return (1, 2)
+    offsets = []
+    for baseline in PAIR_BASELINES:
+        offset = max(1, int(round(baseline / spacing)))
+        offset = min(offset, len(times) - 1)
+        if offset not in offsets:
+            offsets.append(offset)
+    return tuple(offsets)
 
 
 # --- Petite algèbre linéaire, lisible et sans dépendance ---
@@ -826,7 +863,7 @@ def run_one_pass(name, entry, should_stop):
         }
     times = checkpoint["times"]
     count = len(times)
-    pairs = [(i, offset) for offset in PAIR_OFFSETS
+    pairs = [(i, offset) for offset in pair_offsets(times)
              for i in range(count - offset)]
     stage = checkpoint.get("stage", "frames")
     done = int(checkpoint.get("done", 0))

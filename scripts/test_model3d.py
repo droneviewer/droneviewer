@@ -44,6 +44,18 @@ cloud = model3d.pair_geometry(first, second, matches)
 assert len(cloud) > 80, len(cloud)
 assert all(0 < item["p"][2] < 30 for item in cloud)
 
+# Plafond d'images relevé : 384 images, quatre par seconde sur
+# les vidéos courtes, bases temporelles des paires préservées.
+assert model3d.MAX_FRAMES == 384
+times = model3d.frame_times(120)
+assert len(times) == 384, len(times)
+assert model3d.pair_offsets(times) == (4, 8)
+assert len(model3d.frame_times(30)) == 120
+assert model3d.pair_offsets(model3d.frame_times(600)) == (1, 2)
+assert model3d.MAX_WORK_BYTES >= 64 * 1024 * 1024
+assert model3d.MAX_POINTS == 60000
+assert model3d.MAX_MODEL_BYTES >= 4 * 1024 * 1024
+
 with tempfile.TemporaryDirectory() as tmp:
     old_media, old_work = model3d.MEDIA, model3d.WORK_ROOT
     old_ia_media = ia.MEDIA
