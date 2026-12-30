@@ -282,7 +282,7 @@ assert ia.THRESHOLD >= 0.55 and ia.STRONG >= 0.85
 # Mention effondrée héritée : retirée à la fusion, pas affichée
 # sur toute la vidéo.
 collapsed = ("WEBVTT\n\n00:00:00.000 --> 00:02:00.000 "
-             "line:92% position:50% align:center\n"
+             "line:-1 position:50% align:center\n"
              "[image : une personne, un bateau]\n")
 assert "bateau" not in ia.merge_image_cues(collapsed, [])
 # Plafond de cycles : au triple du nombre demandé, traitée même
@@ -323,7 +323,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for step in range(41):
             begin = step * 0.25
             verbose.append(
-                "%s --> %s line:92%% position:50%% align:center"
+                "%s --> %s line:-1 position:50%% align:center"
                 % (ia._vtt_time(begin), ia._vtt_time(begin + 16)))
             verbose.append("[image : une personne, une voiture]")
             verbose.append("")
@@ -395,7 +395,7 @@ assert "On décolle maintenant" in merged
 assert "Flux enregistré" in merged
 again = ia.merge_image_cues(merged, [(0, 4, "[image : un chien]")])
 assert again.count("[image : un chien]") == 1
-assert all(line.endswith("line:92% position:50% align:center")
+assert all(line.endswith("line:-1 position:50% align:center")
            for line in merged.splitlines() if " --> " in line)
 # Union entre modèles et cycles : rien ne s'efface, les mentions qui
 # se recouvrent fusionnent avec l'union des étiquettes.

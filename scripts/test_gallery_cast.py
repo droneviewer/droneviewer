@@ -148,8 +148,8 @@ def test_capture_popups():
     with tempfile.TemporaryDirectory() as tmp:
         fragmented_mp4(os.path.join(tmp, "vol.mp4"))
         os.makedirs(os.path.join(tmp, "vol"))
-        for name in ("000012.000s-picodet-s-320-une-personne-1.jpg",
-                     "000004.500s-places365-resnet18-une-maison-1.jpg",
+        for name in ("000012.000s-picodet-s-320-une-personne-9960836e83.jpg",
+                     "000004.500s-places365-resnet18-une-maison-a4e4b92ab1.jpg",
                      "autre.jpg"):
             with open(os.path.join(tmp, "vol", name), "wb") as f:
                 f.write(b"jpeg")
@@ -175,6 +175,14 @@ def test_capture_popups():
             ROOT, "roles", "app", "files", "admin.py")).read()
         assert 'path.startswith("/media/capture/")' in source
         assert 'path.startswith("/media/capture/")' in admin_source
+        # Suffixe hash hexadécimal accepté par les deux routes,
+        # via la règle partagée ; traversée toujours refusée.
+        assert gallery.is_capture_filename(
+            "000004.000s-picodet-s-416-une-voiture-9960836e83.jpg")
+        assert not gallery.is_capture_filename("../secret.jpg")
+        assert "gallery.is_capture_filename(filename)" in source
+        assert "gallery.is_capture_filename(filename)" in admin_source
+        assert "img.onerror" in gallery.SCRIPT
         # Apercu en HTTP comme en HTTPS : poster JPEG en cache,
         # HLS natif reserve au contexte securise.
         assert "poster='/media/poster/vol.mp4.jpg'" in public

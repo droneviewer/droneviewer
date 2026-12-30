@@ -66,10 +66,10 @@ spoken = [{"start": started + 10, "end": started + 14,
            "text": "On décolle maintenant"}]
 vtt = recorder.build_vtt(ctx, 30, 1000, spoken)
 assert ("00:00:10.000 --> 00:00:14.000 "
-        "line:92% position:50% align:center\n"
+        "line:-1 position:50% align:center\n"
         "On décolle maintenant") in vtt
 portal_py = open("roles/app/files/portal.py", encoding="utf-8").read()
-assert portal_py.count("line:92%") >= 2
+assert portal_py.count("line:-1") >= 2
 assert "droneviewer — 26/12/2026" in vtt
 assert vtt.count("-->") >= 5
 assert "On décolle" not in recorder.build_vtt(ctx, 30, 1000)

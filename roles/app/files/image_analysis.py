@@ -1438,7 +1438,7 @@ def fuse(samples, interval, class_labels=None, strong=STRONG):
     return cues
 
 
-VTT_CUE_SETTINGS = "line:92% position:50% align:center"
+VTT_CUE_SETTINGS = "line:-1 position:50% align:center"
 
 
 def _vtt_seconds(text):

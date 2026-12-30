@@ -1462,12 +1462,12 @@ class Handler(BaseHTTPRequestHandler):
                     return "%02d:%02d:%02d.%03d" % (
                         int(sec) // 3600, (int(sec) // 60) % 60,
                         int(sec) % 60, int(round((sec % 1) * 1000)) % 1000)
-                cues.append("%s --> %s line:92%% position:50%% align:center\n%s\n" % (
+                cues.append("%s --> %s line:-1 position:50%% align:center\n%s\n" % (
                     _t(begin), _t(finish), cue["text"]))
         except Exception:
             cues = []
         if not cues:
-            cues.append("00:00:00.000 --> 00:02:00.000 line:92% position:50% align:center\n"
+            cues.append("00:00:00.000 --> 00:02:00.000 line:-1 position:50% align:center\n"
                         "droneviewer — direct\n")
         self._send(200, "WEBVTT\n\n" + "\n".join(cues),
                    "text/vtt; charset=utf-8")
@@ -1634,8 +1634,7 @@ class Handler(BaseHTTPRequestHandler):
         stem, filename = parts
         if stem != os.path.basename(stem) or \
                 filename != os.path.basename(filename) or \
-                not re.fullmatch(r"\d+\.\d+s-[a-z0-9-]+-\d+\.jpg",
-                                 filename):
+                not gallery.is_capture_filename(filename):
             self._send(404, "introuvable", "text/plain")
             return
         full = os.path.join(self.MEDIA_DIR, stem, filename)

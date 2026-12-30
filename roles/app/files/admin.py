@@ -6069,8 +6069,7 @@ class Handler(BaseHTTPRequestHandler):
             fp = os.path.join(MEDIA, stem, filename)
             if stem != os.path.basename(stem) or \
                     filename != os.path.basename(filename) or \
-                    not re.fullmatch(
-                        r"\d+\.\d+s-[a-z0-9-]+-\d+\.jpg", filename) or \
+                    not gallery.is_capture_filename(filename) or \
                     not os.path.isfile(fp):
                 self._send(404, "absent")
                 return

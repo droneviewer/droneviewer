@@ -16,6 +16,17 @@ import time
 import urllib.parse
 
 
+# Nom d'une capture : instant, modèle, sujet, puis identifiant
+# hexadécimal court. Les routes portail et admin partagent cette
+# règle, sinon elles rejettent les captures réellement produites.
+CAPTURE_FILENAME_RE = re.compile(
+    r"\d+\.\d+s-[a-z0-9-]+-[a-z0-9]+\.jpg")
+
+
+def is_capture_filename(filename):
+    return bool(CAPTURE_FILENAME_RE.fullmatch(str(filename or "")))
+
+
 CSS = (
     ".dv-gallery-grid{display:grid;grid-template-columns:"
     "repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:1rem;"
@@ -159,6 +170,10 @@ SCRIPT = """<script>
       var figure = document.createElement("figure");
       figure.className = "dv-capture-popup";
       var img = document.createElement("img");
+      img.onerror = function(){
+        if (figure.parentElement === box)
+          box.removeChild(figure);
+      };
       img.src = mediaBase + "/capture/" + capture.src;
       img.alt = captureLabel(capture);
       var caption = document.createElement("figcaption");
@@ -374,7 +389,8 @@ def captures_for(media_dir, name):
         return []
     captures = []
     for filename in files:
-        match = re.match(r"^(\d+\.\d+)s-(.+)-(\d+)\.jpg$", filename)
+        match = re.match(
+            r"^(\d+\.\d+)s-(.+)-([a-z0-9]+)\.jpg$", filename)
         if not match:
             continue
         slug = match.group(2)

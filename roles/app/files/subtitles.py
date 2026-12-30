@@ -25,7 +25,10 @@ les pages de contexte connues du fond télétexte.
 """
 import re
 
-CUE_SETTINGS = "line:92% position:50% align:center"
+# Dernière ligne de l'image, centrée. Pas de pourcentage :
+# line:92% désactive l'alignement sur les lignes et certains
+# navigateurs rendent alors la cue au milieu ou la rognent.
+CUE_SETTINGS = "line:-1 position:50% align:center"
 
 # Rang de priorité : plus petit = plus fort.
 PRIORITIES = {

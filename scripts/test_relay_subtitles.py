@@ -91,8 +91,8 @@ ctx = {
 }
 vtt = recorder.build_vtt(ctx, 120, 45_000_000)
 assert vtt.startswith("WEBVTT\n\n00:00:00.000 --> 00:00:04.000 "
-                      "line:92% position:50% align:center\n")
-assert all(line.endswith("line:92% position:50% align:center")
+                      "line:-1 position:50% align:center\n")
+assert all(line.endswith("line:-1 position:50% align:center")
            for line in vtt.splitlines() if " --> " in line)
 assert "25/12/2026" in vtt and "Heure 12:00:00" in vtt
 assert "plaine de jeux" in vtt and "avec pilote" in vtt
@@ -103,10 +103,10 @@ assert "a.rtmp.youtube.com" in vtt
 assert "42.0 °C" in vtt
 # La boucle revient a la premiere page et couvre tout le segment.
 assert vtt.count("droneviewer —") >= 4
-assert "00:01:56.000 --> 00:02:00.000 line:92%" in vtt
+assert "00:01:56.000 --> 00:02:00.000 line:-1" in vtt
 # Segment court ferme tot : duree reelle, pas nominale.
 short = recorder.build_vtt(ctx, 9, 1_000_000)
-assert "00:00:08.000 --> 00:00:09.000 line:92%" in short
+assert "00:00:08.000 --> 00:00:09.000 line:-1" in short
 assert "00:00:12,000" not in short
 # Sans session : coordonnees dites non renseignees, rien invente.
 ctx2 = dict(ctx, place="", pseudo="", lat=None, lon=None)
