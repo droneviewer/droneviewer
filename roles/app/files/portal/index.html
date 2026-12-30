@@ -138,7 +138,7 @@ window.__dvDebugClientId = "c" + Math.random().toString(36).slice(2, 12);
   <span class="dv-status-item" id="dvStatusBt" title="Bluetooth">
    <span class="dv-status-icon" aria-hidden="true"><svg class="dv-bt-icon" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v26M12 3l8 7-8 6 8 6-8 7M12 16L4 9m8 7l-8 7"/></svg></span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusWifi" title="Wi-Fi">
-   <span class="dv-status-icon" aria-hidden="true"><svg class="dv-wifi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 10a13 13 0 0 1 18 0"/><path d="M6.5 13.5a8.5 8.5 0 0 1 11 0"/><path d="M9.8 17a4 4 0 0 1 4.4 0"/><circle cx="12" cy="20" r="1.8" fill="currentColor" stroke="none"/></svg></span><span>—</span></span>
+   <span class="dv-status-icon" aria-hidden="true"><svg class="dv-wifi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 10a13 13 0 0 1 18 0"/><path d="M6.5 13.5a8.5 8.5 0 0 1 11 0"/><path d="M9.8 17a4 4 0 0 1 4.4 0"/><circle cx="12" cy="20" r="1.8" fill="currentColor" stroke="none"/></svg></span><span class="dv-status-ssid" id="dvStatusWifiSsid" hidden></span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusBattery"
    title="Batterie non mesurée">
    <span class="dv-status-icon" aria-hidden="true"><svg class="dv-battery-icon" viewBox="0 0 28 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="5" width="17" height="6" rx="1.5" fill="currentColor"/><path d="M25.5 6v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polygon points="13,4 9.5,9 12.3,9 11,12 15.5,7.2 12.7,7.2" fill="#0b1118"/></svg></span><span>—</span></span>
@@ -2131,8 +2131,13 @@ var bt=d.bluetooth||{};set('dvStatusBt',
 bt.percent===null||bt.percent===undefined?
 (bt.compact||(bt.active?'prêt':'off')):pct(bt.percent),
 'Bluetooth '+(bt.detail||''),!bt.active);
-var wifi=d.wifi||{};set('dvStatusWifi',pct(wifi.percent),
-'Wi-Fi '+(wifi.detail||''),!wifi.mode);
+var wifi=d.wifi||{};var wifiSsid=(wifi.mode==='client'||
+wifi.mode==='ap_client')?wifi.client_ssid:null;
+var ssidEl=document.getElementById('dvStatusWifiSsid');
+if(ssidEl){ssidEl.textContent=wifiSsid||'';ssidEl.hidden=!wifiSsid;}
+set('dvStatusWifi',pct(wifi.percent),
+'Wi-Fi '+(wifiSsid?'cliente de \u00ab '+wifiSsid+' \u00bb, ':'')+
+(wifi.detail||''),!wifi.mode);
 var bat=d.battery||{};set('dvStatusBattery',pct(bat.percent),
 'Batterie '+(bat.detail||'non mesurée'),!bat.measured);
 detail('dvDetailCpu',pct(d.cpu_percent)+' utilisé');

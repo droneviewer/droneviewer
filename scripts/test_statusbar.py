@@ -72,7 +72,7 @@ finally:
     statusbar._bluetooth_rssi = saved_rssi
 assert "_state" not in str(statusbar.payload().get("bluetooth", {}))
 
-# SSID seulement dans le detail deplie, selon le mode et
+# SSID en barre compacte (client/combine) et detail, selon le mode et
 # seulement pour un lien client reellement attache.
 wifi = statusbar._wifi({"mode": "ap_client", "ap_clients": 3,
                         "ap_ssid": "droneviewer",
@@ -105,6 +105,13 @@ wifi = statusbar._wifi({"mode": "ap_client", "ap_clients": 0,
 assert wifi["client_ssid"] is None
 assert "cliente en recherche" in wifi["detail_expanded"]
 assert "wifi.detail_expanded" in statusbar.script("status.json")
+script = statusbar.script("status.json")
+assert "dvStatusWifiSsid" in script
+assert "wifi.mode==='client'" in script
+assert "wifi.mode==='ap_client'" in script
+assert "wifi.client_ssid" in script
+assert "dv-status-ssid" in statusbar.CSS
+assert 'id="dvStatusWifiSsid"' in statusbar.HTML
 assert "wifi.detail_expanded" in open(
     "roles/app/files/portal/index.html").read()
 

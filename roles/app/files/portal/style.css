@@ -233,6 +233,8 @@ transform:translateY(-100%)}
 .dv-cpu-icon,.dv-ram-icon,.dv-load-icon,.dv-disk-icon{width:1.08rem;height:1.08rem;display:block;flex:none}
 .dv-status-tile .dv-cpu-icon,.dv-status-tile .dv-ram-icon,.dv-status-tile .dv-load-icon,.dv-status-tile .dv-disk-icon{width:1.75rem;height:1.75rem}
 .dv-wifi-icon{width:1.15rem;height:1.15rem;display:block;flex:none}
+.dv-status-ssid{max-width:7rem;overflow:hidden;text-overflow:ellipsis}
+.dv-status-ssid[hidden]{display:none!important}
 .dv-battery-icon{width:1.45rem;height:.85rem;display:block;flex:none}
 .dv-status-tile .dv-wifi-icon{width:1.8rem;height:1.8rem}
 .dv-status-tile .dv-battery-icon{width:2.2rem;height:1.3rem}
@@ -277,7 +279,7 @@ background:none;color:inherit;font:inherit;cursor:pointer}
 @media(max-width:430px){.dv-statusbar{gap:.3rem;
 padding-right:max(.42rem,env(safe-area-inset-right));
 padding-left:max(.42rem,env(safe-area-inset-left));
-font-size:.74rem}.dv-status-side{gap:.3rem}}
+font-size:.74rem}.dv-status-side{gap:.3rem}.dv-status-ssid{max-width:4.2rem}}
 
 /* Barre de statut : plaquee bord a bord en haut, controles dessous.
    Masquee en SBS et au repos comme les autres commandes. */
