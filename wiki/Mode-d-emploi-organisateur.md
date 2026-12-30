@@ -226,7 +226,7 @@ utilisé hors ligne : aucune voix ne part sur le réseau. Les
 phrases reconnues avec assez de confiance rejoignent le fichier
 WebVTT de la vidéo ; sans piste audio ou sans parole sûre, rien
 n’est inventé. La case du bloc permet de couper cette
-transcription. Quand plusieurs enrichissements se recouvrent,
+transcription. Vérifiée sur un enregistrement réel le 30 décembre 2026, la transcription est approximative, avec des mots parfois déformés, mais acceptable pour suivre la bande-son. Quand plusieurs enrichissements se recouvrent,
 la priorité est : **bande-son d’origine, commentaires des
 spectateurs, métadonnées, mentions des modèles d’IA d’image**.
 Les pages de contexte télétexte restent le fond qui remplit les
