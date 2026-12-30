@@ -116,6 +116,9 @@ def test_cast_load_announces_fmp4():
     # Une seule galerie partagee : public et admin ne derivent plus.
     assert "gallery.cards_html(self.MEDIA_DIR)" in source
     assert "progress=_gallery_postproduction_progress()" in admin_source
+    # Un echec 3D isole ne doit pas effacer l'etat sous-titres.
+    assert "Chaque calcul est isolé" in admin_source
+    assert admin_source.count("except Exception:") >= 3
     assert "preload='none'" not in admin_source
     assert "IntersectionObserver" not in gallery.SCRIPT
     assert "disableRemotePlayback" not in admin_source

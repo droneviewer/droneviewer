@@ -10,8 +10,13 @@ ne sortent : si un
 appareil est lie, seul son RSSI agrege est lu, sans scan. Le
 resultat est mis en cache et partage par tous les navigateurs ; le temps reel est
 borne a deux secondes et reste deconseille dans l'administration.
-La batterie n'est pas inventee : sans jauge ni calibration, elle
-est annoncee comme non mesuree.
+Sans jauge materielle, la batterie est estimee depuis la charge
+de depart declaree par l'operateur, avec la calibration mesuree
+sur batteries reelles : decharge %/h = (2500 / capacite mAh) x
+(6,4 + 6,4 x charge 1 min). L'integration est greffee sur
+l'echantillon analytics deja pris chaque minute au repos, donc
+aucun processus, aucun sondage et aucun reveil supplementaires ;
+l'etat vit en memoire volatile, jamais sur la carte SD.
 """
 import fcntl
 import json
@@ -128,8 +133,8 @@ HTML = """
   <span class="dv-status-item" id="dvStatusWifi" title="Wi-Fi">
    <span class="dv-status-icon" aria-hidden="true"><svg class="dv-wifi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 10a13 13 0 0 1 18 0"/><path d="M6.5 13.5a8.5 8.5 0 0 1 11 0"/><path d="M9.8 17a4 4 0 0 1 4.4 0"/><circle cx="12" cy="20" r="1.8" fill="currentColor" stroke="none"/></svg></span><span>—</span></span>
   <span class="dv-status-item" id="dvStatusBattery"
-   title="Batterie non mesurée">
-   <span class="dv-status-icon" aria-hidden="true"><svg class="dv-battery-icon" viewBox="0 0 28 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="5" width="17" height="6" rx="1.5" fill="currentColor"/><path d="M25.5 6v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polygon points="13,4 9.5,9 12.3,9 11,12 15.5,7.2 12.7,7.2" fill="#0b1118"/></svg></span><span>—</span></span>
+   title="Batterie estimée">
+   <span class="dv-status-icon" aria-hidden="true"><svg class="dv-battery-icon" viewBox="0 0 28 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect class="dv-battery-fill" x="4" y="5" width="17" height="6" rx="1.5" fill="currentColor"/><path d="M25.5 6v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polygon points="13,4 9.5,9 12.3,9 11,12 15.5,7.2 12.7,7.2" fill="#0b1118"/></svg></span><span>—</span></span>
  </span>
  <button class="dv-status-toggle" id="dvStatusToggle" type="button"
   aria-expanded="false" aria-controls="dvStatusPanel"
@@ -146,7 +151,7 @@ HTML = """
   <div class="dv-status-tile" id="dvDetailOnAirTile" hidden><span class="dv-status-icon" aria-hidden="true">●</span><span><b>Diffusion</b><span id="dvDetailOnAir">Aucun flux en cours</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-bt-icon" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v26M12 3l8 7-8 6 8 6-8 7M12 16L4 9m8 7l-8 7"/></svg></span><span><b>Bluetooth</b><span id="dvDetailBt">—</span></span></div>
   <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-wifi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 10a13 13 0 0 1 18 0"/><path d="M6.5 13.5a8.5 8.5 0 0 1 11 0"/><path d="M9.8 17a4 4 0 0 1 4.4 0"/><circle cx="12" cy="20" r="1.8" fill="currentColor" stroke="none"/></svg></span><span><b>Wi-Fi</b><span id="dvDetailWifi">—</span></span></div>
-  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-battery-icon" viewBox="0 0 28 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="5" width="17" height="6" rx="1.5" fill="currentColor"/><path d="M25.5 6v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polygon points="13,4 9.5,9 12.3,9 11,12 15.5,7.2 12.7,7.2" fill="#0b1118"/></svg></span><span><b>Batterie</b><span id="dvDetailBattery">Non mesurée</span></span></div>
+  <div class="dv-status-tile"><span class="dv-status-icon" aria-hidden="true"><svg class="dv-battery-icon" viewBox="0 0 28 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect class="dv-battery-fill" x="4" y="5" width="17" height="6" rx="1.5" fill="currentColor"/><path d="M25.5 6v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polygon points="13,4 9.5,9 12.3,9 11,12 15.5,7.2 12.7,7.2" fill="#0b1118"/></svg></span><span><b>Batterie</b><span id="dvDetailBattery">Estimée</span></span></div>
  </div>
  <button class="dv-status-close" id="dvStatusClose" type="button">Refermer ↑</button>
 </div>
@@ -191,6 +196,84 @@ def battery_capacity_mah():
     except (TypeError, ValueError):
         capacity = 5000
     return max(100, min(100000, capacity))
+
+
+def battery_estimate_settings():
+    """Point de depart declare : charge %, instant, actif ou non."""
+    try:
+        start = int(_setting("DV_BATTERY_START_PERCENT", "100"))
+    except (TypeError, ValueError):
+        start = 100
+    try:
+        epoch = int(_setting("DV_BATTERY_START_EPOCH", "0"))
+    except (TypeError, ValueError):
+        epoch = 0
+    return {"enabled": _setting("DV_BATTERY_ESTIMATE", "1") != "0",
+            "start_percent": max(0, min(100, start)),
+            "start_epoch": max(0, epoch)}
+
+
+def _battery_state_path():
+    return CONF.get("DV_RUN_DIR", "/run/droneviewer") + \
+        "/battery-estimate.json"
+
+
+def battery_estimate_tick(load1, dt_sec, now=None):
+    """Integre un echantillon analytics deja pris, rien de plus.
+
+    Calibration mesuree : decharge %/h = (2500 / capacite) x
+    (6,4 + 6,4 x charge). En mAh consommes, la capacite se
+    simplifie : 160 + 160 x charge mAh/h. Quelques operations et
+    une ecriture minuscule en memoire volatile par echantillon
+    existant ; aucun minuteur, aucun processus, aucune SD.
+    """
+    settings = battery_estimate_settings()
+    if not settings["enabled"] or load1 is None:
+        return None
+    now = int(time.time()) if now is None else int(now)
+    anchor = "%d:%d" % (settings["start_epoch"],
+                        settings["start_percent"])
+    state = _json(_battery_state_path())
+    consumed = 0.0
+    if state.get("anchor") == anchor:
+        try:
+            consumed = max(0.0, float(state.get("consumed_mah", 0)))
+        except (TypeError, ValueError):
+            consumed = 0.0
+    dt = max(0.0, min(float(dt_sec or 0), 900.0))
+    load = max(0.0, min(float(load1), 8.0))
+    consumed += (160.0 + 160.0 * load) * dt / 3600.0
+    try:
+        path = _battery_state_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = "%s.tmp.%d" % (path, os.getpid())
+        with open(tmp, "w") as f:
+            json.dump({"anchor": anchor,
+                       "consumed_mah": round(consumed, 3),
+                       "updated": now}, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return consumed
+
+
+def _battery_estimate(capacity_mah):
+    """Pourcentage estime depuis le depart declare, ou None."""
+    settings = battery_estimate_settings()
+    if not settings["enabled"]:
+        return None
+    anchor = "%d:%d" % (settings["start_epoch"],
+                        settings["start_percent"])
+    state = _json(_battery_state_path())
+    consumed = 0.0
+    if state.get("anchor") == anchor:
+        try:
+            consumed = max(0.0, float(state.get("consumed_mah", 0)))
+        except (TypeError, ValueError):
+            consumed = 0.0
+    remaining = capacity_mah * settings["start_percent"] / 100.0 \
+        - consumed
+    return max(0, min(100, round(100.0 * remaining / capacity_mah)))
 
 
 def _save_operator_values(values):
@@ -247,15 +330,34 @@ def save_settings(enabled, refresh, display, hide_after):
     return settings()
 
 
-def save_battery_capacity(capacity_mah):
-    """Persiste la capacité déclarée, sans inventer de jauge."""
+def save_battery_capacity(capacity_mah, start_percent=100,
+                          estimate_enabled=True):
+    """Persiste capacite et charge de depart declarees.
+
+    Enregistrer relance l'estimation depuis la charge declaree a
+    cet instant : c'est le geste operateur au branchement d'une
+    batterie pleine, ou a la lecture de son afficheur.
+    """
     capacity = int(capacity_mah)
     if not 100 <= capacity <= 100000:
         raise ValueError("capacité batterie hors limites")
+    start = int(start_percent)
+    if not 0 <= start <= 100:
+        raise ValueError("charge de départ hors limites")
     _save_operator_values([
         ("DV_BATTERY_CAPACITY_MAH", str(capacity),
          "capacité déclarée de la batterie externe, mAh"),
+        ("DV_BATTERY_START_PERCENT", str(start),
+         "charge de la batterie au branchement, pour cent"),
+        ("DV_BATTERY_START_EPOCH", str(int(time.time())),
+         "instant du branchement declare, epoch"),
+        ("DV_BATTERY_ESTIMATE", "1" if estimate_enabled else "0",
+         "estimation batterie dans la barre de statut"),
     ])
+    try:
+        os.unlink(_battery_state_path())
+    except OSError:
+        pass
     return battery_capacity_mah()
 
 
@@ -580,12 +682,19 @@ def _battery():
         except ValueError:
             percent = None
         return {"percent": percent, "measured": percent is not None,
-                "capacity_mah": capacity_mah,
+                "estimated": False, "capacity_mah": capacity_mah,
                 "detail": status or "jauge matérielle"}
-    return {"percent": None, "measured": False,
-            "capacity_mah": capacity_mah,
-            "detail": "non mesurée · %s mAh déclarés"
-                      % f"{capacity_mah:,}".replace(",", " ")}
+    percent = _battery_estimate(capacity_mah)
+    if percent is None:
+        return {"percent": None, "measured": False,
+                "estimated": False, "capacity_mah": capacity_mah,
+                "detail": "estimation coupée · %s mAh déclarés"
+                          % f"{capacity_mah:,}".replace(",", " ")}
+    return {"percent": percent, "measured": False,
+            "estimated": True, "capacity_mah": capacity_mah,
+            "detail": "~%d %% estimé · %s mAh déclarés"
+                      % (percent,
+                         f"{capacity_mah:,}".replace(",", " "))}
 
 
 def _disk():
@@ -853,8 +962,14 @@ bt.percent===null||bt.percent===undefined?
 'Bluetooth '+(bt.detail||''),!bt.active);
 var wifi=d.wifi||{};set('dvStatusWifi',pct(wifi.percent),
 'Wi-Fi '+(wifi.detail||''),!wifi.mode);
-var bat=d.battery||{};set('dvStatusBattery',pct(bat.percent),
-'Batterie '+(bat.detail||'non mesurée'),!bat.measured);
+var bat=d.battery||{};set('dvStatusBattery',
+bat.percent===null||bat.percent===undefined?'—':
+(bat.estimated?'~':'')+pct(bat.percent),
+'Batterie '+(bat.detail||'estimée'),false);
+var fills=document.querySelectorAll('.dv-battery-fill');
+for(var i=0;i<fills.length;i++)fills[i].setAttribute('width',
+bat.percent===null||bat.percent===undefined?0:
+Math.max(0,Math.min(17,17*bat.percent/100)));
 detail('dvDetailCpu',pct(d.cpu_percent)+' utilisé');
 detail('dvDetailRam',pct(d.ram_percent)+' utilisée');
 detail('dvDetailDisk',diskDetail(disk));
@@ -865,8 +980,8 @@ detail('dvDetailOnAir',d.on_air?
 detail('dvDetailBt',bt.detail||(bt.active?'Actif':'Inactif'));
 detail('dvDetailWifi',pct(wifi.percent)+
 ((wifi.detail_expanded||wifi.detail)?' — '+(wifi.detail_expanded||wifi.detail):''));
-detail('dvDetailBattery',bat.measured?pct(bat.percent):
-(bat.detail||'Non mesurée pour le moment'));
+detail('dvDetailBattery',bat.detail||
+(bat.measured?pct(bat.percent):'Estimée'));
 level('dvStatusCpu',lowGood(d.cpu_percent,60,85));
 level('dvDetailCpu',lowGood(d.cpu_percent,60,85));
 level('dvStatusRam',lowGood(d.ram_percent,70,90));
@@ -883,8 +998,8 @@ level('dvStatusBt',btLevel);
 level('dvDetailBt',btLevel);
 level('dvStatusWifi',wifi.mode?highGood(wifi.percent,59,34):'dv-bad');
 level('dvDetailWifi',wifi.mode?highGood(wifi.percent,59,34):'dv-bad');
-level('dvStatusBattery',bat.measured?highGood(bat.percent,39,19):'');
-level('dvDetailBattery',bat.measured?highGood(bat.percent,39,19):'');
+level('dvStatusBattery',highGood(bat.percent,39,19));
+level('dvDetailBattery',highGood(bat.percent,39,19));
 if(!isOpen())armHide();}
 var endpoint=%r;
 if(endpoint.charAt(0)!=='/'){endpoint=(location.pathname.indexOf('/admin')===0

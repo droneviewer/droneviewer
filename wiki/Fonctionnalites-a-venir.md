@@ -184,8 +184,14 @@ mauvaise. Les seuils sont propres à chaque indicateur : processeur
 orange dès 60 % et rouge dès 85 %, mémoire orange dès 70 % et rouge
 dès 90 %, charge orange dès 0,7 par cœur et rouge au-delà de 1 par
 cœur, Wi-Fi orange sous 60 % et rouge sous 35 %, batterie orange
-sous 40 % et rouge sous 20 %. Une mesure inconnue, comme la
-batterie non mesurée, reste neutre plutôt que colorée.
+sous 40 % et rouge sous 20 %. Sans jauge matérielle, la batterie affiche un
+pourcentage estimé depuis la charge déclarée au branchement,
+calibré sur les mesures réelles : décharge %/h =
+(2 500 / capacité déclarée mAh) × (6,4 + 6,4 × charge système).
+L'intégration est greffée sur l'échantillon analytics déjà pris
+chaque minute au repos, sans processus ni sondage ajoutés, et
+l'état vit en mémoire volatile. Le préfixe ~ dit que c'est une
+estimation, orange sous 40 % et rouge sous 20 %.
 
 Bluetooth ne se résume pas à marche ou arrêt. Sans appareil lié,
 il n'existe aucun signal à mesurer sans lancer un scan, ce que la
@@ -216,9 +222,9 @@ moyenne, état Wi-Fi dans `/proc`, état et compteurs Bluetooth du
 noyau, et état du flux déjà publié par le gestionnaire. Seule
 exception bornée : si un appareil Bluetooth est déjà lié, son
 signal est relu au plus toutes les trente secondes, sans scan et
-sans conserver son adresse ni son nom. Sans jauge matérielle
-ni calibration, la batterie reste affichée comme non mesurée plutôt
-qu'avec un pourcentage inventé.
+sans conserver son adresse ni son nom. Sans jauge matérielle, la batterie est
+estimée depuis la charge déclarée, comme ci-dessus, jamais
+présentée comme mesurée.
 
 Garde-fous :
 

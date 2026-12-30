@@ -10,6 +10,21 @@ d'usage réels — voir le processus de release dans le wiki.
 
 ## [Non publié]
 
+### Ajouté
+- Barre de statut : charge batterie estimée en pourcentage,
+  préfixée ~, calibrée sur les mesures réelles selon la charge
+  système et la capacité déclarée, intégrée sur l'échantillon
+  analytics existant sans coût ajouté. Charge au branchement
+  déclarable dans Admin Système Alimentation, estimation
+  coupable sur secteur.
+- Post-production 3D après les sous-titres : nuage de points
+  coloré expérimental, reprenable, disque plafonné, progression
+  et restitution Three.js en galerie d'administration.
+
+### Corrigé
+- Galerie d'administration : un échec du calcul 3D n'efface plus
+  l'état de post-production des sous-titres de toutes les vidéos.
+
 ### Changé
 - Présentation de l'administration harmonisée sur tous les
   onglets : mêmes panneaux, cartes, blocs repliables, titres,

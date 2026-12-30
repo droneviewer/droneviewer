@@ -4540,8 +4540,12 @@ Exposer aussi l'admin sur le port {admin_port}</label>
 <form method="post" action="/alimentation">
 <label>Capacité de la batterie externe (mAh)
 <input type="number" name="capacity_mah" min="100" max="100000" step="100" value="{battery_capacity_mah}"></label>
+<label>Charge au branchement (%)
+<input type="number" name="start_percent" min="0" max="100" step="1" value="{battery_start_percent}"></label>
+<label><input type="checkbox" name="estimate" value="1"{battery_estimate_checked}>
+Estimer la charge dans la barre de statut</label>
 <button>Enregistrer</button></form>
-<p>Capacité déclarée seulement : sans jauge ni calibration, aucun pourcentage n'est inventé.</p>
+<p>Enregistrer relance l'estimation depuis la charge déclarée. Sur secteur, décocher.</p>
 <p>Alimentation USB depuis une tablette ou un ordinateur : ultérieurement.</p>
 </details>
 <details class="card danger" style="order:7"><summary id="systeme">Système — redémarrage / arrêt <a class="wiki-link" href="#wiki" title="Ouvrir la page wiki concernée" onclick="event.preventDefault();event.stopPropagation();openWikiPage(&quot;Runbook&quot;);return false">Wiki</a></summary>
@@ -4917,27 +4921,43 @@ window.addEventListener("hashchange",openAnchor);openAnchor();
 
 
 def _gallery_postproduction_progress():
-    """Complétude post-production de chaque vidéo de la galerie."""
+    """Complétude post-production de chaque vidéo de la galerie.
+
+    Chaque calcul est isolé : un modèle 3D absent ou une vidéo
+    illisible ne doit pas effacer l'état des sous-titres des
+    autres vidéos, comme lors du déploiement incomplet du
+    2026-12-30 où toute la galerie lisait « état indisponible ».
+    """
     progress = {}
     try:
         import image_analysis
         rec = load(RECORDING, {})
         state = image_analysis.load_state()
+    except Exception:
+        image_analysis, rec, state = None, {}, {}
+    try:
         import model3d
-        for name, stat in gallery.entries(MEDIA):
+    except Exception:
+        model3d = None
+    for name, stat in gallery.entries(MEDIA):
+        try:
             progress[name] = image_analysis.postproduction_progress(
                 name, stat, rec, state)
-            identity = image_analysis.video_identity(name, stat)
-            entry = (state.get("videos") or {}).get(identity) or {}
-            progress[name]["model3d"] = model3d.progress(
-                name, entry)
-    except Exception:
-        for name, _stat in gallery.entries(MEDIA):
+        except Exception:
             progress[name] = {
                 "percent": 0,
                 "label": ("Post-production des sous-titres : "
                           "état indisponible"),
             }
+        if model3d is not None:
+            try:
+                identity = image_analysis.video_identity(name, stat)
+                entry = (state.get("videos") or {}).get(
+                    identity) or {}
+                progress[name]["model3d"] = model3d.progress(
+                    name, entry)
+            except Exception:
+                pass
     return progress
 
 
@@ -6323,6 +6343,8 @@ class Handler(BaseHTTPRequestHandler):
             status_display_auto=(" selected" if status_settings["display"] == "auto" else ""),
             status_hide_after=status_settings["hide_after_sec"],
             battery_capacity_mah=statusbar.battery_capacity_mah(),
+            battery_start_percent=statusbar.battery_estimate_settings()["start_percent"],
+            battery_estimate_checked=(" checked" if statusbar.battery_estimate_settings()["enabled"] else ""),
             gallery_css=gallery.CSS,
             operator_html=OPERATOR_HTML,
             gallery_html=gallery_cards_html(),
@@ -7149,7 +7171,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/alimentation":
             try:
                 capacity = statusbar.save_battery_capacity(
-                    get("capacity_mah"))
+                    get("capacity_mah"), get("start_percent") or 100,
+                    get("estimate") == "1")
                 self._flash_msg = (
                     "Alimentation enregistrée : %s mAh déclarés."
                     % f"{capacity:,}".replace(",", " "))

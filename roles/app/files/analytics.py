@@ -24,6 +24,7 @@ import subprocess
 import time
 
 import dvconfig
+import statusbar
 
 CONF = dvconfig.CONF
 
@@ -220,6 +221,9 @@ class Collector:
             rec["cores"] = [cores[k] for k in sorted(cores)]
         try:
             rec["load"] = [round(x, 2) for x in os.getloadavg()]
+            # Estimation batterie greffee sur cet echantillon deja
+            # pris : aucun minuteur ni sondage supplementaires.
+            statusbar.battery_estimate_tick(rec["load"][0], dt, now)
         except OSError:
             pass
         mem = mem_info()

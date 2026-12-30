@@ -263,6 +263,48 @@ assert "DV_BATTERY_CAPACITY_MAH=" + chr(34) + "5000" + chr(34) in open(
     "config/droneviewer.conf").read()
 print("Bloc Alimentation 5000 mAh par défaut OK.")
 
+# Estimation batterie calibree : (2500/capacite) x (6,4 + 6,4 x
+# charge) %/h, integree sur l'echantillon analytics existant.
+with tempfile.TemporaryDirectory() as tmp:
+    conf = os.path.join(tmp, "droneviewer.conf")
+    statusbar.CONF["DV_OPERATOR_CONF_FILE"] = conf
+    statusbar.CONF["DV_RUN_DIR"] = tmp
+    dvconfig.CONF["DV_OPERATOR_CONF_FILE"] = conf
+    statusbar.save_battery_capacity(5000, 100, True)
+    # Une heure a charge 0,89 (nuit post-production mesuree) :
+    # (2500/5000) x (6,4 + 6,4 x 0,89) = 6,0 % consommes.
+    for _ in range(60):
+        statusbar.battery_estimate_tick(0.89, 60)
+    bat = statusbar._battery()
+    assert bat["estimated"] and bat["percent"] == 94, bat
+    assert "~94 % estimé" in bat["detail"]
+    # Charge severe 7,09 pendant une heure : 26 % de plus.
+    for _ in range(60):
+        statusbar.battery_estimate_tick(7.09, 60)
+    assert statusbar._battery()["percent"] == 68
+    # Rebrancher plein relance depuis 100.
+    statusbar.save_battery_capacity(5000, 100, True)
+    assert statusbar._battery()["percent"] == 100
+    # Depart partiel declare et estimation coupee sur secteur.
+    statusbar.save_battery_capacity(2500, 59, True)
+    assert statusbar._battery()["percent"] == 59
+    statusbar.save_battery_capacity(5000, 100, False)
+    bat = statusbar._battery()
+    assert bat["percent"] is None and not bat["estimated"]
+    try:
+        statusbar.save_battery_capacity(5000, 101, True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("charge de depart > 100 acceptee")
+for needle in ("start_percent", "Estimer la charge",
+               "battery_estimate_tick"):
+    assert needle in admin or needle in open(
+        "roles/app/files/analytics.py").read(), needle
+assert "dv-battery-fill" in statusbar.HTML
+assert "bat.estimated?'~':''" in statusbar.script("status.json")
+print("Estimation batterie calibree OK.")
+
 # Barre visible des le HTML servi quand activee, sans attendre
 # le premier sondage ; masquee si le reglage est coupe.
 _saved_settings = statusbar.settings
