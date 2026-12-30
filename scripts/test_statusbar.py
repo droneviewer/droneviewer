@@ -281,7 +281,7 @@ assert "DV_BATTERY_CAPACITY_MAH=" + chr(34) + "5000" + chr(34) in open(
     "config/droneviewer.conf").read()
 print("Bloc Alimentation 5000 mAh par défaut OK.")
 
-# Estimation batterie calibree : (2500/capacite) x (6,4 + 6,4 x
+# Estimation batterie calibree : (2500/capacite) x (6,0 + 6,0 x
 # charge) %/h, integree sur l'echantillon analytics existant.
 with tempfile.TemporaryDirectory() as tmp:
     conf = os.path.join(tmp, "droneviewer.conf")
@@ -290,16 +290,16 @@ with tempfile.TemporaryDirectory() as tmp:
     dvconfig.CONF["DV_OPERATOR_CONF_FILE"] = conf
     statusbar.save_battery_capacity(5000, 100, True)
     # Une heure a charge 0,89 (nuit post-production mesuree) :
-    # (2500/5000) x (6,4 + 6,4 x 0,89) = 6,0 % consommes.
+    # (2500/5000) x (6,0 + 6,0 x 0,89) = 5,7 % consommes.
     for _ in range(60):
         statusbar.battery_estimate_tick(0.89, 60)
     bat = statusbar._battery()
     assert bat["estimated"] and bat["percent"] == 94, bat
     assert "~94 % estimé" in bat["detail"]
-    # Charge severe 7,09 pendant une heure : 26 % de plus.
+    # Charge severe 7,09 pendant une heure : 24 % de plus.
     for _ in range(60):
         statusbar.battery_estimate_tick(7.09, 60)
-    assert statusbar._battery()["percent"] == 68
+    assert statusbar._battery()["percent"] == 70
     # Rebrancher plein relance depuis 100.
     statusbar.save_battery_capacity(5000, 100, True)
     assert statusbar._battery()["percent"] == 100

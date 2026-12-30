@@ -13,7 +13,7 @@ borne a deux secondes et reste deconseille dans l'administration.
 Sans jauge materielle, la batterie est estimee depuis la charge
 de depart declaree par l'operateur, avec la calibration mesuree
 sur batteries reelles : decharge %/h = (2500 / capacite mAh) x
-(6,4 + 6,4 x charge 1 min). L'integration est greffee sur
+(6,0 + 6,0 x charge 1 min). L'integration est greffee sur
 l'echantillon analytics deja pris chaque minute au repos, donc
 aucun processus, aucun sondage et aucun reveil supplementaires ;
 l'etat vit en memoire volatile, jamais sur la carte SD.
@@ -224,8 +224,10 @@ def battery_estimate_tick(load1, dt_sec, now=None):
     """Integre un echantillon analytics deja pris, rien de plus.
 
     Calibration mesuree : decharge %/h = (2500 / capacite) x
-    (6,4 + 6,4 x charge). En mAh consommes, la capacite se
-    simplifie : 160 + 160 x charge mAh/h. Quelques operations et
+    (6,0 + 6,0 x charge). En mAh consommes, la capacite se
+    simplifie : 150 + 150 x charge mAh/h. Pente recalee le
+    2026-12-30 sur Qilive 2500 mAh : 96 % a 10 h 48, 61 % a
+    14 h 04, estimation alors a 58-59 % avec 6,4. Quelques operations et
     une ecriture minuscule en memoire volatile par echantillon
     existant ; aucun minuteur, aucun processus, aucune SD.
     """
@@ -244,7 +246,7 @@ def battery_estimate_tick(load1, dt_sec, now=None):
             consumed = 0.0
     dt = max(0.0, min(float(dt_sec or 0), 900.0))
     load = max(0.0, min(float(load1), 8.0))
-    consumed += (160.0 + 160.0 * load) * dt / 3600.0
+    consumed += (150.0 + 150.0 * load) * dt / 3600.0
     try:
         path = _battery_state_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -187,7 +187,7 @@ cœur, Wi-Fi orange sous 60 % et rouge sous 35 %, batterie orange
 sous 40 % et rouge sous 20 %. Sans jauge matérielle, la batterie affiche un
 pourcentage estimé depuis la charge déclarée au branchement,
 calibré sur les mesures réelles : décharge %/h =
-(2 500 / capacité déclarée mAh) × (6,4 + 6,4 × charge système).
+(2 500 / capacité déclarée mAh) × (6,0 + 6,0 × charge système).
 L'intégration est greffée sur l'échantillon analytics déjà pris
 chaque minute au repos, sans processus ni sondage ajoutés, et
 l'état vit en mémoire volatile. Le préfixe ~ dit que c'est une
