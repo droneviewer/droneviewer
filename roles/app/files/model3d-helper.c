@@ -12,7 +12,9 @@
  * Binary feature file: "DV3DF1", uint32 count, then records of
  * float x, float y, int32 score, uint8 r,g,b,pad, uint8 desc[32].
  * Matches are printed as "i j distance" lines, mutual best with
- * a ratio test and a bounded displacement window.
+ * a ratio test and a bounded displacement window. XFeat feature
+ * files ("DV3DX1", 64 int8 descriptors, written by the ONNX
+ * detector) are matched by cosine distance in thousandths.
  */
 #include <math.h>
 #include <stdint.h>
@@ -259,11 +261,109 @@ static int cmd_matches(const char *path_a, const char *path_b) {
     return 0;
 }
 
+
+/* --- XFeat records and cosine matching --- */
+typedef struct {
+    float x, y;
+    int32_t score;
+    uint8_t r, g, b, pad;
+    int8_t desc[64];
+} XFeature;
+
+static int read_xfeatures(const char *path, XFeature **out) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    char magic[6];
+    uint32_t count = 0;
+    if (fread(magic, 1, 6, f) != 6
+            || memcmp(magic, "DV3DX1", 6) != 0
+            || fread(&count, sizeof(count), 1, f) != 1
+            || count > 100000) {
+        fclose(f);
+        return -1;
+    }
+    *out = malloc(sizeof(XFeature) * (count ? count : 1));
+    if (!*out || fread(*out, sizeof(XFeature), count, f) != count) {
+        fclose(f);
+        free(*out);
+        return -1;
+    }
+    fclose(f);
+    return (int)count;
+}
+
+static int is_xfeat_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char magic[6] = {0};
+    size_t got = fread(magic, 1, 6, f);
+    fclose(f);
+    return got == 6 && memcmp(magic, "DV3DX1", 6) == 0;
+}
+
+static int cosine_distance(const int8_t *a, const int8_t *b) {
+    /* Descriptors are L2-normalised then quantised by 127, so
+       the dot product over 127*127 is the cosine similarity. */
+    int dot = 0;
+    for (int i = 0; i < 64; i++) dot += (int)a[i] * (int)b[i];
+    int dist = 1000 - dot * 1000 / (127 * 127);
+    return dist < 0 ? 0 : dist;
+}
+
+static void best_xmatches(const XFeature *source, int ns,
+                          const XFeature *target, int nt,
+                          int *best, int *best_dist) {
+    for (int i = 0; i < ns; i++) {
+        int first = 100000, second = 100000, arg = -1;
+        for (int j = 0; j < nt; j++) {
+            if (fabsf(source[i].x - target[j].x) > 240
+                    || fabsf(source[i].y - target[j].y) > 150)
+                continue;
+            int dist = cosine_distance(source[i].desc,
+                                       target[j].desc);
+            if (dist < first) {
+                second = first; first = dist; arg = j;
+            } else if (dist < second) {
+                second = dist;
+            }
+        }
+        /* Cosine above 0.78 and a clear winner. */
+        best[i] = (arg >= 0 && first < 220
+                   && first < 0.90 * second) ? arg : -1;
+        best_dist[i] = first;
+    }
+}
+
+static int cmd_xmatches(const char *path_a, const char *path_b) {
+    XFeature *a = NULL, *b = NULL;
+    int na = read_xfeatures(path_a, &a);
+    int nb = read_xfeatures(path_b, &b);
+    if (na < 0 || nb < 0) { free(a); free(b); return 1; }
+    int *forward = malloc(sizeof(int) * (na ? na : 1));
+    int *backward = malloc(sizeof(int) * (nb ? nb : 1));
+    int *dist = malloc(sizeof(int) * (na ? na : 1));
+    int *dist_b = malloc(sizeof(int) * (nb ? nb : 1));
+    if (!forward || !backward || !dist || !dist_b) return 1;
+    best_xmatches(a, na, b, nb, forward, dist);
+    best_xmatches(b, nb, a, na, backward, dist_b);
+    for (int i = 0; i < na; i++) {
+        int j = forward[i];
+        if (j >= 0 && backward[j] == i)
+            printf("%d %d %d\n", i, j, dist[i]);
+    }
+    free(a); free(b); free(forward); free(backward);
+    free(dist); free(dist_b);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && strcmp(argv[1], "features") == 0)
         return cmd_features(argv[2], argv[3]);
-    if (argc == 4 && strcmp(argv[1], "matches") == 0)
+    if (argc == 4 && strcmp(argv[1], "matches") == 0) {
+        if (is_xfeat_file(argv[2]) && is_xfeat_file(argv[3]))
+            return cmd_xmatches(argv[2], argv[3]);
         return cmd_matches(argv[2], argv[3]);
+    }
     fprintf(stderr,
             "usage: %s features in.ppm out.bin | matches a.bin b.bin\n",
             argv[0]);

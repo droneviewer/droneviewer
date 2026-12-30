@@ -10,16 +10,24 @@ répertoire de travail borné ; une sortie de veille, un arrêt brutal
 ou un redémarrage reprend donc là où le calcul en était, sans
 reprendre depuis le début.
 
-Le frontal (coins FAST multi-échelle, descripteurs BRIEF binaires,
-appariements Hamming) tourne dans un petit binaire C générique
-optimisé pour le processeur (NEON sur Cortex-A7), avec repli
-Python pur si le binaire est absent ou d'une autre architecture.
+Le frontal principal est XFeat (Apache-2.0), petit réseau appris
+de points et descripteurs 64 dimensions, exécuté par ONNX Runtime
+déjà présent pour l'analyse d'image ; son post-traitement et les
+appariements cosinus mutuels tournent en C optimisé NEON. Si le
+modèle ou le binaire est indisponible, le frontal historique
+FAST/BRIEF, puis un repli Python pur, gardent la fonctionnalité.
 Le GPU Mali-400 (OpenGL ES 2.0, sans calcul général) n'est pas
-utilisé : il ne peut ni apparier ni trianguler. Une profondeur
-monoculaire IA (MiDaS/Depth Anything) a été écartée à ce stade :
-80 à 100 Mio de modèle, mémoire d'inférence au-delà du plafond du
-service et profondeur seulement relative, pour un gain de densité
-sans gain de géométrie ; la géométrie vient de la parallaxe réelle.
+utilisé : il ne peut ni apparier ni trianguler.
+
+Après la géométrie par paires, les appariements sont chaînés en
+pistes multi-vues et un ajustement épars alterne recalage des
+paires et moyenne robuste des points de piste, pour limiter la
+dérive d'échelle entre paires. Enfin, MiDaS v2.1 Small (MIT)
+densifie quelques images clés : sa profondeur inverse relative
+est ancrée, par ajustement robuste échelle+décalage, sur les
+points réellement triangulés de la paire ; sans ancrage suffisant,
+la densification est sautée. La géométrie reste donc celle de la
+parallaxe réelle, la profondeur monoculaire ne fait que densifier.
 
 Le résultat est un nuage de points coloré au format PLY, pas un
 maillage : la carte (512 Mio, ARMv7) ne peut pas faire tourner un
@@ -36,14 +44,17 @@ recalculé ; un modèle invalidé est supprimé et ne sera pas
 recalculé ; supprimer pour recalculer efface modèle et chantier.
 """
 import gzip
+import hashlib
 import html
 import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import time
+import urllib.request
 
 import dvconfig
 
@@ -52,18 +63,45 @@ MEDIA = CONF["DV_MEDIA_DIR"]
 WORK_ROOT = os.path.join(MEDIA, ".model3d")
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 360
-# Plafond relevé à la demande d'Iztoo le 2026-12-30 : jusqu'à
-# 384 images par vidéo, soit quatre fois le plafond initial de
-# 96, pour un traitement de l'ordre de six heures par vidéo en
-# veille utile plutôt qu'une à deux heures. L'échantillonnage
-# monte à quatre images par seconde sur les vidéos courtes pour
-# que le plafond soit réellement atteint dès environ 96 s.
-MAX_FRAMES = 384
-FRAME_INTERVAL = 0.25
-MIN_FRAMES = 12
-MAX_FEATURES = 900
+# Budget d'images calculé depuis la durée, à la demande d'Iztoo
+# le 2026-12-30, et non plafond figé : environ 3,2 images par
+# seconde de vidéo, soit 384 images et de l'ordre de six heures
+# pour la Bebop de deux minutes. Une vidéo deux fois plus longue
+# reçoit deux fois plus d'images ; les bornes ci-dessous ne sont
+# que des garde-fous disque et mémoire, pas le budget courant.
+FRAMES_PER_SECOND = 3.2
+MIN_FRAMES = 48
+MAX_FRAMES = 1536
+MAX_FEATURES = 1200
+# Images voisines examinées autour de chaque instant visé pour
+# garder la plus nette : décalages en secondes, bornés par la
+# moitié de l'espacement pour ne pas empiéter sur l'instant voisin.
+SHARPNESS_OFFSETS = (-0.12, -0.06, 0.0, 0.06, 0.12)
 HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "model3d-helper-armhf")
+DETECTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "image-detector-armhf")
+MODEL_DIR = os.path.join(os.path.dirname(MEDIA.rstrip("/")), "models")
+# Modèles IA téléchargés une fois, taille et empreinte vérifiées,
+# comme les modèles d'analyse d'image. XFeat : conversion ONNX
+# 640x480 des poids officiels Apache-2.0. MiDaS : ONNX officiel
+# Intel ISL v2.1 small, MIT, entrée 256x256.
+AI_MODELS = {
+    "xfeat": {
+        "file": "xfeat_cpu.onnx", "size": 2761136,
+        "sha256": "85912f6fbc838bc1f01c55b2bf95493def40fd781cc"
+                  "bab19a07a71c72e9f4fff",
+        "url_key": "DV_XFEAT_MODEL_BASE_URL",
+    },
+    "midas": {
+        "file": "model-small.onnx", "size": 66764249,
+        "sha256": "2d8c6cb8f415229daf1eb041024208e2608c9f98e17c"
+                  "81cc7c6ecb449c56fd58",
+        "url_key": "DV_MIDAS_MODEL_BASE_URL",
+    },
+}
+DENSE_KEYFRAMES = 24
+DENSE_GRID = (96, 54)
 # Bases temporelles des paires, en secondes : l'échantillonnage
 # plus dense ne doit pas réduire la parallaxe, les décalages en
 # images sont donc recalculés depuis l'espacement réel.
@@ -71,21 +109,23 @@ PAIR_BASELINES = (1.25, 2.5)
 MAX_POINTS = 60000
 # Chantier relevé avec le plafond d'images : les points de
 # 384 images pèsent environ 17 Mio à eux seuls.
-MAX_WORK_BYTES = 64 * 1024 * 1024
+MAX_WORK_BYTES = 192 * 1024 * 1024
 MAX_MODEL_BYTES = 4 * 1024 * 1024
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
 MIN_FREE_BYTES = 1024 * 1024 * 1024
-STAGES = ("frames", "features", "matches", "geometry", "export")
+STAGES = ("frames", "features", "matches", "geometry",
+          "dense", "export")
 STAGE_LABELS = {
-    "frames": "extraction des images",
-    "features": "points caractéristiques",
+    "frames": "extraction des images les plus nettes",
+    "features": "points caractéristiques XFeat",
     "matches": "appariements",
-    "geometry": "géométrie par paires",
+    "geometry": "géométrie par paires et pistes",
+    "dense": "densification profondeur ancrée",
     "export": "fusion et export du modèle",
 }
 # Poids de chaque passe dans la progression affichée.
-STAGE_WEIGHTS = {"frames": 10, "features": 25, "matches": 25,
-                 "geometry": 30, "export": 10}
+STAGE_WEIGHTS = {"frames": 10, "features": 22, "matches": 22,
+                 "geometry": 28, "dense": 10, "export": 8}
 
 
 def log(*a):
@@ -234,17 +274,140 @@ def video_duration(path):
         return 0.0
 
 
-def frame_times(duration):
+def frame_budget(duration):
+    """Nombre d'images calculé depuis la durée de la vidéo.
+
+    Environ 3,2 images par seconde : 384 pour deux minutes, de
+    l'ordre de six heures de calcul en veille utile. Le budget
+    suit la durée ; seules des bornes de garde-fou le contiennent
+    pour les vidéos extrêmes.
+    """
     if duration <= 0:
-        return [float(i) for i in range(MIN_FRAMES)]
-    count = int(max(MIN_FRAMES,
-                    min(MAX_FRAMES,
-                        duration / FRAME_INTERVAL)))
-    if count == 1:
-        return [0.0]
+        return MIN_FRAMES
+    return int(max(MIN_FRAMES, min(MAX_FRAMES,
+                                   round(duration
+                                         * FRAMES_PER_SECOND))))
+
+
+def frame_times(duration):
+    count = frame_budget(duration)
+    if duration <= 0:
+        return [float(i) for i in range(count)]
     span = max(0.0, duration - 0.5)
     return [round(span * i / (count - 1), 3)
             for i in range(count)]
+
+
+def focal_factor_from_metadata(path):
+    """Focale relative lue dans les métadonnées, ou None.
+
+    Équivalent 35 mm ou focale réelle et largeur capteur : le
+    facteur rend focal_px / largeur_image. Pour un équivalent
+    35 mm, focal_px = largeur * f35 / 36. Sans métadonnée
+    exploitable, la géométrie essaie ses hypothèses habituelles.
+    """
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries",
+             "stream_tags:format_tags", "-of", "json", path],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=20)
+        data = json.loads(out.stdout.decode() or "{}")
+    except Exception:
+        return None
+    tags = {}
+    for stream in data.get("streams", []):
+        tags.update(stream.get("tags") or {})
+    tags.update((data.get("format") or {}).get("tags") or {})
+    lowered = {str(k).lower().replace(" ", "_"): str(v)
+               for k, v in tags.items()}
+
+    def number(*names):
+        for name in names:
+            value = lowered.get(name)
+            if not value:
+                continue
+            match = re.search(r"[0-9]+(?:[.,][0-9]+)?", value)
+            if match:
+                return float(match.group(0).replace(",", "."))
+        return None
+
+    f35 = number("focal_length_in_35mm_film",
+                 "focallengthin35mmfilm", "focal_length_35mm",
+                 "35mm_focal_length")
+    if f35 and 8 <= f35 <= 200:
+        return round(f35 / 36.0, 4)
+    focal = number("focal_length", "focallength")
+    sensor = number("sensor_width", "sensorwidth",
+                    "focal_plane_x_resolution")
+    if focal and sensor and sensor > focal:
+        factor = focal / sensor
+        if 0.2 <= factor <= 4.0:
+            return round(factor, 4)
+    return None
+
+
+_AI_MODEL_CACHE = {}
+
+
+def ensure_ai_model(kind):
+    """Modèle IA présent et vérifié, téléchargé une fois si besoin.
+
+    Même discipline que l'analyse d'image : taille et empreinte
+    SHA-256 exactes, refus sinon. Rend le chemin ou None ; un
+    échec réseau ne bloque pas le modèle, le repli prend le relais.
+    """
+    if kind in _AI_MODEL_CACHE:
+        return _AI_MODEL_CACHE[kind]
+    model = AI_MODELS[kind]
+    path = os.path.join(MODEL_DIR, model["file"])
+    try:
+        if os.path.isfile(path) \
+                and os.path.getsize(path) == model["size"]:
+            digest = hashlib.sha256()
+            with open(path, "rb") as f:
+                for chunk in iter(lambda: f.read(262144), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() == model["sha256"]:
+                _AI_MODEL_CACHE[kind] = path
+                return path
+        base = CONF.get(model["url_key"], "")
+        if not base:
+            return None
+        os.makedirs(MODEL_DIR, exist_ok=True)
+        tmp = path + ".tmp"
+        digest = hashlib.sha256()
+        total = 0
+        request = urllib.request.Request(
+            base + model["file"],
+            headers={"User-Agent": CONF.get("DV_USER_AGENT",
+                                            "droneviewer")})
+        with urllib.request.urlopen(request, timeout=120) as resp, \
+                open(tmp, "wb") as f:
+            while True:
+                chunk = resp.read(262144)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > model["size"]:
+                    raise ValueError("modèle plus gros qu'annoncé")
+                digest.update(chunk)
+                f.write(chunk)
+            f.flush()
+            os.fsync(f.fileno())
+        if total != model["size"] \
+                or digest.hexdigest() != model["sha256"]:
+            os.unlink(tmp)
+            log("modèle IA refusé, empreinte différente",
+                model["file"])
+            return None
+        os.replace(tmp, path)
+        log("modèle IA téléchargé et vérifié", model["file"])
+        _AI_MODEL_CACHE[kind] = path
+        return path
+    except Exception as exc:
+        log("modèle IA indisponible", kind, exc)
+        return None
 
 
 def pair_offsets(times):
@@ -400,14 +563,96 @@ def _read_ppm(path):
     return width, height, pixels
 
 
+def sharpness_score(path):
+    """Variance du laplacien, mesure de netteté bon marché.
+
+    Échantillonnée un pixel sur deux : une image floue de
+    mouvement a des contours étalés et un score nettement plus
+    faible qu'une image nette du même instant.
+    """
+    width, height, pixels = _read_ppm(path)
+    total = 0.0
+    total_sq = 0.0
+    count = 0
+    for y in range(1, height - 1, 2):
+        row = y * width
+        for x in range(1, width - 1, 2):
+            i = row + x
+            center = pixels[3 * i + 1]
+            lap = (pixels[3 * (i - width) + 1]
+                   + pixels[3 * (i + width) + 1]
+                   + pixels[3 * (i - 1) + 1]
+                   + pixels[3 * (i + 1) + 1] - 4 * center)
+            total += lap
+            total_sq += lap * lap
+            count += 1
+    if not count:
+        return 0.0
+    mean = total / count
+    return total_sq / count - mean * mean
+
+
+def _extract_sharpest_frame(video, instant, spacing, target):
+    """Image la plus nette parmi les voisines de l'instant visé.
+
+    Trois candidates au plus, décalées sans empiéter sur les
+    instants voisins : le flou de mouvement rend les points
+    inappariables, autant choisir l'image nette du même moment.
+    Rend l'instant réellement retenu, ou None.
+    """
+    limit = max(0.02, min(0.12, spacing * 0.45)) if spacing else 0.12
+    offsets = [o for o in SHARPNESS_OFFSETS if abs(o) <= limit]
+    if 0.0 not in offsets:
+        offsets.append(0.0)
+    best = None
+    for offset in offsets:
+        candidate = target + ".cand.ppm"
+        moment = max(0.0, instant + offset)
+        if not _extract_frame(video, moment, candidate):
+            continue
+        try:
+            score = sharpness_score(candidate)
+        except Exception:
+            score = -1.0
+        if best is None or score > best[0]:
+            if best is not None:
+                try:
+                    os.unlink(best[2])
+                except OSError:
+                    pass
+            kept = target + ".best.ppm"
+            os.replace(candidate, kept)
+            best = (score, moment, kept)
+        else:
+            try:
+                os.unlink(candidate)
+            except OSError:
+                pass
+    if best is None:
+        return None
+    os.replace(best[2], target)
+    return round(best[1], 3)
+
+
 def _read_binary_features(path):
-    """Lit le format binaire du helper C, descripteurs BRIEF."""
+    """Lit les formats binaires BRIEF (DV3DF1) et XFeat (DV3DX1)."""
     import struct
     with open(path, "rb") as f:
         data = f.read()
-    if len(data) < 10 or data[:6] != b"DV3DF1":
+    if len(data) < 10 or data[:6] not in (b"DV3DF1", b"DV3DX1"):
         raise ValueError("points illisibles")
     count = struct.unpack_from("<I", data, 6)[0]
+    if data[:6] == b"DV3DX1":
+        record = struct.Struct("<ffiBBBB64b")
+        features = []
+        offset = 10
+        for _ in range(count):
+            x, y, score, r, g, b, _pad, *desc = \
+                record.unpack_from(data, offset)
+            offset += record.size
+            features.append({"x": x, "y": y, "score": score,
+                             "d": list(desc), "c": [r, g, b]})
+        return features
     record = struct.Struct("<ff i BBBB 32s".replace(" ", ""))
     features = []
     offset = 10
@@ -420,14 +665,61 @@ def _read_binary_features(path):
     return features
 
 
-def extract_features(path, binary_path=None):
-    """Points FAST/BRIEF par le helper natif, repli Python pur.
+def _extract_features_xfeat(path, binary_path):
+    """Points XFeat par ONNX Runtime, ou None si indisponible.
 
-    Le helper C est le chemin normal : multi-échelle, descripteurs
-    binaires, quelques dizaines de millisecondes par image là où
-    Python prend des secondes. Sans binaire utilisable, le repli
-    garde la fonctionnalité, plus lente et moins dense.
+    L'image 640x360 est centrée dans le 640x480 fixe du modèle,
+    bandes noires en haut et en bas ; le binaire natif fait le
+    post-traitement (heatmap, suppression des non-maxima,
+    fiabilité, descripteurs quantifiés) et rend les coordonnées
+    déjà ramenées dans l'image 640x360.
     """
+    model = ensure_ai_model("xfeat")
+    if not model or not os.path.isfile(DETECTOR) \
+            or not os.access(DETECTOR, os.X_OK):
+        return None
+    width, height, pixels = _read_ppm(path)
+    if (width, height) != (FRAME_WIDTH, FRAME_HEIGHT):
+        return None
+    pad = (480 - FRAME_HEIGHT) // 2
+    raw = bytes(pad * FRAME_WIDTH * 3) + bytes(pixels) \
+        + bytes(pad * FRAME_WIDTH * 3)
+    result = subprocess.run(
+        [DETECTOR, model, "640", "480", "0.05", "xfeat"],
+        input=raw, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, timeout=180)
+    data = result.stdout or b""
+    if result.returncode != 0 or len(data) < 10 \
+            or data[:6] != b"DV3DX1":
+        return None
+    import struct
+    count = struct.unpack_from("<I", data, 6)[0]
+    if count < 20 or len(data) != 10 + count * 80:
+        return None
+    tmp = binary_path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, binary_path)
+    return _read_binary_features(binary_path)
+
+
+def extract_features(path, binary_path=None):
+    """Points XFeat si possible, sinon FAST/BRIEF, sinon Python.
+
+    XFeat est le frontal principal : descripteurs appris plus
+    robustes aux changements d'échelle, de rotation et
+    d'éclairage. Sans modèle ni binaire utilisable, les replis
+    gardent la fonctionnalité, moins dense.
+    """
+    if binary_path:
+        try:
+            features = _extract_features_xfeat(path, binary_path)
+            if features:
+                return features
+        except Exception:
+            pass
     if binary_path and os.path.isfile(HELPER) \
             and os.access(HELPER, os.X_OK):
         try:
@@ -504,12 +796,18 @@ def match_features(first, second, first_bin=None, second_bin=None):
             pass
     binary = bool(first and len(first[0]["d"]) == 32
                   and max(first[0]["d"]) > 1)
+    xfeat = bool(first and len(first[0]["d"]) == 64)
     def distance(a, b):
         if binary:
             return sum(bin(x ^ y).count("1")
                        for x, y in zip(a["d"], b["d"]))
+        if xfeat:
+            # Descripteurs quantifiés normalisés : distance
+            # cosinus ramenée en millièmes, plus petit = mieux.
+            dot = sum(x * y for x, y in zip(a["d"], b["d"]))
+            return max(0, 1000 - dot * 1000 // (127 * 127))
         return sum(abs(x - y) for x, y in zip(a["d"], b["d"]))
-    limit = 72 if binary else 14
+    limit = 72 if binary else (220 if xfeat else 14)
     def best_for(source, targets):
         out = {}
         for i, a in enumerate(source):
@@ -524,7 +822,8 @@ def match_features(first, second, first_bin=None, second_bin=None):
             ranked.sort()
             dist, j = ranked[0]
             second_dist = ranked[1][0] if len(ranked) > 1 else 999
-            if dist < limit and dist < 0.82 * second_dist:
+            ratio = 0.90 if xfeat else 0.82
+            if dist < limit and dist < ratio * second_dist:
                 out[i] = (j, round(dist, 3))
         return out
     forward = best_for(first, second)
@@ -585,6 +884,16 @@ def _triangulate(rotation, translation, p1, p2):
     return point
 
 
+def median_displacement(first, second, matches):
+    """Déplacement médian des appariements, en pixels."""
+    values = sorted(math.hypot(first[i]["x"] - second[j]["x"],
+                               first[i]["y"] - second[j]["y"])
+                    for i, j, _d in matches)
+    if not values:
+        return 0.0
+    return values[len(values) // 2]
+
+
 def _pair_geometry_focal(first, second, matches, focal_factor):
     """Triangulation d'une paire, RANSAC sur la géométrie épipolaire."""
     pairs = []
@@ -615,7 +924,16 @@ def _pair_geometry_focal(first, second, matches, focal_factor):
                < 0.005]
     if len(inliers) < 20:
         return []
+    # Coordonnées normalisées : la matrice estimée est une
+    # matrice essentielle approchée. La projeter sur les valeurs
+    # singulières (1, 1, 0) avant décomposition donne une vraie
+    # rotation et une translation unitaire, au lieu d'une pose
+    # déformée par le bruit d'estimation.
     u, _singular, vt = _svd3(fundamental)
+    essential = _mat_mul(
+        u, _mat_mul([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+                     [0.0, 0.0, 0.0]], vt))
+    u, _singular, vt = _svd3(essential)
     if _det3(u) < 0:
         u = [[-x for x in row] for row in u]
     if _det3(vt) < 0:
@@ -633,49 +951,70 @@ def _pair_geometry_focal(first, second, matches, focal_factor):
         for sign in (1.0, -1.0):
             t = [sign * x for x in translation]
             points = []
+            errors = []
             for i, j, p1, p2 in inliers:
                 point = _triangulate(rotation, t, p1, p2)
-                if point is not None and point[2] < 30:
-                    points.append((i, j, point))
-            candidates.append(points)
-    points = max(candidates, key=len)
+                if point is None or point[2] >= 30:
+                    continue
+                # Reprojection dans les deux vues : un point qui
+                # ne retombe pas sur ses observations est un faux
+                # appariement, pas de la géométrie.
+                proj1 = (point[0] / point[2],
+                         point[1] / point[2])
+                moved = [sum(rotation[a][k] * point[k]
+                             for k in range(3)) + t[a]
+                         for a in range(3)]
+                if moved[2] <= 0:
+                    continue
+                proj2 = (moved[0] / moved[2], moved[1] / moved[2])
+                error = max(
+                    math.hypot(proj1[0] - p1[0], proj1[1] - p1[1]),
+                    math.hypot(proj2[0] - p2[0], proj2[1] - p2[1]))
+                if error > 0.01:
+                    continue
+                points.append((i, j, point))
+                errors.append(error)
+            median_error = (sorted(errors)[len(errors) // 2]
+                            if errors else 1.0)
+            candidates.append((len(points), -median_error, points))
+    _count, _neg_error, points = max(candidates)
     if len(points) < 20:
         return []
-    # Reprojection : un point qui ne retombe pas sur ses deux
-    # observations est un faux appariement, pas de la géométrie.
-    rotation = None
-    out = []
-    for i, j, point in points:
-        if point[2] <= 0:
-            continue
-        proj = (point[0] / point[2], point[1] / point[2])
-        obs = _normalized(first[i], focal_factor)
-        if math.hypot(proj[0] - obs[0],
-                      proj[1] - obs[1]) > 0.01:
-            continue
-        color = first[i]["c"]
-        out.append({"a": i, "b": j,
-                    "p": [round(v, 5) for v in point],
-                    "c": color})
-    return out
+    return [{"a": i, "b": j,
+             "p": [round(v, 5) for v in point],
+             "c": first[i]["c"]}
+            for i, j, point in points]
 
 
-def pair_geometry(first, second, matches):
+def pair_geometry(first, second, matches, focal_factor=None):
     """Meilleure focale plausible, jugée aux points triangulés.
 
-    La focale réelle du flux n'est pas connue de la carte : trois
-    hypothèses couvrent les champs habituels, celle qui triangule
-    le plus de points cohérents gagne. C'est un ajustement
-    frugal, pas une calibration.
+    La focale des métadonnées, quand elle existe, passe en
+    premier ; sinon des hypothèses couvrent les champs habituels
+    des drones, du grand-angle au téléobjectif léger, et celle
+    qui triangule le plus de points cohérents gagne. C'est un
+    ajustement frugal, pas une calibration.
+
+    Une paire quasi stationnaire est rejetée d'emblée : sans
+    déplacement, il n'y a pas de parallaxe et la triangulation
+    inventerait du relief.
     """
+    if len(matches) < 24:
+        return []
+    if median_displacement(first, second, matches) < 2.5:
+        return []
+    factors = []
+    if focal_factor:
+        factors.append(focal_factor)
+    for factor in (0.67, 0.9, 1.15, 1.45):
+        if all(abs(factor - known) > 0.05 for known in factors):
+            factors.append(factor)
     best = []
-    for factor in (1.15, 0.9, 1.45):
+    for factor in factors:
         cloud = _pair_geometry_focal(
             first, second, matches, factor)
         if len(cloud) > len(best):
             best = cloud
-        if len(best) >= 60:
-            break
     return best
 
 
@@ -718,68 +1057,169 @@ def _apply_similarity(transform, point):
     return [scale * rotated[k] + shift[k] for k in range(3)]
 
 
-def merge_pairs(pair_clouds, frame_count):
-    """Fusion des nuages de paires dans un repère commun.
 
-    La première paire fixe le repère. Chaque paire suivante est
-    recalée sur les points déjà placés de son image de départ,
-    avec rejet des points aberrants, puis ses nouveaux points
-    rejoignent le nuage. Échec de recalage : paire ignorée, le
-    modèle garde ce qui est sûr.
+def build_tracks(matches_by_pair):
+    """Pistes multi-vues : union-find sur les appariements.
+
+    Chaque appariement relie deux observations du même point
+    physique ; les composantes connexes sont les pistes. Une
+    piste vue par trois images ou plus contraint la géométrie
+    bien mieux qu'une paire isolée. Rend {(image, point): piste}.
     """
-    placed = {}
-    points = []
-    registered = 0
+    parent = {}
+
+    def find(node):
+        parent.setdefault(node, node)
+        root = node
+        while parent[root] != root:
+            root = parent[root]
+        while parent[node] != root:
+            parent[node], node = root, parent[node]
+        return root
+
+    for (index, offset), matches in (matches_by_pair or {}).items():
+        for i, j, _dist in matches:
+            a, b = find((index, i)), find((index + offset, j))
+            if a != b:
+                parent[b] = a
+    return {node: find(node) for node in list(parent)}
+
+
+def _robust_mean(points):
+    """Moyenne après rejet des points loin de la médiane."""
+    if not points:
+        return None
+    median = [sorted(p[k] for p in points)[len(points) // 2]
+              for k in range(3)]
+    kept = [p for p in points
+            if math.sqrt(sum((p[k] - median[k]) ** 2
+                             for k in range(3))) < 0.5]
+    if not kept:
+        kept = points
+    return [sum(p[k] for p in kept) / len(kept) for k in range(3)]
+
+
+def merge_pairs_detailed(pair_clouds, frame_count,
+                         matches_by_pair=None):
+    """Fusion par pistes et ajustement épars alterné.
+
+    Enregistrement séquentiel d'abord : chaque paire est recalée
+    par similitude sur les pistes déjà placées. Puis ajustement
+    épars léger, trois tours : les points de piste deviennent la
+    moyenne robuste de leurs observations transformées, et chaque
+    paire est recalée sur ses pistes. C'est l'équivalent frugal
+    d'un ajustement de faisceaux sur les similitudes de paires ;
+    il limite la dérive d'échelle sans solveur complet.
+
+    Rend (points, paires_enregistrées, transforms, pistes) où
+    transforms associe (image, décalage) à sa similitude et
+    pistes associe chaque piste à son point global.
+    """
+    clouds = []
     for item_cloud in pair_clouds:
         if isinstance(item_cloud, tuple):
-            index, offset, cloud = item_cloud
+            clouds.append(item_cloud)
         else:
-            index, offset, cloud = pair_clouds.index(item_cloud), 2, item_cloud
+            clouds.append((pair_clouds.index(item_cloud), 2,
+                           item_cloud))
+    tracks = build_tracks(matches_by_pair)
+
+    def track_of(frame, feature):
+        return tracks.get((frame, feature), (frame, feature))
+
+    placed = {}
+    transforms = {}
+    observations = []  # (clé paire, piste, point local, couleur)
+    for index, offset, cloud in clouds:
         if not cloud:
             continue
+        key = (index, offset)
         if not placed:
+            transforms[key] = (1.0,
+                               [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+                                [0.0, 0.0, 1.0]], [0.0, 0.0, 0.0])
+        else:
+            source, target = [], []
             for item in cloud:
-                key = (index, item["a"])
-                placed[key] = item["p"]
-                points.append((item["p"], item["c"]))
-                placed[(index + offset, item["b"])] = item["p"]
-            registered += 1
-            continue
-        source, target = [], []
-        for item in cloud:
-            known = placed.get((index, item["a"]))
-            if known is not None:
-                source.append(item["p"])
-                target.append(known)
-        transform = _align_similarity(source, target)
-        if transform is None:
-            continue
-        # Second recalage sans les aberrants du premier.
-        kept_source, kept_target = [], []
-        for s, t in zip(source, target):
-            moved = _apply_similarity(transform, s)
-            error = math.sqrt(sum((moved[k] - t[k]) ** 2
-                                  for k in range(3)))
-            if error < 0.35:
-                kept_source.append(s)
-                kept_target.append(t)
-        refined = _align_similarity(kept_source, kept_target)
-        if refined is not None:
-            transform = refined
-        added = 0
+                known = placed.get(track_of(index, item["a"]))
+                if known is not None:
+                    source.append(item["p"])
+                    target.append(known)
+            transform = _align_similarity(source, target)
+            if transform is None:
+                continue
+            kept_source, kept_target = [], []
+            for src, dst in zip(source, target):
+                moved = _apply_similarity(transform, src)
+                error = math.sqrt(sum((moved[k] - dst[k]) ** 2
+                                      for k in range(3)))
+                if error < 0.35:
+                    kept_source.append(src)
+                    kept_target.append(dst)
+            refined = _align_similarity(kept_source, kept_target)
+            if refined is not None:
+                transform = refined
+            transforms[key] = transform
+        transform = transforms[key]
         for item in cloud:
             moved = _apply_similarity(transform, item["p"])
             if not all(abs(v) < 60 for v in moved):
                 continue
-            placed[(index, item["a"])] = moved
-            placed[(index + offset, item["b"])] = moved
-            points.append((moved, item["c"]))
-            added += 1
-        if added:
-            registered += 1
-    # Déduplication par voxel : les paires recouvrantes voient le
-    # même point plusieurs fois, la moyenne calme le bruit et le
-    # fichier reste borné sans perdre la couverture.
+            track = track_of(index, item["a"])
+            observations.append((key, track, item["p"],
+                                 item["c"]))
+            placed.setdefault(track, moved)
+    if not transforms:
+        return [], 0, {}, {}
+    # Ajustement épars alterné : points de piste, puis paires.
+    for _tour in range(3):
+        by_track = {}
+        for key, track, local, _color in observations:
+            moved = _apply_similarity(transforms[key], local)
+            if all(abs(v) < 60 for v in moved):
+                by_track.setdefault(track, []).append(moved)
+        for track, points in by_track.items():
+            mean = _robust_mean(points)
+            if mean is not None:
+                placed[track] = mean
+        by_pair = {}
+        for key, track, local, _color in observations:
+            if track in placed:
+                by_pair.setdefault(key, []).append(
+                    (local, placed[track]))
+        for key, pairs in by_pair.items():
+            if len(pairs) < 6:
+                continue
+            transform = _align_similarity(
+                [src for src, _dst in pairs],
+                [dst for _src, dst in pairs])
+            if transform is not None:
+                transforms[key] = transform
+    # Point final par piste, couleur moyenne de ses observations.
+    by_track = {}
+    colors = {}
+    for key, track, local, color in observations:
+        moved = _apply_similarity(transforms[key], local)
+        if not all(abs(v) < 60 for v in moved):
+            continue
+        by_track.setdefault(track, []).append(moved)
+        bucket = colors.setdefault(track, [0, 0, 0, 0])
+        for k in range(3):
+            bucket[k] += color[k]
+        bucket[3] += 1
+    points = []
+    track_points = {}
+    for track, candidates in by_track.items():
+        mean = _robust_mean(candidates)
+        if mean is None:
+            continue
+        track_points[track] = mean
+        bucket = colors[track]
+        points.append((mean,
+                       [int(bucket[k] / bucket[3])
+                        for k in range(3)]))
+    # Déduplication par voxel : couverture gardée, bruit calmé,
+    # fichier borné.
     voxels = {}
     for point, color in points:
         key = tuple(int(round(v / 0.05)) for v in point)
@@ -792,7 +1232,196 @@ def merge_pairs(pair_clouds, frame_count):
         ([bucket[k] / bucket[6] for k in range(3)],
          [int(bucket[3 + k] / bucket[6]) for k in range(3)])
         for bucket in voxels.values()]
-    return averaged, registered
+    return averaged, len(transforms), transforms, track_points
+
+
+def merge_pairs(pair_clouds, frame_count, matches_by_pair=None):
+    """Fusion des nuages de paires, interface historique."""
+    points, registered, _transforms, _tracks = \
+        merge_pairs_detailed(pair_clouds, frame_count,
+                             matches_by_pair)
+    return points, registered
+
+
+
+def _run_midas(frame_path):
+    """Profondeur inverse MiDaS normalisée 0..1, ou None.
+
+    L'image 640x360 est réduite en 256x144 centrée dans le
+    256x256 du modèle ; le binaire natif rend une carte 256x256
+    en entiers 16 bits, recadrée ici sur la bande utile.
+    """
+    model = ensure_ai_model("midas")
+    if not model or not os.path.isfile(DETECTOR) \
+            or not os.access(DETECTOR, os.X_OK):
+        return None
+    width, height, pixels = _read_ppm(frame_path)
+    if (width, height) != (FRAME_WIDTH, FRAME_HEIGHT):
+        return None
+    side, band = 256, 144
+    pad = (side - band) // 2
+    raw = bytearray(side * side * 3)
+    for y in range(band):
+        src_y = min(height - 1, int((y + 0.5) * height / band))
+        for x in range(side):
+            src_x = min(width - 1, int((x + 0.5) * width / side))
+            src = (src_y * width + src_x) * 3
+            dst = ((y + pad) * side + x) * 3
+            raw[dst:dst + 3] = pixels[src:src + 3]
+    result = subprocess.run(
+        [DETECTOR, model, "256", "256", "0.5", "midas"],
+        input=bytes(raw), stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, timeout=300)
+    data = result.stdout or b""
+    if result.returncode != 0 or len(data) < 10 \
+            or data[:6] != b"DV3DD1":
+        return None
+    import struct
+    map_w, map_h = struct.unpack_from("<HH", data, 6)
+    if (map_w, map_h) != (side, side) \
+            or len(data) != 10 + map_w * map_h * 2:
+        return None
+    values = struct.unpack_from("<%dH" % (map_w * map_h), data, 10)
+    depth = []
+    for y in range(band):
+        row = (y + pad) * map_w
+        depth.append([values[row + x] / 65535.0
+                      for x in range(map_w)])
+    return depth
+
+
+def _depth_at(depth, x, y):
+    """Profondeur inverse normalisée au point image (x, y)."""
+    map_h = len(depth)
+    map_w = len(depth[0]) if map_h else 0
+    if not map_w:
+        return 0.0
+    gx = min(map_w - 1, max(0, int(x * map_w / FRAME_WIDTH)))
+    gy = min(map_h - 1, max(0, int(y * map_h / FRAME_HEIGHT)))
+    return depth[gy][gx]
+
+
+def _fit_inverse_depth(anchors):
+    """Ajustement robuste 1/Z = a * profondeur + b, ou None.
+
+    Ancres : (profondeur MiDaS normalisée, 1/Z triangulé).
+    Moindres carrés, rejet des résidus aberrants, second
+    ajustement. Sans pente positive nette, pas de densification :
+    mieux vaut un nuage épars juste qu'un relief inventé.
+    """
+    if len(anchors) < 20:
+        return None
+
+    def fit(points):
+        n = len(points)
+        sx = sum(p[0] for p in points)
+        sy = sum(p[1] for p in points)
+        sxx = sum(p[0] ** 2 for p in points)
+        sxy = sum(p[0] * p[1] for p in points)
+        denom = n * sxx - sx * sx
+        if abs(denom) < 1e-12:
+            return None
+        a = (n * sxy - sx * sy) / denom
+        b = (sy - a * sx) / n
+        return a, b
+
+    fitted = fit(anchors)
+    if fitted is None:
+        return None
+    a, b = fitted
+    residuals = sorted(abs(y - (a * x + b)) for x, y in anchors)
+    mad = residuals[len(residuals) // 2] or 1e-6
+    kept = [(x, y) for x, y in anchors
+            if abs(y - (a * x + b)) < 4.0 * mad + 0.01]
+    if len(kept) < 20:
+        kept = anchors
+    if len(kept) >= 20:
+        fitted = fit(kept) or fitted
+        a, b = fitted
+    if a <= 0.05:
+        return None
+    # Corrélation minimale : un ancrage faible produirait un
+    # relief plausible mais faux, autant sauter la densification.
+    mean_x = sum(x for x, _y in kept) / len(kept)
+    mean_y = sum(y for _x, y in kept) / len(kept)
+    cov = sum((x - mean_x) * (y - mean_y) for x, y in kept)
+    var_x = sum((x - mean_x) ** 2 for x, _y in kept)
+    var_y = sum((y - mean_y) ** 2 for _x, y in kept)
+    if var_x <= 0 or var_y <= 0 \
+            or cov / math.sqrt(var_x * var_y) < 0.35:
+        return None
+    return a, b
+
+
+def densify_pair(video, instant, spacing, cloud, features,
+                 transform, focal_factor, frame=None):
+    """Points denses d'une image clé, ancrés sur sa paire.
+
+    La caméra de la première image de la paire est à l'origine du
+    repère local : la profondeur MiDaS, ancrée sur les points
+    triangulés, est rétroprojetée puis portée dans le repère
+    global par la similitude de la paire. Rend [] si le modèle
+    ou l'ancrage ne suit pas.
+    """
+    frame = frame or os.path.join(
+        os.path.dirname(os.path.abspath(video)),
+        ".model3d-dense-frame.ppm")
+    try:
+        if _extract_sharpest_frame(video, instant, spacing,
+                                   frame) is None:
+            return []
+        depth = _run_midas(frame)
+        if depth is None:
+            return []
+        anchors = []
+        depths_z = []
+        for item in cloud:
+            feature = features[item["a"]] \
+                if item["a"] < len(features) else None
+            if feature is None or item["p"][2] <= 0:
+                continue
+            anchors.append((_depth_at(depth, feature["x"],
+                                      feature["y"]),
+                            1.0 / item["p"][2]))
+            depths_z.append(item["p"][2])
+        fitted = _fit_inverse_depth(anchors)
+        if fitted is None:
+            return []
+        a, b = fitted
+        depths_z.sort()
+        z_low = depths_z[len(depths_z) // 10] * 0.5
+        z_high = depths_z[(9 * len(depths_z)) // 10] * 2.0
+        _w, _h, pixels = _read_ppm(frame)
+        focal = FRAME_WIDTH * (focal_factor or 1.15)
+        grid_w, grid_h = DENSE_GRID
+        points = []
+        for gy in range(grid_h):
+            y = (gy + 0.5) * FRAME_HEIGHT / grid_h
+            for gx in range(grid_w):
+                x = (gx + 0.5) * FRAME_WIDTH / grid_w
+                inv_z = a * _depth_at(depth, x, y) + b
+                if inv_z <= 0:
+                    continue
+                z = 1.0 / inv_z
+                if not (z_low <= z <= z_high):
+                    continue
+                local = [(x - FRAME_WIDTH / 2.0) / focal * z,
+                         (y - FRAME_HEIGHT / 2.0) / focal * z, z]
+                moved = _apply_similarity(transform, local)
+                if not all(abs(v) < 60 for v in moved):
+                    continue
+                i = (int(y) * FRAME_WIDTH + int(x)) * 3
+                points.append(
+                    ([round(v, 5) for v in moved],
+                     [pixels[i], pixels[i + 1], pixels[i + 2]]))
+        return points
+    except Exception:
+        return []
+    finally:
+        try:
+            os.unlink(frame)
+        except OSError:
+            pass
 
 
 def export_ply(name, points):
@@ -855,11 +1484,32 @@ def run_one_pass(name, entry, should_stop):
     os.makedirs(directory, exist_ok=True)
     checkpoint = load_checkpoint(name)
     video = os.path.join(MEDIA, name)
+    if checkpoint.get("times") \
+            and int(checkpoint.get("version", 0)) < 3 \
+            and checkpoint.get("stage") != "export":
+        # Chantier d'avant les améliorations 3D (XFeat, netteté,
+        # pistes, densification) : repartir proprement plutôt que
+        # mélanger anciens points et nouveau frontal. Aucun
+        # modèle validé n'est concerné, la file ne sert que les
+        # vidéos candidates.
+        log(name, "chantier 3D ancien format, recalcul complet")
+        for filename in os.listdir(directory):
+            try:
+                os.unlink(os.path.join(directory, filename))
+            except OSError:
+                pass
+        checkpoint = {}
     if not checkpoint.get("times"):
+        duration = video_duration(video)
         checkpoint = {
-            "version": 2, "name": name,
-            "times": frame_times(video_duration(video)),
-            "stage": "frames", "done": 0, "started_at": int(time.time()),
+            "version": 3, "name": name,
+            "duration": duration,
+            "budget": frame_budget(duration),
+            "times": frame_times(duration),
+            "actual_times": [],
+            "focal_factor": focal_factor_from_metadata(video),
+            "stage": "frames", "done": 0,
+            "started_at": int(time.time()),
         }
     times = checkpoint["times"]
     count = len(times)
@@ -877,6 +1527,7 @@ def run_one_pass(name, entry, should_stop):
         total = {"frames": count, "features": count,
                  "matches": max(1, len(pairs)),
                  "geometry": max(1, len(pairs)),
+                 "dense": DENSE_KEYFRAMES + 1,
                  "export": 1}[stage_name]
         entry["model3d"] = {
             "status": "running", "stage": stage_name,
@@ -906,8 +1557,15 @@ def run_one_pass(name, entry, should_stop):
         if not os.path.isfile(binary) \
                 and not os.path.isfile(legacy):
             if not os.path.isfile(target):
-                if not _extract_frame(video, times[done], target):
+                spacing = (times[1] - times[0]) if count > 1 else 0
+                moment = _extract_sharpest_frame(
+                    video, times[done], spacing, target)
+                if moment is None:
                     raise ValueError("image %d illisible" % done)
+                actual = checkpoint.setdefault("actual_times", [])
+                while len(actual) <= done:
+                    actual.append(None)
+                actual[done] = moment
             features = extract_features(target, binary)
             if not os.path.isfile(binary):
                 _save_gzip_json(
@@ -935,7 +1593,9 @@ def run_one_pass(name, entry, should_stop):
             # points : refaire cette seule image.
             frame = os.path.join(directory,
                                  "frame-%03d.ppm" % done)
-            if not _extract_frame(video, times[done], frame):
+            spacing = (times[1] - times[0]) if count > 1 else 0
+            if _extract_sharpest_frame(
+                    video, times[done], spacing, frame) is None:
                 raise ValueError("image %d illisible" % done)
             features = extract_features(frame, binary)
             if not os.path.isfile(binary):
@@ -966,7 +1626,7 @@ def run_one_pass(name, entry, should_stop):
 
     if stage == "geometry":
         if done >= len(pairs):
-            save("export", 0)
+            save("dense", 0)
             return "running", ""
         index, offset = pairs[done]
         target = os.path.join(
@@ -977,20 +1637,87 @@ def run_one_pass(name, entry, should_stop):
             matches = _load_gzip_json(os.path.join(
                 directory,
                 "matches-%03d-%d.json.gz" % (index, offset)), [])
-            _save_gzip_json(target,
-                            pair_geometry(first, second, matches))
+            _save_gzip_json(target, pair_geometry(
+                first, second, matches,
+                checkpoint.get("focal_factor")))
         save("geometry", done + 1)
         return "running", ""
 
+    if stage == "dense":
+        plan_path = os.path.join(directory, "dense-plan.json.gz")
+        if done == 0 or not os.path.isfile(plan_path):
+            clouds, matches_by_pair = [], {}
+            for index, offset in pairs:
+                clouds.append((index, offset, _load_gzip_json(
+                    os.path.join(
+                        directory,
+                        "pair-%03d-%d.json.gz" % (index, offset)),
+                    [])))
+                matches_by_pair[(index, offset)] = \
+                    _load_gzip_json(os.path.join(
+                        directory,
+                        "matches-%03d-%d.json.gz" % (index, offset)),
+                        [])
+            _points, _registered, transforms, _tracks = \
+                merge_pairs_detailed(clouds, count, matches_by_pair)
+            keys = sorted(transforms)
+            if len(keys) > DENSE_KEYFRAMES:
+                step = len(keys) / float(DENSE_KEYFRAMES)
+                keys = [keys[int(i * step)]
+                        for i in range(DENSE_KEYFRAMES)]
+            plan = [{"index": index, "offset": offset,
+                     "transform": transforms[(index, offset)]}
+                    for index, offset in keys]
+            _save_gzip_json(plan_path, plan)
+            save("dense", 1)
+            return "running", ""
+        plan = _load_gzip_json(plan_path, [])
+        if done > len(plan):
+            save("export", 0)
+            return "running", ""
+        item = plan[done - 1]
+        index, offset = item["index"], item["offset"]
+        target = os.path.join(directory,
+                              "dense-%02d.json.gz" % (done - 1))
+        if not os.path.isfile(target):
+            cloud = _load_gzip_json(os.path.join(
+                directory,
+                "pair-%03d-%d.json.gz" % (index, offset)), [])
+            features, _bin = _load_features(directory, index)
+            spacing = (times[1] - times[0]) if count > 1 else 0
+            transform = item["transform"]
+            transform = (transform[0], transform[1], transform[2])
+            dense = densify_pair(
+                video, times[index], spacing, cloud, features,
+                transform, checkpoint.get("focal_factor"),
+                frame=os.path.join(directory, "dense-frame.ppm"))
+            _save_gzip_json(target, dense)
+            log(name, "densification", done, "/", len(plan),
+                len(dense), "points")
+        save("dense", done + 1)
+        return "running", ""
+
     if stage == "export":
-        clouds = []
+        clouds, matches_by_pair = [], {}
         for index, offset in pairs:
             clouds.append((index, offset, _load_gzip_json(
                 os.path.join(
                     directory,
                     "pair-%03d-%d.json.gz" % (index, offset)),
                 [])))
-        points, registered = merge_pairs(clouds, count)
+            matches_by_pair[(index, offset)] = _load_gzip_json(
+                os.path.join(
+                    directory,
+                    "matches-%03d-%d.json.gz" % (index, offset)),
+                [])
+        points, registered, _transforms, _tracks = \
+            merge_pairs_detailed(clouds, count, matches_by_pair)
+        dense_points = []
+        for slot in range(DENSE_KEYFRAMES):
+            dense_points.extend(_load_gzip_json(os.path.join(
+                directory, "dense-%02d.json.gz" % slot), []))
+        points = points + [(item[0], item[1])
+                           for item in dense_points]
         if len(points) < 80 or registered < 2:
             raise ValueError(
                 "parallaxe insuffisante (%d points, %d paires)"
@@ -1010,6 +1737,8 @@ def run_one_pass(name, entry, should_stop):
             "status": "ready", "percent": 100,
             "points": count_points, "bytes": size,
             "pairs": registered, "frames": count,
+            "dense_points": len(dense_points),
+            "focal_factor": checkpoint.get("focal_factor"),
             "finished_at": int(time.time()),
         }
         log(name, "modèle 3D prêt :", count_points, "points,",

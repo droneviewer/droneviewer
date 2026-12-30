@@ -44,17 +44,60 @@ cloud = model3d.pair_geometry(first, second, matches)
 assert len(cloud) > 80, len(cloud)
 assert all(0 < item["p"][2] < 30 for item in cloud)
 
-# Plafond d'images relevé : 384 images, quatre par seconde sur
-# les vidéos courtes, bases temporelles des paires préservées.
-assert model3d.MAX_FRAMES == 384
+# Budget d'images calculé depuis la durée : environ 3,2 images
+# par seconde, 384 pour deux minutes, proportionnel ensuite.
+assert model3d.frame_budget(120) == 384
+assert model3d.frame_budget(60) == 192
+assert model3d.frame_budget(240) == 768
 times = model3d.frame_times(120)
 assert len(times) == 384, len(times)
 assert model3d.pair_offsets(times) == (4, 8)
-assert len(model3d.frame_times(30)) == 120
-assert model3d.pair_offsets(model3d.frame_times(600)) == (1, 2)
 assert model3d.MAX_WORK_BYTES >= 64 * 1024 * 1024
 assert model3d.MAX_POINTS == 60000
 assert model3d.MAX_MODEL_BYTES >= 4 * 1024 * 1024
+assert "dense" in model3d.STAGES
+assert set(model3d.AI_MODELS) == {"xfeat", "midas"}
+for ai in model3d.AI_MODELS.values():
+    assert ai["size"] > 0 and len(ai["sha256"]) == 64
+
+# Pistes multi-vues : le même point suivi sur trois images.
+tracks = model3d.build_tracks(
+    {(0, 2): [[i, i, 0] for i in range(10)],
+     (2, 2): [[i, i, 0] for i in range(10)]})
+assert tracks[(0, 3)] == tracks[(4, 3)]
+assert len(set(tracks.values())) == 10
+
+# Paire quasi stationnaire rejetée : pas de parallaxe, pas de
+# relief inventé.
+still = [{"x": 100 + i, "y": 100, "d": [0] * 64,
+          "c": [0, 0, 0]} for i in range(40)]
+assert model3d.pair_geometry(
+    still, still, [[i, i, 0] for i in range(40)]) == []
+
+# Ancrage profondeur : pente positive corrélée acceptée, pente
+# inverse ou corrélation faible refusées.
+anchors = [(i / 100, 0.05 + 0.2 * i / 100) for i in range(100)]
+fitted = model3d._fit_inverse_depth(anchors)
+assert fitted and abs(fitted[0] - 0.2) < 0.01
+assert model3d._fit_inverse_depth(
+    [(i / 100, 0.3 - 0.2 * i / 100) for i in range(100)]) is None
+
+# Netteté : un damier net écrase une image plate.
+with tempfile.TemporaryDirectory() as sharp_tmp:
+    scores = {}
+    for label, value in (
+            ("flat", lambda x, y: 128),
+            ("sharp", lambda x, y: 255 if (x // 4 + y // 4) % 2
+             else 0)):
+        path = os.path.join(sharp_tmp, label + ".ppm")
+        with open(path, "wb") as handle:
+            handle.write(b"P6\n640 360\n255\n")
+            handle.write(bytes(
+                component
+                for y in range(360) for x in range(640)
+                for component in (value(x, y),) * 3))
+        scores[label] = model3d.sharpness_score(path)
+    assert scores["sharp"] > scores["flat"] * 1000 + 1000
 
 with tempfile.TemporaryDirectory() as tmp:
     old_media, old_work = model3d.MEDIA, model3d.WORK_ROOT
