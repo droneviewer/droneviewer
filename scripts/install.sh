@@ -189,8 +189,26 @@ cat > /etc/systemd/journald.conf.d/droneviewer.conf <<'EOF'
 Storage=persistent
 SyncIntervalSec=10s
 SystemMaxUse=64M
+SystemKeepFree=256M
 RuntimeMaxUse=32M
+MaxRetentionSec=14day
 EOF
+# Disparitions completes sans surchauffe (2026-12-29/30) : repartir
+# seul si noyau ou PID 1 se fige, au lieu d'attendre un debranchement.
+# RuntimeWatchdogSec n'agit que si /dev/watchdog existe.
+mkdir -p /etc/systemd/system.conf.d /etc/sysctl.d
+cat > /etc/systemd/system.conf.d/droneviewer-watchdog.conf <<'EOF'
+[Manager]
+RuntimeWatchdogSec=60s
+RebootWatchdogSec=5min
+EOF
+cat > /etc/sysctl.d/60-droneviewer-watchdog.conf <<'EOF'
+kernel.panic = 10
+kernel.panic_on_oops = 1
+kernel.hung_task_panic = 1
+kernel.hung_task_timeout_secs = 120
+EOF
+sysctl -p /etc/sysctl.d/60-droneviewer-watchdog.conf >/dev/null 2>&1 || true
 # Répertoire volatile partagé entre services, créé au boot.
 mkdir -p /etc/tmpfiles.d
 printf 'd /run/droneviewer 0775 root %s -\n' "$DV_USER" \

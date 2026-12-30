@@ -101,6 +101,36 @@ def test_updater():
         else:
             raise AssertionError("fichier manquant accepte")
     assert "bt_agent.py" in updater.APP_FILES
+    # Garde-fous disparitions 2026-12-29/30 : redemarrage etage,
+    # reseau en dernier, systemctl qui pend = retour arriere.
+    calls = []
+    old_run = updater.subprocess.run
+    old_health = updater._health_check
+    old_prefix = updater.PREFIX
+    old_sleep = updater.time.sleep
+    try:
+        updater.PREFIX = ""
+        updater.time.sleep = lambda _s: None
+        updater._health_check = lambda include_net=True: True
+        updater.subprocess.run = lambda cmd, **kw: calls.append(cmd)
+        assert updater._restart_and_check()
+        assert calls[0][-1] != "droneviewer-net"
+        assert "droneviewer-net" not in calls[0]
+        assert calls[1][-1] == "droneviewer-net"
+        def hang(cmd, **kw):
+            raise updater.subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        updater.subprocess.run = hang
+        assert not updater._restart_and_check()
+    finally:
+        updater.subprocess.run = old_run
+        updater._health_check = old_health
+        updater.PREFIX = old_prefix
+        updater.time.sleep = old_sleep
+    base = open(os.path.join(os.path.dirname(__file__), "..", "roles/base/tasks/main.yml")).read()
+    install = open(os.path.join(os.path.dirname(__file__), "..", "scripts/install.sh")).read()
+    for needle in ("RuntimeWatchdogSec=60s", "kernel.panic = 10",
+                   "MaxRetentionSec=14day"):
+        assert needle in base and needle in install, needle
     # Archive complete simulee, arborescence reelle du depot :
     # la racine se deduit de roles/app/files en trois niveaux,
     # le wiki et la config vivent a la racine. Regression du

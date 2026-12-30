@@ -702,11 +702,14 @@ def _http_status(port, path):
         conn.close()
 
 
-def _health_check():
+def _health_check(include_net=True):
     """Services actifs ET reponses HTTP reelles : portail,
     admin (401 sans mot de passe = vivant), API video locale."""
-    for unit in ("droneviewer-portal", "droneviewer-admin",
-                 "droneviewer-net", "droneviewer-video"):
+    units = ["droneviewer-portal", "droneviewer-admin",
+             "droneviewer-video"]
+    if include_net:
+        units.append("droneviewer-net")
+    for unit in units:
         r = subprocess.run(["systemctl", "is-active", unit],
                            capture_output=True, text=True)
         if r.stdout.strip() != "active":
@@ -730,12 +733,37 @@ def _health_check():
     return True
 
 
+def _restart_services(services, timeout=60):
+    """Redemarrage borne : un systemctl qui pend doit declencher le
+    retour arriere, pas pendre la mise a jour avec lui."""
+    try:
+        subprocess.run(["systemctl", "restart"] + services,
+                       capture_output=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return True
+
+
 def _restart_and_check():
     if PREFIX:
         return True  # local test mode: no systemd
-    subprocess.run(["systemctl", "restart"] + SERVICES,
-                   capture_output=True, timeout=120)
+    # Etage : les services applicatifs d'abord, le reseau en dernier
+    # et seul. Redemarrer le gestionnaire Wi-Fi en meme temps que
+    # tout le reste rend la carte invisible de partout si la radio
+    # met du temps a revenir (disparition du 2026-12-30 pendant un
+    # deploiement, cause non tranchee : alimentation, gel ou radio).
+    app_services = [s for s in SERVICES if s != "droneviewer-net"]
+    if not _restart_services(app_services):
+        return False
     for _attempt in range(10):
+        time.sleep(2)
+        if _health_check(include_net=False):
+            break
+    else:
+        return False
+    if not _restart_services(["droneviewer-net"], timeout=90):
+        return False
+    for _attempt in range(15):
         time.sleep(2)
         if _health_check():
             return True

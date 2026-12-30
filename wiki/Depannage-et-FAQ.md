@@ -40,3 +40,21 @@ point d'accès.
 paquets attend peut-être une réponse à une question de configuration dans
 un terminal fermé. Terminez la configuration proprement avant de
 redémarrer, ne forcez pas.
+
+**La carte disparaît complètement du réseau.** Deux disparitions
+complètes ont été observées les 29 et 30 décembre 2026, pendant un
+prototype de transcription puis pendant un déploiement, sans
+surchauffe relevée (maximum de soirée 53,8 °C). La cause n'est pas
+tranchée entre alimentation qui s'effondre, gel complet du système
+ou de la radio : la carte ne remonte ni tension ni courant, et un
+gel ne laisse pas toujours de trace. Garde-fous en place : journal
+persistant synchronisé toutes les 10 s et conservé 14 jours,
+watchdog matériel systemd quand la carte en expose un, redémarrage
+automatique 10 s après un panic noyau, mise à jour qui redémarre les
+services applicatifs d'abord et le réseau en dernier avec des délais
+bornés déclenchant le retour arrière. Au retour de la carte, avant
+tout redéploiement : relever le marqueur installé, les services en
+échec et les journaux du démarrage précédent (erreurs MMC, ext4,
+OOM, panic), puis tester une alimentation et un câble différents,
+car un bloc ou un câble qui tient mal la tension sous charge reste
+le suspect le plus simple à éliminer.
