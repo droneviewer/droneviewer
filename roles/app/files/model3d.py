@@ -1259,9 +1259,9 @@ def merge_pairs(pair_clouds, frame_count, matches_by_pair=None):
 def _run_midas(frame_path):
     """Profondeur inverse MiDaS normalisée 0..1, ou None.
 
-    L'image 640x360 est réduite en 256x144 centrée dans le
-    256x256 du modèle ; le binaire natif rend une carte 256x256
-    en entiers 16 bits, recadrée ici sur la bande utile.
+    L'image 640x360 est réduite en 256x256 en écrasant le
+    rapport d'aspect, comme le script officiel du modèle ; le
+    binaire natif rend la carte 256x256 en entiers 16 bits.
     """
     model = ensure_ai_model("midas")
     if not model or not os.path.isfile(DETECTOR) \
@@ -1270,15 +1270,14 @@ def _run_midas(frame_path):
     width, height, pixels = _read_ppm(frame_path)
     if (width, height) != (FRAME_WIDTH, FRAME_HEIGHT):
         return None
-    side, band = 256, 144
-    pad = (side - band) // 2
+    side = 256
     raw = bytearray(side * side * 3)
-    for y in range(band):
-        src_y = min(height - 1, int((y + 0.5) * height / band))
+    for y in range(side):
+        src_y = min(height - 1, int((y + 0.5) * height / side))
         for x in range(side):
             src_x = min(width - 1, int((x + 0.5) * width / side))
             src = (src_y * width + src_x) * 3
-            dst = ((y + pad) * side + x) * 3
+            dst = (y * side + x) * 3
             raw[dst:dst + 3] = pixels[src:src + 3]
     try:
         result = subprocess.run(
@@ -1297,12 +1296,8 @@ def _run_midas(frame_path):
             or len(data) != 10 + map_w * map_h * 2:
         return None
     values = struct.unpack_from("<%dH" % (map_w * map_h), data, 10)
-    depth = []
-    for y in range(band):
-        row = (y + pad) * map_w
-        depth.append([values[row + x] / 65535.0
-                      for x in range(map_w)])
-    return depth
+    return [[values[y * map_w + x] / 65535.0
+             for x in range(map_w)] for y in range(map_h)]
 
 
 def _depth_at(depth, x, y):

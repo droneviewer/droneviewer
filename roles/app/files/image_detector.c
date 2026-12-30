@@ -331,12 +331,11 @@ int main(int argc, char **argv) {
         mean[0] = mean[1] = mean[2] = 0.0f;
         stddev[0] = stddev[1] = stddev[2] = 255.0f;
     } else if (is_midas) {
-        /* MiDaS official preprocessing: ImageNet normalisation
-           of RGB floats in 0..1. */
-        mean[0] = 0.485f * 255; mean[1] = 0.456f * 255;
-        mean[2] = 0.406f * 255;
-        stddev[0] = 0.229f * 255; stddev[1] = 0.224f * 255;
-        stddev[2] = 0.225f * 255;
+        /* MiDaS v2.1 small ONNX officiel : la normalisation
+           ImageNet est deja dans le graphe. Entree RGB 0..1,
+           sans renormaliser ici. */
+        mean[0] = mean[1] = mean[2] = 0.0f;
+        stddev[0] = stddev[1] = stddev[2] = 255.0f;
     } else if (is_picodet) {
         mean[0] = 103.53f; mean[1] = 116.28f; mean[2] = 123.675f;
         stddev[0] = 57.375f; stddev[1] = 57.12f; stddev[2] = 58.395f;
