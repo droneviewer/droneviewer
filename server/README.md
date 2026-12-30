@@ -4,7 +4,7 @@
 > **Architecture contestée, à trancher.** Le serveur social
 > actuel stocke des données personnelles dans une base SQLite.
 > Ce choix est contesté par le porteur du projet : la cible est
-> que tout passe par l'invitation du calendrier kSuite, sans
+> que tout passe par l'invitation du calendrier externe, sans
 > persistance de données personnelles sur le serveur. Tant que
 > cette architecture n'est pas tranchée, ne pas étendre la base
 > SQLite ni présenter le social comme réglé ou prêt à publier.
@@ -59,7 +59,7 @@ Configuration personnelle : copiez `.env.example` (à la racine
 du dépôt et dans `server/`, sans valeurs) en `.env` à côté de
 `server.py`, ou définissez les mêmes variables chez l'hébergeur.
 Elle couvre tous les services : admin, SMTP, API mail, boîte du
-projet, formulaire, agenda Infomaniak/kSuite, hCaptcha, Web Push
+projet, formulaire, agenda externe, captcha, Web Push
 VAPID, domaine/certificat et toutes les surcharges `DV_*` de la
 carte. Les lignes vides sont ignorées. Une valeur
 d'environnement/.env prime sur les réglages stockés en base :
@@ -87,10 +87,10 @@ demande de domaine.
 
 ## Passerelle gratuite sans nom de domaine
 
-**Mailjet** : offre gratuite 200 emails/jour, 6000/mois, sans
+**passerelle mail** : offre gratuite 200 emails/jour, 6000/mois, sans
 carte bancaire, et une simple adresse d'expéditeur validée suffit,
 aucun domaine ni DNS requis. Réglages : hôte
-`in-v3.mailjet.com`, port 587, utilisateur = clé API, mot de passe
+`hote-du-fournisseur`, port 587, utilisateur = clé API, mot de passe
 = clé secrète, expéditeur = adresse validée. Mailgun gratuit, en
 revanche, limite l'envoi sans domaine/carte à 5 destinataires
 autorisés : inutilisable pour des spectateurs inconnus.
@@ -99,7 +99,7 @@ autorisés : inutilisable pour des spectateurs inconnus.
 
 Pas de notation des personnes : un retour sur la session prévue.
 Après la session, l'organisateur reçoit un email avec lien
-formulaire (Google Forms si `google_form_url` configuré dans
+formulaire (formulaire externe si `feedback_form_url` configuré dans
 `/admin`, sinon formulaire du serveur) et les choix : aucun
 spectateur inscrit / des inscriptions mais lapin / tout le monde
 était là et en a profité. Le spectateur inscrit reçoit aussi :
@@ -108,13 +108,13 @@ chouette activité.
 
 La boîte email du projet (`project_email` dans `/admin`) est
 l'organisateur qui reçoit les réponses Accepter/Refuser.
-Avec un jeton API Infomaniak limité au calendrier et
+Avec un jeton API calendrier limité au calendrier et
 l'identifiant du calendrier du projet réglés dans `/admin`
-(`infomaniak_calendar_token`, `infomaniak_calendar_id`,
-`infomaniak_calendar_timezone`), chaque session est créée
-directement dans l'agenda kSuite du projet dès sa publication.
+(`calendar_api_token`, `calendar_id`,
+`calendar_timezone`), chaque session est créée
+directement dans l'agenda externe du projet dès sa publication.
 Organisateur et spectateurs inscrits y sont participants
-`NEEDS-ACTION` et reçoivent l'invitation Infomaniak à accepter
+`NEEDS-ACTION` et reçoivent l'invitation de l agenda externe à accepter
 ou refuser ; inscription, déplacement et annulation mettent à
 jour ou suppriment ce même événement en les notifiant.
 Sans ces réglages, repli sur les invitations iTIP par email
@@ -125,7 +125,7 @@ son agenda : c'est la synchronisation calendrier qui le fait.
 
 ## Administration du serveur
 
-`/admin` : réglages SMTP, API mail, agenda, hCaptcha et clés
+`/admin` : réglages SMTP, API mail, agenda, captcha et clés
 VAPID, plus envoi d'un email de test. Protégée par le jeton
 `DRONEVIEWER_ADMIN_TOKEN` défini chez l'hébergeur ou dans le
 `.env` ; sans lui, `/admin` répond 503. Les réglages saisis ici

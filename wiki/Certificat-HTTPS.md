@@ -49,7 +49,7 @@ carte.
 
 ## Chaîne retenue
 
-1. L'hébergeur du serveur du projet (alwaysdata envisagé)
+1. L'hébergeur du serveur du projet (hébergeur choisi par l opérateur)
    porte le renouvellement Let's Encrypt du domaine.
 2. À chaque renouvellement, le **certificat public** est
    poussé dans le dépôt GitHub du projet.

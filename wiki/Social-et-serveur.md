@@ -6,7 +6,7 @@ onglet Social présent dans l'admin, rien n'est publié ni déployé.
 > **Architecture contestée, à trancher.** Le serveur social
 > actuel stocke des données personnelles dans une base SQLite.
 > Ce choix est contesté par le porteur du projet : la cible est
-> que tout passe par l'invitation du calendrier kSuite, sans
+> que tout passe par l'invitation du calendrier externe, sans
 > persistance de données personnelles sur le serveur. Tant que
 > cette architecture n'est pas tranchée, ne pas étendre la base
 > SQLite ni présenter le social comme réglé ou prêt à publier.
@@ -123,7 +123,7 @@ clés VAPID et `pywebpush` sont configurés sur l'hébergeur).
 
 Pas de notation des personnes : un retour sur la session prévue.
 Après la session, l'organisateur reçoit un email avec lien
-formulaire (Google Forms si `google_form_url` configuré dans
+formulaire (formulaire externe si `feedback_form_url` configuré dans
 `/admin`, sinon formulaire du serveur) et les choix : aucun
 spectateur inscrit / des inscriptions mais lapin / tout le monde
 était là et en a profité. Le spectateur inscrit reçoit aussi :
@@ -132,13 +132,13 @@ chouette activité.
 
 La boîte email du projet (`project_email` dans `/admin`) est
 l'organisateur qui reçoit les réponses Accepter/Refuser.
-Avec un jeton API Infomaniak limité au calendrier et
+Avec un jeton API calendrier limité au calendrier et
 l'identifiant du calendrier du projet réglés dans `/admin` du
 serveur, chaque session est créée directement dans l'agenda
-kSuite du projet dès sa publication : un email iTIP envoyé à
+agenda externe du projet dès sa publication : un email iTIP envoyé à
 la boîte du projet par elle-même ne suffit pas à y créer
 l'événement. Organisateur et spectateurs inscrits sont
-participants à confirmer et reçoivent l'invitation Infomaniak
+participants à confirmer et reçoivent l'invitation de l agenda externe
 à accepter ou refuser ; inscription, déplacement et annulation
 mettent à jour ou suppriment ce même événement en les
 notifiant. Sans ces réglages, repli sur les invitations iTIP
@@ -208,7 +208,7 @@ configurée), email si laissé (invitation + retour d'expérience,
 puis purge 30 jours après la fin), abonnement push anonyme sans
 email, retours d'expérience, IP en mémoire une heure pour la
 limitation de débit. Finalités, durées, destinataires
-(hébergeur, passerelle mail, hCaptcha si activé, tableur/
+(hébergeur, passerelle mail, captcha si activé, tableur/
 formulaire externe si configurés, en agrégats minimisés),
 droits d'accès, de rectification et d'effacement via l'adresse
 de contact du projet. Pas de revente, pas de publicité, pas de
@@ -307,7 +307,7 @@ relève de l'exploitation, le parseur iTIP est dans le serveur.
 
 Les réglages personnels d'instance et les secrets de tous les
 services — serveur social, SMTP, API mail, boîte du projet,
-formulaire, agenda Infomaniak/kSuite, hCaptcha, Web Push VAPID,
+formulaire, agenda externe, captcha, Web Push VAPID,
 domaine/certificat, carte, portail, admin, flux, météo et modèles
 IA — se définissent dans un fichier `.env` personnel, jamais
 versionné. Le dépôt ne contient que `.env.example`, sans valeurs :

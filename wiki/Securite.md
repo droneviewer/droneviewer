@@ -188,7 +188,7 @@ Web Bluetooth parle au Bluetooth Low Energy en GATT depuis Chrome, en contexte s
 
 Les réglages personnels d'instance et les secrets de tous les
 services — serveur social, SMTP, API mail, boîte du projet,
-formulaire, agenda Infomaniak/kSuite, hCaptcha, Web Push VAPID,
+formulaire, agenda externe, captcha, Web Push VAPID,
 domaine/certificat, carte, portail, admin, flux, météo et modèles
 IA — se définissent dans un fichier `.env` personnel, jamais
 versionné. Le dépôt ne contient que `.env.example`, sans valeurs :

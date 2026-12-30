@@ -21,8 +21,8 @@ for line in example.splitlines():
 for key in (
         "DRONEVIEWER_ADMIN_TOKEN", "DRONEVIEWER_SMTP_PASSWORD",
         "DRONEVIEWER_MAIL_API_TOKEN",
-        "DRONEVIEWER_INFOMANIAK_CALENDAR_TOKEN",
-        "DRONEVIEWER_HCAPTCHA_SECRET",
+        "DRONEVIEWER_CALENDAR_API_TOKEN",
+        "DRONEVIEWER_CAPTCHA_SECRET",
         "DRONEVIEWER_VAPID_PRIVATE_KEY", "DRONEVIEWER_DOMAIN",
         "DRONEVIEWER_PROJECT_EMAIL", "DV_SOCIAL_SERVER_DEFAULT",
         "DV_SOCIAL_MAP_DEFAULT_LAT", "DV_AP_SSID", "DV_STREAM_NAME",
@@ -40,18 +40,18 @@ with tempfile.TemporaryDirectory() as tmp:
         f.write("# personnel\n")
         f.write("DV_SOCIAL_SERVER_DEFAULT=https://social.example.invalid\n")
         f.write("DV_SOCIAL_MAP_DEFAULT_LAT=\n")
-        f.write("export DRONEVIEWER_HCAPTCHA_SECRET=secret-test\n")
+        f.write("export DRONEVIEWER_CAPTCHA_SECRET=secret-test\n")
         f.write("DRONEVIEWER_SMTP_HOST='smtp.example.invalid'\n")
     code = (
         "import os,sys;sys.path.insert(0,'roles/app/files');"
         "import dvconfig;"
         "assert dvconfig.CONF['DV_SOCIAL_SERVER_DEFAULT'].endswith('example.invalid');"
         "assert not dvconfig.CONF.get('DV_SOCIAL_MAP_DEFAULT_LAT');"
-        "assert os.environ['DRONEVIEWER_HCAPTCHA_SECRET']=='secret-test';"
+        "assert os.environ['DRONEVIEWER_CAPTCHA_SECRET']=='secret-test';"
         "assert os.environ['DRONEVIEWER_SMTP_HOST']=='smtp.example.invalid';"
         "print('env ok')")
     env = dict(os.environ, DRONEVIEWER_ENV_FILE=env_file)
-    env.pop("DRONEVIEWER_HCAPTCHA_SECRET", None)
+    env.pop("DRONEVIEWER_CAPTCHA_SECRET", None)
     env.pop("DRONEVIEWER_SMTP_HOST", None)
     out = subprocess.run([sys.executable, "-c", code], cwd=root,
                          env=env, capture_output=True, text=True)

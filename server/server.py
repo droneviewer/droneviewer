@@ -22,7 +22,7 @@ Lancement local pour tester :
 
     python3 server.py            # port local : DV_SERVER_PORT
 
-En hébergement WSGI (type alwaysdata), exposer `application`.
+En hébergement WSGI (type hébergeur choisi), exposer `application`.
 Variables d'environnement :
     DRONEVIEWER_SERVER_DB    chemin du fichier SQLite
     DRONEVIEWER_SERVER_PORT  port du lancement local (défaut 8899)
@@ -640,14 +640,14 @@ SETTING_KEYS = [
     "smtp_host", "smtp_port", "smtp_user", "smtp_password",
     "smtp_from", "smtp_tls", "mail_api_url", "mail_api_token",
     "vapid_public_key", "vapid_private_key", "vapid_subject",
-    "project_email", "google_form_url",
-    "infomaniak_calendar_token", "infomaniak_calendar_id",
-    "infomaniak_calendar_timezone",
-    "hcaptcha_sitekey", "hcaptcha_secret",
+    "project_email", "feedback_form_url",
+    "calendar_api_token", "calendar_id",
+    "calendar_timezone",
+    "captcha_sitekey", "captcha_secret",
 ]
 SECRET_SETTINGS = {"smtp_password", "mail_api_token",
-                   "vapid_private_key", "hcaptcha_secret",
-                   "infomaniak_calendar_token"}
+                   "vapid_private_key", "captcha_secret",
+                   "calendar_api_token"}
 _settings_cache = {}
 
 
@@ -673,13 +673,13 @@ def setting(name, default=""):
 def verify_captcha(token):
     """Captcha anti-bot du formulaire d'invitation.
 
-    hCaptcha retenu : il remunere le site pour les defis
+    captcha retenu : il remunere le site pour les defis
     resolus, contrairement a reCAPTCHA et Turnstile. Sans cle
     configuree dans l'admin du serveur, pas de captcha et on le
     dit ; avec cle, reponse obligatoire et verifiee cote
     serveur avant tout envoi d'email.
     """
-    secret = setting("hcaptcha_secret")
+    secret = setting("captcha_secret")
     if not secret:
         return True
     if not token:
@@ -688,7 +688,7 @@ def verify_captcha(token):
         {"secret": secret, "response": token}).encode()
     try:
         with urllib.request.urlopen(
-                CONF["DV_HCAPTCHA_VERIFY_URL"],
+                CONF["DV_CAPTCHA_VERIFY_URL"],
                 data=data, timeout=10) as response:
             return bool(json.load(response).get("success"))
     except Exception:
@@ -802,7 +802,7 @@ def send_plain_email(to_email, subject, body):
 
 
 def _send_via_mail_api(message):
-    """Passerelle API mail generique (type Resend, Brevo, Mailjet
+    """Passerelle API mail generique (type Resend, Brevo, passerelle mail
     via un relais HTTP) : POST JSON vers DRONEVIEWER_MAIL_API_URL
     avec DRONEVIEWER_MAIL_API_TOKEN en Bearer. Corps :
     {from, to, subject, text, attachments:[{filename, content_b64,
@@ -866,18 +866,18 @@ def _send_message(message):
 
 
 def _calendar_api(method, path, payload=None):
-    """Appel API calendrier Infomaniak, jeton d'instance en réglage.
+    """Appel API calendrier externe, jeton d'instance en réglage.
 
     Le jeton reste dans les réglages du serveur d'instance, jamais
     dans le code public. Sans jeton ou sans identifiant de
     calendrier, la synchronisation est simplement inactive et
     l'envoi iTIP par email reste le repli.
     """
-    token = setting("infomaniak_calendar_token")
+    token = setting("calendar_api_token")
     if not token:
         return None
     request = urllib.request.Request(
-        dvconfig.get("DV_INFOMANIAK_API_URL") + path,
+        dvconfig.get("DV_CALENDAR_API_URL") + path,
         data=(json.dumps(payload).encode("utf-8")
               if payload is not None else None),
         method=method,
@@ -894,7 +894,7 @@ def _calendar_api(method, path, payload=None):
 def _calendar_attendees(conn, session):
     """Participants à inviter dans l'agenda du projet.
 
-    L'organisateur de l'événement kSuite est la boîte du projet :
+    L'organisateur de l'événement externe est la boîte du projet :
     le rendez-vous existe donc dans son agenda dès la publication,
     au lieu d'attendre qu'un email iTIP envoyé à elle-même soit
     éventuellement importé. Organisateur de session et
@@ -924,7 +924,7 @@ def _calendar_attendees(conn, session):
 
 def _calendar_body(session, base_url, attendees, notify=True):
     timezone_name = setting(
-        "infomaniak_calendar_timezone", "Europe/Paris")
+        "calendar_timezone", "Europe/Paris")
     zone = ZoneInfo(timezone_name)
     links = map_links(session["lat"], session["lon"])
     description = (
@@ -963,16 +963,16 @@ def _calendar_body(session, base_url, attendees, notify=True):
 
 
 def sync_calendar_event(conn, session, base_url):
-    """Crée ou met à jour le rendez-vous dans l'agenda kSuite.
+    """Crée ou met à jour le rendez-vous dans l'agenda externe.
 
     Retourne True seulement si l'événement est confirmé côté
-    Infomaniak. Les participants déjà présents gardent leur état
+    le fournisseur. Les participants déjà présents gardent leur état
     de réponse ; les nouveaux sont ajoutés NEEDS-ACTION et
-    notifiés par Infomaniak, ce qui leur donne une vraie
+    notifiés par le fournisseur d agenda, ce qui leur donne une vraie
     invitation à accepter ou refuser.
     """
-    calendar_id = setting("infomaniak_calendar_id")
-    if not calendar_id or not setting("infomaniak_calendar_token"):
+    calendar_id = setting("calendar_id")
+    if not calendar_id or not setting("calendar_api_token"):
         return False
     try:
         load_settings(conn)
@@ -1020,11 +1020,11 @@ def sync_calendar_event(conn, session, base_url):
 
 
 def delete_calendar_event(conn, session):
-    """Supprime le rendez-vous kSuite en notifiant les invités."""
-    calendar_id = setting("infomaniak_calendar_id")
+    """Supprime le rendez-vous externe en notifiant les invités."""
+    calendar_id = setting("calendar_id")
     event_id = session.get("calendar_event_id")
     if not calendar_id or not event_id or not setting(
-            "infomaniak_calendar_token"):
+            "calendar_api_token"):
         return False
     try:
         load_settings(conn)
@@ -1492,7 +1492,7 @@ class Server:
                 "cancelled_at IS NULL AND "
                 "feedback_email_sent_at IS NULL", (now,)).fetchall()
             for row in rows:
-                form_url = setting("google_form_url") or (
+                form_url = setting("feedback_form_url") or (
                     "%s/feedback/%s" % (self.base_url(environ),
                                         row["id"]))
                 choices = FEEDBACK_CHOICES["organizer"]
@@ -2193,14 +2193,14 @@ self.addEventListener('notificationclick', function(event) {
 
 def render_invite(session):
     """Formulaire email du spectateur, protege par captcha."""
-    sitekey = setting("hcaptcha_sitekey")
+    sitekey = setting("captcha_sitekey")
     captcha = ""
     if sitekey:
         captcha = (
             '<div class="h-captcha" data-sitekey="'
             + html.escape(sitekey, quote=True) + '"></div>'
             '<script src="' + html.escape(
-                CONF["DV_HCAPTCHA_SCRIPT_URL"], quote=True)
+                CONF["DV_CAPTCHA_SCRIPT_URL"], quote=True)
             + '" async defer></script>')
     return ("""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
@@ -2424,10 +2424,10 @@ def render_admin_settings(values, message="", analytics_html="",
     """Reglages SMTP / API mail / VAPID, secrets jamais reaffiches."""
     fields = "".join([
         "<h2>Passerelle SMTP</h2>"
-        "<p>Solution gratuite sans nom de domaine : <b>Mailjet</b> "
+        "<p>Passerelle SMTP du fournisseur choisi par l operateur. "
         "(200 emails/jour, 6000/mois, sans carte bancaire). "
-        "Validez une simple adresse d'expediteur chez Mailjet, "
-        "puis : hote <code>in-v3.mailjet.com</code>, port 587, "
+        "Validez une adresse d expediteur chez ce fournisseur, "
+        "puis : hote <code>hote-du-fournisseur</code>, port 587, "
         "utilisateur = cle API, mot de passe = cle secrete, "
         "expediteur = adresse validee.</p>",
         _setting_field(values, "smtp_host", "Hote SMTP"),
@@ -2447,28 +2447,26 @@ def render_admin_settings(values, message="", analytics_html="",
         _setting_field(values, "project_email",
                        "Email du projet (copie de tous les .ics, "
                        "agenda Google)"),
-        _setting_field(values, "google_form_url",
+        _setting_field(values, "feedback_form_url",
                        "URL du formulaire Google de retour"),
-        "<h2>Agenda Infomaniak / kSuite du projet</h2>"
+        "<h2>Agenda externe du projet</h2>"
         "<p>Avec un jeton API limite au calendrier et "
         "l'identifiant du calendrier du projet, chaque session "
         "est creee directement dans cet agenda et les "
         "participants recoivent une invitation a accepter ou "
         "refuser. Sans ces reglages, repli sur les invitations "
         "iTIP par email.</p>",
-        _setting_field(values, "infomaniak_calendar_token",
-                       "Jeton API calendrier Infomaniak",
+        _setting_field(values, "calendar_api_token",
+                       "Jeton API calendrier",
                        secret=True),
-        _setting_field(values, "infomaniak_calendar_id",
+        _setting_field(values, "calendar_id",
                        "Identifiant du calendrier du projet"),
-        _setting_field(values, "infomaniak_calendar_timezone",
+        _setting_field(values, "calendar_timezone",
                        "Fuseau du calendrier (Europe/Paris)"),
-        "<h2>Captcha anti-bot (hCaptcha, remunerateur)</h2>"
-        "<p>Protege le formulaire email d'invitation. hCaptcha "
-        "remunere le site pour les defis resolus. Sans cle, pas "
-        "de captcha.</p>",
-        _setting_field(values, "hcaptcha_sitekey", "Cle de site"),
-        _setting_field(values, "hcaptcha_secret", "Cle secrete",
+        "<h2>Captcha anti-bot</h2>"
+        "<p>Protege le formulaire email d invitation. Sans cle, pas de captcha.</p>",
+        _setting_field(values, "captcha_sitekey", "Cle de site"),
+        _setting_field(values, "captcha_secret", "Cle secrete",
                        secret=True),
         "<h2>Notifications push (VAPID)</h2>",
         _setting_field(values, "vapid_public_key", "Cle publique"),
@@ -2620,8 +2618,8 @@ désabonnement.</p>
 <h2>Qui d'autre voit ces données</h2>
 <p>L'hébergeur du serveur, et la passerelle d'envoi d'emails
 (SMTP ou API mail) pour les messages qu'elle transporte. Si le
-captcha anti-bot hCaptcha est activé sur le formulaire
-d'invitation, le défi est traité par hCaptcha. Si l'administrateur
+captcha anti-bot captcha est activé sur le formulaire
+d'invitation, le défi est traité par captcha. Si l'administrateur
 a configuré une synchronisation vers un tableur ou un formulaire
 de retour externe, seuls des agrégats minimisés y partent : pas
 d'emails, coordonnées arrondies à environ 5 km. Personne d'autre,
@@ -2710,7 +2708,7 @@ def render_session(session):
 
 def render_page(sessions, contact_email=""):
     # Page publique du projet : c'est elle qu'un relecteur externe
-    # (par exemple eu.org) consultera. Elle présente le projet,
+    # (par exemple un annuaire de projets) consultera. Elle présente le projet,
     # renvoie au dépôt de code et donne le contact, en plus des
     # sessions. L'URL du dépôt est surchargeable par
     # DRONEVIEWER_REPO_URL pour les déploiements tiers.

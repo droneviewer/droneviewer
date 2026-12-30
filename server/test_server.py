@@ -410,13 +410,13 @@ class ServerTest(unittest.TestCase):
                       messages[2].get_body(
                           ("plain",)).get_content())
 
-    def test_ksuite_calendar_sync_create_invite_cancel(self):
+    def test_calendar_api_sync_create_invite_cancel(self):
         conn = server.connect(self.db_path)
         for key, value in {
                 "project_email": "projet@exemple.fr",
-                "infomaniak_calendar_token": "jeton-test",
-                "infomaniak_calendar_id": "123",
-                "infomaniak_calendar_timezone": "Europe/Paris",
+                "calendar_api_token": "jeton-test",
+                "calendar_id": "123",
+                "calendar_timezone": "Europe/Paris",
         }.items():
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?)",

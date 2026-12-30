@@ -86,19 +86,13 @@ Par ordre d'importance dans le projet :
 - **Raspberry Pi** et **Raspbian** — l'écosystème des petites
   cartes Linux qui a rendu ce type de projet possible, et la
   machine d'appui du développement.
-- **Infomaniak** — adresse, boîte et agenda du projet en
-  offre gratuite, hébergés en Suisse.
+- **Fournisseur mail et agenda** — adresse, boîte et agenda du projet, choisis par l opérateur.
 - **GitHub** — dépôt public, intégration continue, releases
   et page du projet, en offre gratuite.
-- **EU.org** — le domaine gratuit des projets non lucratifs,
-  demandé pour le site, le serveur d'invitations et le
-  certificat HTTPS.
-- **alwaysdata** — hébergement envisagé du serveur
-  d'invitations, en offre gratuite.
-- **Google** — formulaires et tableur du retour d'expérience
-  et de la capitalisation des sessions, en offre gratuite.
-- **Mailjet** — passerelle d'envoi gratuite gardée en réserve
-  si la réputation d'envoi doit un jour être isolée.
+- **Fournisseur de domaine** — domaine du site, du serveur d invitations et du certificat HTTPS, choisi par l opérateur.
+- **Hébergeur du serveur social** — choisi par l opérateur.
+- **Formulaire et tableur externes** — retour d expérience et capitalisation des sessions, fournisseurs choisis par l opérateur.
+- **Passerelle mail** — envoi des invitations, fournisseur choisi par l opérateur.
 - **OpenStreetMap**, **IGN Géoplateforme**, **Open-Meteo** et
   **NOAA Space Weather** — carte des restrictions, météo et
   indice K de l'onglet conditions de vol, données ouvertes.
