@@ -263,15 +263,56 @@ def _percent(stage, done, total):
 
 
 def video_duration(path):
-    try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries",
-             "format=duration", "-of", "csv=p=0", path],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=20)
-        return float(out.stdout.decode().strip())
-    except Exception:
-        return 0.0
+    """Durée du flux vidéo, pas celle du conteneur.
+
+    Un enregistrement peut porter une bande-son plus longue que
+    l'image (premier vol réel : 46,0 s d'image, 71,5 s de son) :
+    la durée du conteneur demanderait alors des images au-delà
+    de la fin du flux, toutes illisibles. Repli sur le conteneur
+    si le flux ne déclare pas sa durée.
+    """
+    for entries in (["-select_streams", "v:0", "-show_entries",
+                     "stream=duration"],
+                    ["-show_entries", "format=duration"]):
+        try:
+            out = subprocess.run(
+                ["ffprobe", "-v", "error"] + entries
+                + ["-of", "csv=p=0", path],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=20)
+            value = float(out.stdout.decode().strip())
+        except Exception:
+            continue
+        if value > 0:
+            return value
+    return 0.0
+
+
+def _trim_times_to_duration(checkpoint, duration):
+    """Ramène un chantier aux images qui existent vraiment.
+
+    Répare les chantiers créés avec la durée du conteneur quand
+    la bande-son dépasse l'image : les instants au-delà de la
+    fin du flux vidéo sont retirés, les points déjà calculés
+    sont conservés. La fenêtre de netteté cherche jusqu'à
+    0,12 s en arrière, un instant légèrement au-delà de la fin
+    peut donc encore donner une image et est gardé.
+    """
+    times = checkpoint.get("times") or []
+    if duration <= 0 or not times \
+            or max(times) <= duration + 0.12:
+        return False
+    kept = [t for t in times if t <= duration + 0.12]
+    if len(kept) < 2:
+        return False
+    checkpoint["times"] = kept
+    checkpoint["budget"] = len(kept)
+    checkpoint["duration"] = duration
+    actual = checkpoint.get("actual_times") or []
+    checkpoint["actual_times"] = actual[:len(kept)]
+    checkpoint["done"] = min(int(checkpoint.get("done", 0)),
+                             len(kept))
+    return True
 
 
 def frame_budget(duration):
@@ -1521,6 +1562,12 @@ def run_one_pass(name, entry, should_stop):
             "stage": "frames", "done": 0,
             "started_at": int(time.time()),
         }
+    if checkpoint.get("stage", "frames") == "frames" \
+            and _trim_times_to_duration(
+                checkpoint, video_duration(video)):
+        log(name, "chantier 3D ramené à la durée vidéo :",
+            checkpoint["duration"], "s,",
+            len(checkpoint["times"]), "images")
     times = checkpoint["times"]
     count = len(times)
     pairs = [(i, offset) for offset in pair_offsets(times)

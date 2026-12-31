@@ -2040,15 +2040,24 @@ def select_capture_candidates(candidates, duration=None):
 def _video_duration(video, watchdog=None):
     if not shutil.which("ffprobe"):
         return None
-    code, out = _run_capture_command(
-        ["ffprobe", "-v", "error", "-show_entries",
-         "format=duration", "-of", "csv=p=0", video], watchdog)
-    if code != 0:
-        return None
-    try:
-        return float(out.decode().strip())
-    except (ValueError, UnicodeDecodeError):
-        return None
+    # Durée du flux vidéo, pas du conteneur : une bande-son
+    # plus longue que l'image ferait échantillonner au-delà de
+    # la fin du flux. Repli sur le conteneur si besoin.
+    for entries in (["-select_streams", "v:0", "-show_entries",
+                     "stream=duration"],
+                    ["-show_entries", "format=duration"]):
+        code, out = _run_capture_command(
+            ["ffprobe", "-v", "error"] + entries
+            + ["-of", "csv=p=0", video], watchdog)
+        if code != 0:
+            continue
+        try:
+            value = float(out.decode().strip())
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if value > 0:
+            return value
+    return None
 
 
 def save_detection_captures(name, model_id, samples, interval,

@@ -51,6 +51,32 @@ assert model3d.frame_budget(60) == 192
 assert model3d.frame_budget(240) == 768
 times = model3d.frame_times(120)
 assert len(times) == 384, len(times)
+
+# Durée du flux vidéo, pas du conteneur : bande-son plus longue
+# que l'image (46,0 s contre 71,5 s sur le premier vol réel),
+# les images au-delà de la fin du flux sont illisibles.
+probe_calls = []
+class _ProbeResult:
+    stdout = b"46.009\n"
+def _fake_probe(args, **kwargs):
+    probe_calls.append(args)
+    return _ProbeResult()
+_real_run = model3d.subprocess.run
+model3d.subprocess.run = _fake_probe
+try:
+    assert model3d.video_duration("video.mp4") == 46.009
+finally:
+    model3d.subprocess.run = _real_run
+assert "v:0" in probe_calls[0], probe_calls
+# Chantier créé avec la durée du conteneur : ramené aux images
+# existantes, points déjà calculés conservés.
+checkpoint = {"times": [0.0, 10.0, 20.0, 46.066, 46.377, 70.0],
+              "actual_times": [0.0, 10.0, 20.0, 45.946],
+              "done": 4, "budget": 6, "duration": 71.467}
+assert model3d._trim_times_to_duration(checkpoint, 46.009)
+assert checkpoint["times"] == [0.0, 10.0, 20.0, 46.066]
+assert checkpoint["done"] == 4 and checkpoint["budget"] == 4
+assert not model3d._trim_times_to_duration(checkpoint, 46.009)
 assert model3d.pair_offsets(times) == (4, 8)
 assert model3d.MAX_WORK_BYTES >= 64 * 1024 * 1024
 assert model3d.MAX_POINTS == 60000
