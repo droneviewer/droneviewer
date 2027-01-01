@@ -191,6 +191,27 @@ with tempfile.TemporaryDirectory() as tmp:
             item["capture_v2_done"] = True
         task = ia.pending_model3d_task(cfg, state)
         assert task["name"] == name, task
+        # Case décochée : cette vidéo est sautée, la suivante
+        # passe ; recochée, elle reprend son rang d'ancienneté.
+        stat = os.stat(video)
+        identity = ia.video_identity(name, stat)
+        model3d.set_disabled(name, identity, True)
+        assert model3d.is_disabled(name, identity)
+        task = ia.pending_model3d_task(cfg, state)
+        assert task["name"] == "recent.mp4", task
+        disabled_progress = model3d.progress(
+            name,
+            {"model3d": {"status": "running", "percent": 42,
+                         "stage": "matches"}},
+            disabled=True)
+        assert disabled_progress["disabled"] is True
+        assert disabled_progress["percent"] == 42
+        assert "désactivé pour cette vidéo" in \
+            disabled_progress["label"]
+        model3d.set_disabled(name, identity, False)
+        assert not model3d.is_disabled(name, identity)
+        task = ia.pending_model3d_task(cfg, state)
+        assert task["name"] == name, task
         # Invalidée : jamais recalculée, la suivante passe.
         stat = os.stat(video)
         state["videos"][ia.video_identity(name, stat)][
@@ -207,6 +228,15 @@ with tempfile.TemporaryDirectory() as tmp:
         assert cards.count("<progress") >= 2
         assert "Modèle 3D : 42 %" in cards
         assert "/media/model3d/ancien.mp4" in cards
+        assert "action='/media/model3d-enabled'" in cards
+        assert "Calculer le modèle 3D pour cette vidéo" in cards
+        assert "name='enabled' value='1' checked" in cards
+        progress[name]["model3d"] = disabled_progress
+        cards = gallery.cards_html(tmp, admin=True,
+                                   progress=progress)
+        assert "désactivé pour cette vidéo" in cards
+        assert "name='enabled' value='1' checked" not in cards
+        assert "model3d-enabled" not in gallery.cards_html(tmp)
         assert "Supprimer l'IA</button>" not in cards
         assert "aria-label='Supprimer les sous-titres IA'" in cards
         assert "<svg" in cards and "M10 56L56 8" in cards
@@ -218,6 +248,10 @@ with tempfile.TemporaryDirectory() as tmp:
                        "Invalider sans recalcul",
                        "model3d-file/ancien.mp4"):
             assert needle in page, needle
+        page = model3d.viewer_html(
+            name, {"model3d": {"status": "running"}},
+            disabled=True)
+        assert "désactivé pour cette vidéo" in page
     finally:
         model3d.MEDIA, model3d.WORK_ROOT = old_media, old_work
         ia.MEDIA = old_ia_media

@@ -4937,8 +4937,9 @@ def _gallery_postproduction_progress():
         image_analysis, rec, state = None, {}, {}
     try:
         import model3d
+        disabled = model3d.load_disabled()
     except Exception:
-        model3d = None
+        model3d, disabled = None, {}
     for name, stat in gallery.entries(MEDIA):
         try:
             progress[name] = image_analysis.postproduction_progress(
@@ -4955,7 +4956,9 @@ def _gallery_postproduction_progress():
                 entry = (state.get("videos") or {}).get(
                     identity) or {}
                 progress[name]["model3d"] = model3d.progress(
-                    name, entry)
+                    name, entry,
+                    disabled=model3d.is_disabled(
+                        name, identity, disabled))
             except Exception:
                 pass
     return progress
@@ -6025,9 +6028,12 @@ class Handler(BaseHTTPRequestHandler):
                 import model3d
                 stat = os.stat(os.path.join(MEDIA, name))
                 state = image_analysis.load_state()
+                identity = image_analysis.video_identity(name, stat)
                 entry = (state.get("videos") or {}).get(
-                    image_analysis.video_identity(name, stat)) or {}
-                self._send(200, model3d.viewer_html(name, entry))
+                    identity) or {}
+                self._send(200, model3d.viewer_html(
+                    name, entry,
+                    disabled=model3d.is_disabled(name, identity)))
             except Exception:
                 self._send(500, "modèle 3D indisponible")
             return
@@ -6912,6 +6918,40 @@ class Handler(BaseHTTPRequestHandler):
                 self._flash_msg = "Session terminée."
             save(SOCIAL, {"server": cfg.get("server", "")}, 0o600)
             self._flash_msg = "Serveur d'invitations enregistré."
+        elif path == "/media/model3d-enabled":
+            # Case par vidéo de la galerie : décocher désactive
+            # le calcul 3D de cette seule vidéo, sans supprimer
+            # modèle ni chantier ; recocher la remet en file à
+            # son rang d'ancienneté.
+            name = os.path.basename(get("name"))
+            enabled = get("enabled") == "1"
+            done = False
+            try:
+                import image_analysis
+                import model3d
+                stat = os.stat(os.path.join(MEDIA, name))
+                identity = image_analysis.video_identity(name, stat)
+                model3d.set_disabled(name, identity, not enabled)
+                done = True
+            except Exception:
+                pass
+            msg = urllib.parse.quote(
+                ("Modèle 3D activé pour cette vidéo : " + name
+                 if enabled else
+                 "Modèle 3D désactivé pour cette vidéo : " + name)
+                if done else
+                "Réglage modèle 3D impossible : " + name)
+            if get("_sub") == "galerie":
+                loc = "/?flash=%s&msg=%s&tab=direct&sub=galerie" % (
+                    "ok" if done else "err", msg)
+            else:
+                loc = "/media?flash=%s&msg=%s" % (
+                    "ok" if done else "err", msg)
+            self.send_response(303)
+            self.send_header("Location", loc)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         elif path == "/media/model3d-action":
             name = os.path.basename(get("name"))
             action = get("action")
@@ -6975,6 +7015,13 @@ class Handler(BaseHTTPRequestHandler):
             name = os.path.basename(get("name"))
             done = False
             if name.endswith(".mp4"):
+                identity = None
+                try:
+                    import image_analysis
+                    identity = image_analysis.video_identity(
+                        name, os.stat(os.path.join(MEDIA, name)))
+                except Exception:
+                    pass
                 try:
                     os.unlink(os.path.join(MEDIA, name))
                     done = True
@@ -6998,6 +7045,12 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.rmtree(os.path.join(
                     MEDIA, ".model3d", name[:-4]),
                     ignore_errors=True)
+                if done and identity:
+                    try:
+                        import model3d
+                        model3d.set_disabled(name, identity, False)
+                    except Exception:
+                        pass
             msg = urllib.parse.quote(
                 "Vidéo supprimée : " + name if done
                 else "Suppression impossible : " + name)

@@ -62,6 +62,12 @@ CSS = (
     "font-size:.9rem}"
     ".dv-post-progress progress{display:block;width:100%;"
     "height:.55rem;margin-top:.35rem;accent-color:#22c55e}"
+    ".dv-model3d-toggle{margin:-.35rem 0 .8rem;color:#c9d6e2;"
+    "font-size:.92rem}"
+    ".dv-model3d-toggle label{display:inline-flex;gap:.5rem;"
+    "align-items:center;min-height:2.75rem;cursor:pointer}"
+    ".dv-model3d-toggle input{width:1.25rem;height:1.25rem;"
+    "accent-color:#22c55e}"
     ".dv-gallery-actions{display:flex;gap:.5rem;flex-wrap:wrap;"
     "align-items:center}"
     ".dv-gallery-actions a,.dv-gallery-actions button{"
@@ -413,8 +419,9 @@ def cards_html(media_dir, admin=False, progress=None):
 
     Même lecteur, même première image, même démarrage progressif.
     L'administration ajoute seulement la suppression et, quand
-    l'état est fourni, la complétude de la post-production des
-    sous-titres de chaque vidéo.
+    l'état est fourni, la complétude de la post-production de
+    chaque vidéo et sa case modèle 3D : cochée par défaut,
+    décochée elle désactive le calcul pour cette seule vidéo.
     """
     rows = ""
     for name, st in entries(media_dir):
@@ -454,6 +461,22 @@ def cards_html(media_dir, admin=False, progress=None):
                     "aria-label='%s'></progress></div>"
                     % (html.escape(m_label), m_percent,
                        html.escape(m_label, quote=True)))
+                # Case par vidéo, enregistrée dès le changement :
+                # décocher désactive le calcul 3D de cette seule
+                # vidéo, sans supprimer modèle ni chantier.
+                progress_html += (
+                    "<form class='dv-model3d-toggle' method='post' "
+                    "action='/media/model3d-enabled'>"
+                    "<input type='hidden' name='name' value='%s'>"
+                    "<input type='hidden' name='_sub' "
+                    "value='galerie'>"
+                    "<label><input type='checkbox' name='enabled' "
+                    "value='1'%s "
+                    "onchange='this.form.submit()'>"
+                    "Calculer le modèle 3D pour cette vidéo"
+                    "</label></form>"
+                    % (html.escape(name, quote=True),
+                       "" if model.get("disabled") else " checked"))
         delete = ""
         delete_ai = ""
         if admin:

@@ -138,12 +138,19 @@ def test_gallery():
             assert "aria-label='Supprimer les sous-titres IA'" in cards
             assert "Supprimer l'IA</button>" not in cards
             assert "delete-ai" not in public
-            # Hors suppression et indicateur admin, les cartes sont
-            # identiques.
+            assert "action='/media/model3d-enabled'" in cards
+            assert "Calculer le modèle 3D pour cette vidéo" in cards
+            assert "name='enabled' value='1' checked" in cards
+            assert "model3d-enabled" not in public
+            # Hors suppression, case 3D et indicateur admin, les
+            # cartes sont identiques.
             import re
             stripped = re.sub(
                 r"<form method='post' action='/media/delete[^']*'.*?</form>",
                 "", cards)
+            stripped = re.sub(
+                r"<form class='dv-model3d-toggle'.*?</form>",
+                "", stripped)
             stripped = re.sub(
                 r"<div class='dv-post-progress'>.*?</div>",
                 "", stripped)

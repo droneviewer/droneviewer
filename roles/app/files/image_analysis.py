@@ -1161,13 +1161,19 @@ def pending_model3d_task(cfg, state):
     reste dans la file globale : la 3D est la veille utile
     d'après les sous-titres, jamais avant. Validé et invalidé
     ne reviennent pas ; échec définitif non plus, jusqu'à une
-    suppression manuelle pour recalculer.
+    suppression manuelle pour recalculer. Une vidéo dont la
+    case modèle 3D est décochée dans la galerie admin est
+    sautée, sans perdre modèle ni chantier ; le choix est relu
+    à chaque tour, donc effectif dès la passe suivante.
     """
     if not cfg.get("model3d_postproduction", True):
         return None
     if pending_audio_tasks(cfg, state) or pending_tasks(cfg, state):
         return None
+    disabled = model3d.load_disabled()
     for mtime, name, identity, stat in gallery_videos(state):
+        if model3d.is_disabled(name, identity, disabled):
+            continue
         entry = _video_state(state, identity, name, stat)
         if not entry.get("treated"):
             continue

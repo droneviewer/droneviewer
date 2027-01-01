@@ -220,36 +220,116 @@ def load_checkpoint(name):
         return {}
 
 
-def progress(name, entry):
+def disabled_path():
+    """Choix par vidéo, hors état de post-production.
+
+    Le processus de calcul garde son état en mémoire et le
+    réécrit à chaque passe : un choix rangé dans cet état
+    pourrait être écrasé par une passe déjà en cours. Ce petit
+    fichier séparé, écrit atomiquement par l'administration et
+    relu à chaque tour de file, rend la désactivation effective
+    dès la passe suivante, sans interrompre celle en cours et
+    sans perdre ni modèle ni chantier déjà calculés.
+    """
+    return os.path.join(WORK_ROOT, "disabled.json")
+
+
+def load_disabled():
+    """Vidéos dont le calcul 3D est désactivé, par identité."""
+    try:
+        with open(disabled_path(), encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    videos = data.get("videos") if isinstance(data, dict) else None
+    if not isinstance(videos, dict):
+        return {}
+    return {identity: item for identity, item in videos.items()
+            if isinstance(identity, str) and isinstance(item, dict)
+            and item.get("disabled")}
+
+
+def is_disabled(name, identity=None, disabled=None):
+    """Vrai si cette vidéo précise est désactivée pour la 3D."""
+    choices = load_disabled() if disabled is None else disabled
+    if identity is not None:
+        return identity in choices
+    name = os.path.basename(name)
+    return any(item.get("name") == name
+               for item in choices.values())
+
+
+def set_disabled(name, identity, disabled):
+    """Enregistre le choix de la case de la galerie admin.
+
+    Décocher ne supprime rien : modèle existant et chantier
+    reprenable sont conservés, seule la file saute la vidéo.
+    Recocher la rend à nouveau candidate, à son rang
+    d'ancienneté. Le choix survit à la purge des sous-titres
+    IA, comme les décisions validé et invalidé.
+    """
+    name = os.path.basename(name)
+    if not name.endswith(".mp4") or not identity:
+        raise ValueError("vidéo inconnue")
+    choices = load_disabled()
+    # Une vidéo remplacée sous le même nom repart à zéro : son
+    # ancien choix ne doit pas désactiver la nouvelle.
+    for old_identity, item in list(choices.items()):
+        if item.get("name") == name and old_identity != identity:
+            del choices[old_identity]
+    if disabled:
+        choices[identity] = {"name": name, "disabled": True,
+                             "at": int(time.time())}
+    else:
+        choices.pop(identity, None)
+    os.makedirs(WORK_ROOT, exist_ok=True)
+    _save_json(disabled_path(),
+               {"version": 1, "videos": choices})
+    return bool(disabled)
+
+
+def progress(name, entry, disabled=False):
     """Progression 3D d'une vidéo pour la galerie admin."""
     model = (entry or {}).get("model3d") or {}
     status = model.get("status") or "waiting"
-    if status == "validated":
-        return {"percent": 100, "status": status,
-                "label": "Modèle 3D : validé · 100 %"}
-    if status == "ready":
-        return {"percent": 100, "status": status,
-                "label": "Modèle 3D : prêt à valider · 100 %"}
-    if status == "invalidated":
-        return {"percent": 0, "status": status,
-                "label": "Modèle 3D : invalidé, sans recalcul"}
-    if status == "failed":
-        return {"percent": 0, "status": status,
-                "label": "Modèle 3D : échec, %s"
-                         % (model.get("error") or "géométrie pauvre")}
-    if status == "blocked":
-        return {"percent": int(model.get("percent", 0)),
-                "status": status,
-                "label": "Modèle 3D : en pause, %s"
-                         % (model.get("error") or "disque")}
-    if status == "running":
-        percent = int(model.get("percent", 0))
-        stage = STAGE_LABELS.get(model.get("stage"), "calcul")
+    if status in ("validated", "ready"):
+        percent = 100
+    elif status in ("invalidated", "failed"):
+        percent = 0
+    else:
+        percent = max(0, min(100, int(model.get("percent", 0)
+                                      or 0)))
+    if disabled:
+        if status in ("ready", "validated"):
+            detail = "modèle conservé"
+        elif percent:
+            detail = "%d %% conservés" % percent
+        else:
+            detail = "aucun calcul"
         return {"percent": percent, "status": status,
-                "label": "Modèle 3D : %d %% · %s"
-                         % (percent, stage)}
-    return {"percent": 0, "status": "waiting",
-            "label": "Modèle 3D : en attente des sous-titres"}
+                "disabled": True,
+                "label": "Modèle 3D : désactivé pour cette "
+                         "vidéo · %s" % detail}
+    if status == "validated":
+        label = "Modèle 3D : validé · 100 %"
+    elif status == "ready":
+        label = "Modèle 3D : prêt à valider · 100 %"
+    elif status == "invalidated":
+        label = "Modèle 3D : invalidé, sans recalcul"
+    elif status == "failed":
+        label = ("Modèle 3D : échec, %s"
+                 % (model.get("error") or "géométrie pauvre"))
+    elif status == "blocked":
+        label = ("Modèle 3D : en pause, %s"
+                 % (model.get("error") or "disque"))
+    elif status == "running":
+        stage = STAGE_LABELS.get(model.get("stage"), "calcul")
+        label = "Modèle 3D : %d %% · %s" % (percent, stage)
+    else:
+        status = "waiting"
+        label = "Modèle 3D : en attente des sous-titres"
+    return {"percent": percent, "status": status,
+            "disabled": False, "label": label}
 
 
 def _percent(stage, done, total):
@@ -1841,7 +1921,7 @@ def apply_action(name, entry, action):
     return entry["model3d"]
 
 
-def viewer_html(name, entry):
+def viewer_html(name, entry, disabled=False):
     """Restitution Three.js, menu labellisé de décision."""
     model = (entry or {}).get("model3d") or {}
     status = model.get("status") or "waiting"
@@ -1851,6 +1931,8 @@ def viewer_html(name, entry):
               "running": "calcul en cours",
               "waiting": "en attente", "failed": "échec",
               "blocked": "en pause disque"}
+    if disabled:
+        labels[status] = "désactivé pour cette vidéo"
     has_model = os.path.isfile(model_path(name))
     return """<!doctype html><html lang="fr"><head>
 <meta charset="utf-8"><meta name="viewport"
