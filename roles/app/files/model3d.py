@@ -1990,28 +1990,40 @@ Nuage de points expérimental calculé sur la carte, pas un maillage.</p>
   renderer.setSize(box.clientWidth,box.clientHeight);
   box.appendChild(renderer.domElement);
   var group=new THREE.Group();scene.add(group);
-  fetch('/media/model3d-file/%(quoted_url)s').then(function(r){
+  // Sous le portail, l'admin vit sous /admin : l'URL du fichier
+  // doit suivre le prefixe reel, sinon le portail public repond
+  // une redirection HTML et le nuage reste noir et vide.
+  var mediaBase=location.pathname.indexOf('/admin')===0
+    ?'/admin/media':'/media';
+  fetch(mediaBase+'/model3d-file/%(quoted_url)s')
+  .then(function(r){
     if(!r.ok)throw new Error('absent');return r.text();
   }).then(function(text){
     var lines=text.split('\\n'),start=lines.indexOf('end_header');
+    if(start<0)throw new Error('format');
     var pos=[],col=[];
     for(var i=start+1;i<lines.length;i++){
       var p=lines[i].trim().split(/\\s+/);if(p.length<6)continue;
-      pos.push(+p[0],+p[1],+p[2]);
+      var x=+p[0],y=+p[1],z=+p[2];
+      if(!isFinite(x)||!isFinite(y)||!isFinite(z))continue;
+      pos.push(x,y,z);
       col.push(p[3]/255,p[4]/255,p[5]/255);
     }
+    if(!pos.length)throw new Error('vide');
     var geo=new THREE.BufferGeometry();
     geo.setAttribute('position',
       new THREE.Float32BufferAttribute(pos,3));
     geo.setAttribute('color',
       new THREE.Float32BufferAttribute(col,3));
+    geo.center();
     geo.computeBoundingSphere();
     var radius=geo.boundingSphere?geo.boundingSphere.radius:1;
+    if(!isFinite(radius)||radius<=0)radius=1;
     var points=new THREE.Points(geo,new THREE.PointsMaterial({
-      size:Math.max(0.012,radius/220),vertexColors:true}));
+      size:Math.max(0.02,radius/160),vertexColors:true}));
     group.add(points);
-    camera.position.set(0,-radius*1.7,radius*1.15);
-    camera.lookAt(0,0,0);
+    dist=Math.max(2,radius*2.1);
+    place();
   }).catch(function(){
     box.innerHTML='<p style="padding:1rem">Aucun modèle 3D '+
       'disponible pour cette vidéo.</p>';

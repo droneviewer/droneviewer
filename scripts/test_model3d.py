@@ -246,8 +246,13 @@ with tempfile.TemporaryDirectory() as tmp:
         for needle in ("three.min.js", "Valider le modèle",
                        "Supprimer et recalculer",
                        "Invalider sans recalcul",
-                       "model3d-file/ancien.mp4"):
+                       "model3d-file/ancien.mp4",
+                       "location.pathname.indexOf('/admin')",
+                       "mediaBase+'/model3d-file/ancien.mp4'"):
             assert needle in page, needle
+        # Sous /admin, un fetch absolu /media recevrait la
+        # redirection du portail public : nuage noir et vide.
+        assert "fetch('/media/model3d-file" not in page
         page = model3d.viewer_html(
             name, {"model3d": {"status": "running"}},
             disabled=True)

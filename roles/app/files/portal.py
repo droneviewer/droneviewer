@@ -976,6 +976,10 @@ class Handler(BaseHTTPRequestHandler):
                 text = text.replace("action='/", "action='/admin/")
                 text = text.replace('fetch("/analytics',
                                     'fetch("/admin/analytics')
+                text = text.replace("fetch('/media",
+                                    "fetch('/admin/media")
+                text = text.replace('fetch("/media',
+                                    'fetch("/admin/media')
                 self._send(resp.status, text.encode(), ctype, extra)
                 return
             length = resp.getheader("Content-Length")
