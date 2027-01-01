@@ -240,6 +240,23 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "Supprimer l'IA</button>" not in cards
         assert "aria-label='Supprimer les sous-titres IA'" in cards
         assert "<svg" in cards and "M10 56L56 8" in cards
+        # Cube barré : suppression du modèle depuis la galerie,
+        # seulement quand un modèle existe, jamais en public ni
+        # pendant le calcul.
+        assert "gallery-delete-model3d" not in cards
+        progress[name]["model3d"] = {
+            "percent": 100, "status": "ready",
+            "label": "Modèle 3D : prêt à valider · 100 %"}
+        cards = gallery.cards_html(tmp, admin=True,
+                                   progress=progress)
+        assert "class='gallery-delete-model3d'" in cards
+        assert "action='/media/model3d-action'" in cards
+        assert "name='action' value='delete'" in cards
+        assert ("aria-label='Supprimer le modèle 3D et le "
+                "recalculer'") in cards
+        assert "M32 6l22 12v28L32 58 10 46V18z" in cards
+        assert "gallery-delete-model3d" not in \
+            gallery.cards_html(tmp)
         # Restitution : menu labellisé complet.
         page = model3d.viewer_html(
             name, {"model3d": {"status": "ready", "points": 100}})

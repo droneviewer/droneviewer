@@ -6977,9 +6977,13 @@ class Handler(BaseHTTPRequestHandler):
             msg = urllib.parse.quote(
                 labels.get(action, "Modèle 3D : ") + name
                 if done else "Action modèle 3D impossible : " + name)
-            loc = "/media/model3d/%s?flash=%s&msg=%s" % (
-                urllib.parse.quote(name),
-                "ok" if done else "err", msg)
+            if get("_sub") == "galerie":
+                loc = "/?flash=%s&msg=%s&tab=direct&sub=galerie" % (
+                    "ok" if done else "err", msg)
+            else:
+                loc = "/media/model3d/%s?flash=%s&msg=%s" % (
+                    urllib.parse.quote(name),
+                    "ok" if done else "err", msg)
             self.send_response(303)
             self.send_header("Location", loc)
             self.send_header("Content-Length", "0")

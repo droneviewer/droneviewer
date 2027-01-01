@@ -84,6 +84,12 @@ CSS = (
     "width:2.75rem;padding:.35rem}"
     ".dv-gallery-actions .gallery-delete-ai svg{width:1.65rem;"
     "height:1.65rem;display:block}"
+    ".dv-gallery-actions .gallery-delete-model3d{"
+    "background:transparent;color:#86efac;"
+    "border:1px solid #166534;cursor:pointer;"
+    "width:2.75rem;padding:.35rem}"
+    ".dv-gallery-actions .gallery-delete-model3d svg{"
+    "width:1.65rem;height:1.65rem;display:block}"
     ".dv-gallery-actions .model3d-link{background:#14532d}"
     ".dv-gallery-actions .cast-state{display:block;flex-basis:100%;"
     "margin-top:.5rem;color:#9fb6c9}"
@@ -479,7 +485,45 @@ def cards_html(media_dir, admin=False, progress=None):
                        "" if model.get("disabled") else " checked"))
         delete = ""
         delete_ai = ""
+        delete_model3d = ""
         if admin:
+            model_state = {}
+            if progress is not None:
+                model_state = (progress.get(name) or {}).get(
+                    "model3d") or {}
+            if model_state.get("status") in (
+                    "ready", "validated", "failed", "blocked"):
+                # Cube en fil de fer, points intérieurs, barré :
+                # suppression du modèle 3D en vue d'un recalcul,
+                # comme dans le menu de la restitution.
+                delete_model3d_icon = (
+                    "<svg viewBox='0 0 64 64' aria-hidden='true' "
+                    "fill='none' stroke='currentColor' "
+                    "stroke-width='3.4' stroke-linecap='round' "
+                    "stroke-linejoin='round'>"
+                    "<path d='M32 6l22 12v28L32 58 10 46V18z'/>"
+                    "<path d='M10 18l22 12 22-12M32 30v28'/>"
+                    "<path d='M21 24v16M43 24v16M21 40l22-12' "
+                    "stroke-dasharray='0.1 5.5'/>"
+                    "<path d='M10 56L56 8' stroke='#f87171' "
+                    "stroke-width='4.5'/></svg>")
+                delete_model3d = ((
+                    "<form method='post' "
+                    "action='/media/model3d-action' "
+                    "onsubmit=\"return confirm("
+                    "'Supprimer ce modèle 3D et le recalculer "
+                    "en post-production ?')\">"
+                    "<input type='hidden' name='name' value='%s'>"
+                    "<input type='hidden' name='_sub' "
+                    "value='galerie'>"
+                    "<button class='gallery-delete-model3d' "
+                    "name='action' value='delete' "
+                    "aria-label='Supprimer le modèle 3D et le "
+                    "recalculer' "
+                    "title='Supprimer le modèle 3D et le "
+                    "recalculer'>"
+                    + delete_model3d_icon + "</button></form>")
+                    % html.escape(name, quote=True))
             # Icône fusion des deux images fournies : bulle de
             # sous-titres et cerveau-circuit, barrés.
             delete_ai_icon = (
@@ -552,7 +596,8 @@ def cards_html(media_dir, admin=False, progress=None):
                html.escape(name), date,
                st.st_size / 1048576, progress_html, quoted,
                html.escape(name, quote=True), subtitle_link,
-               model_link + delete_ai + delete))
+               model_link + delete_model3d + delete_ai
+               + delete))
     if not rows:
         return ("<p class='dv-gallery-empty'>Aucune vidéo "
                 "enregistrée pour le moment.</p>" + SCRIPT)
