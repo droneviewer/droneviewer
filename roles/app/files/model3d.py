@@ -1945,7 +1945,15 @@ color:#eef4f9}header{display:flex;gap:.6rem;align-items:center;
 flex-wrap:wrap;padding:.8rem 1rem;background:#121c26;
 border-bottom:1px solid #22344a}h1{font-size:1.05rem;margin:0
 auto 0 0;overflow-wrap:anywhere}.state{color:#9fb6c9}
-#scene{height:calc(100vh - 8.5rem);min-height:20rem;touch-action:none}
+#scene{position:relative;height:calc(100vh - 8.5rem);
+min-height:20rem;touch-action:none}
+#scene canvas{display:block;touch-action:none}
+.zoom{position:absolute;right:.8rem;bottom:.8rem;z-index:2;
+display:flex;gap:.5rem}
+.zoom button{width:2.75rem;height:2.75rem;border-radius:50%%;
+border:1px solid #2c4258;background:rgba(18,28,38,.9);
+color:#eef4f9;font:inherit;font-size:1.4rem;font-weight:700;
+cursor:pointer}
 .menu{display:flex;gap:.6rem;flex-wrap:wrap;padding:.8rem 1rem;
 background:#121c26;border-top:1px solid #22344a}
 .menu button,.menu a{display:inline-flex;align-items:center;gap:.45rem;
@@ -1959,7 +1967,11 @@ font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
 </style></head><body>
 <header><h1>Modèle 3D · %(name)s</h1>
 <span class="state">%(label)s%(points)s</span></header>
-<div id="scene" aria-label="Nuage de points 3D"></div>
+<div id="scene" aria-label="Nuage de points 3D">
+<div class="zoom"><button type="button" id="zoom-out"
+aria-label="Zoom arrière">−</button>
+<button type="button" id="zoom-in"
+aria-label="Zoom avant">+</button></div></div>
 <nav class="menu" aria-label="Décision sur le modèle">
 <form method="post" action="/media/model3d-action">
 <input type="hidden" name="name" value="%(quoted)s">
@@ -1976,7 +1988,8 @@ onsubmit="return confirm('Invalider ce modèle ? Le fichier 3D sera supprimé et
 <button class="invalidate" name="action" value="invalidate">
 ⊘ Invalider sans recalcul</button></form>
 <a href="/media">← Galerie</a></nav>
-<p class="hint">Glisser pour tourner, pincer ou molette pour zoomer.
+<p class="hint">Glisser pour tourner, pincer, molette ou boutons
++ et − pour zoomer.
 Nuage de points expérimental calculé sur la carte, pas un maillage.</p>
 <script src="/media/three.min.js"></script>
 <script>
@@ -2017,38 +2030,86 @@ Nuage de points expérimental calculé sur la carte, pas un maillage.</p>
       new THREE.Float32BufferAttribute(col,3));
     geo.center();
     geo.computeBoundingSphere();
-    var radius=geo.boundingSphere?geo.boundingSphere.radius:1;
-    if(!isFinite(radius)||radius<=0)radius=1;
+    cloudRadius=geo.boundingSphere?geo.boundingSphere.radius:1;
+    if(!isFinite(cloudRadius)||cloudRadius<=0)cloudRadius=1;
     var points=new THREE.Points(geo,new THREE.PointsMaterial({
-      size:Math.max(0.02,radius/160),vertexColors:true}));
+      size:Math.max(0.02,cloudRadius/160),vertexColors:true}));
     group.add(points);
-    dist=Math.max(2,radius*2.1);
+    // Bornes relatives a la taille reelle du nuage : des bornes
+    // fixes empechaient de zoomer sur un nuage tres grand ou
+    // tres petit.
+    dist=Math.max(2,cloudRadius*2.1);
+    minDist=Math.max(0.05,cloudRadius*0.12);
+    maxDist=Math.max(60,cloudRadius*8);
     place();
   }).catch(function(){
     box.innerHTML='<p style="padding:1rem">Aucun modèle 3D '+
       'disponible pour cette vidéo.</p>';
   });
   var drag=null,theta=0,phi=0.7,dist=8;
+  var cloudRadius=1,minDist=0.2,maxDist=60;
+  var pointers={},pinchDist=null;
+  function zoomBy(factor){
+    if(!isFinite(factor)||factor<=0)return;
+    dist=Math.max(minDist,Math.min(maxDist,dist*factor));
+    place();
+  }
+  document.querySelector('.zoom').addEventListener(
+    'pointerdown',function(e){e.stopPropagation();});
+  document.getElementById('zoom-in').addEventListener(
+    'click',function(){zoomBy(0.75);});
+  document.getElementById('zoom-out').addEventListener(
+    'click',function(){zoomBy(1.33);});
   function place(){
     var r=dist;
     camera.position.set(r*Math.sin(phi)*Math.sin(theta),
       -r*Math.sin(phi)*Math.cos(theta),r*Math.cos(phi));
     camera.lookAt(0,0,0);
   }
+  function pointerGap(){
+    var ids=Object.keys(pointers);
+    if(ids.length<2)return null;
+    var a=pointers[ids[0]],b=pointers[ids[1]];
+    return Math.hypot(a.x-b.x,a.y-b.y);
+  }
   box.addEventListener('pointerdown',function(e){
-    drag={x:e.clientX,y:e.clientY};box.setPointerCapture(e.pointerId);
+    pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+    try{box.setPointerCapture(e.pointerId);}catch(err){}
+    if(Object.keys(pointers).length>=2){
+      pinchDist=pointerGap();drag=null;
+    }else{
+      drag={x:e.clientX,y:e.clientY};
+    }
   });
   box.addEventListener('pointermove',function(e){
+    if(!pointers[e.pointerId])return;
+    pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+    if(Object.keys(pointers).length>=2){
+      var gap=pointerGap();
+      if(pinchDist&&gap)zoomBy(pinchDist/gap);
+      pinchDist=gap;
+      return;
+    }
     if(!drag)return;
     theta-=(e.clientX-drag.x)*0.008;
     phi=Math.max(0.08,Math.min(2.8,phi-(e.clientY-drag.y)*0.008));
     drag={x:e.clientX,y:e.clientY};place();
   });
-  box.addEventListener('pointerup',function(){drag=null;});
+  function pointerEnd(e){
+    delete pointers[e.pointerId];
+    pinchDist=null;
+    var ids=Object.keys(pointers);
+    // Reprendre la rotation depuis le doigt restant, sans saut.
+    drag=ids.length?pointers[ids[0]]:null;
+  }
+  box.addEventListener('pointerup',pointerEnd);
+  box.addEventListener('pointercancel',pointerEnd);
   box.addEventListener('wheel',function(e){
     e.preventDefault();
-    dist=Math.max(1.2,Math.min(60,dist*(e.deltaY>0?1.12:0.89)));
-    place();
+    // deltaMode : 0 pixel, 1 ligne, 2 page selon le navigateur.
+    var step=e.deltaY*(e.deltaMode===1?33:
+      e.deltaMode===2?box.clientHeight:1);
+    zoomBy(Math.exp(Math.max(-1,Math.min(1,step*0.0015))));
   },{passive:false});
   window.addEventListener('resize',function(){
     camera.aspect=box.clientWidth/Math.max(1,box.clientHeight);
@@ -2057,7 +2118,7 @@ Nuage de points expérimental calculé sur la carte, pas un maillage.</p>
   });
   (function animate(){
     requestAnimationFrame(animate);
-    if(!drag)group.rotation.z+=0.0006;
+    if(!drag&&!pinchDist)group.rotation.z+=0.0006;
     renderer.render(scene,camera);
   })();
 })();

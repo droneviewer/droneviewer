@@ -253,6 +253,13 @@ with tempfile.TemporaryDirectory() as tmp:
         # Sous /admin, un fetch absolu /media recevrait la
         # redirection du portail public : nuage noir et vide.
         assert "fetch('/media/model3d-file" not in page
+        # Zoom : molette, pincement deux doigts et boutons.
+        for needle in ('id="zoom-in"', 'id="zoom-out"',
+                       "zoomBy(0.75)", "zoomBy(1.33)",
+                       "pinchDist/gap", "pointercancel",
+                       "#scene canvas{display:block;touch-action:none}",
+                       "cloudRadius*0.12", "cloudRadius*8"):
+            assert needle in page, needle
         page = model3d.viewer_html(
             name, {"model3d": {"status": "running"}},
             disabled=True)
