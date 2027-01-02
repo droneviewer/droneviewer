@@ -1950,6 +1950,14 @@ min-height:20rem;touch-action:none}
 #scene canvas{display:block;touch-action:none}
 .zoom{position:absolute;right:.8rem;bottom:.8rem;z-index:2;
 display:flex;gap:.5rem}
+.layers{position:absolute;left:.8rem;top:.8rem;z-index:2;
+display:flex;gap:.4rem;flex-wrap:wrap}
+.layers button{min-height:2.5rem;padding:.45rem .8rem;
+border-radius:999px;border:1px solid #2c4258;
+background:rgba(18,28,38,.9);color:#9fb6c9;font:inherit;
+font-weight:700;cursor:pointer}
+.layers button[aria-pressed="true"]{color:#eef4f9;
+border-color:#2f9e44;background:rgba(20,83,45,.92)}
 .zoom button{width:2.75rem;height:2.75rem;border-radius:50%%;
 border:1px solid #2c4258;background:rgba(18,28,38,.9);
 color:#eef4f9;font:inherit;font-size:1.4rem;font-weight:700;
@@ -1967,7 +1975,12 @@ font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
 </style></head><body>
 <header><h1>Modèle 3D · %(name)s</h1>
 <span class="state">%(label)s%(points)s</span></header>
-<div id="scene" aria-label="Nuage de points 3D">
+<div id="scene" aria-label="Nuage de points et modèle 3D">
+<div class="layers" role="group" aria-label="Affichage 3D">
+<button type="button" id="show-cloud" aria-pressed="true">
+Nuage de points</button>
+<button type="button" id="show-mesh" aria-pressed="true">
+Modèle 3D</button></div>
 <div class="zoom"><button type="button" id="zoom-out"
 aria-label="Zoom arrière">−</button>
 <button type="button" id="zoom-in"
@@ -1990,7 +2003,7 @@ onsubmit="return confirm('Invalider ce modèle ? Le fichier 3D sera supprimé et
 <a href="/media">← Galerie</a></nav>
 <p class="hint">Glisser pour tourner, pincer, molette ou boutons
 + et − pour zoomer.
-Nuage de points expérimental calculé sur la carte, pas un maillage.</p>
+Nuage de points et maillage de surface dérivé du nuage, calculés sur la carte. Boutons Nuage de points et Modèle 3D pour afficher l'un, l'autre ou les deux.</p>
 <script src="/media/three.min.js"></script>
 <script>
 (function(){
@@ -2008,6 +2021,74 @@ Nuage de points expérimental calculé sur la carte, pas un maillage.</p>
   // une redirection HTML et le nuage reste noir et vide.
   var mediaBase=location.pathname.indexOf('/admin')===0
     ?'/admin/media':'/media';
+  function buildMesh(pos,col,radius){
+    var sizes=[80,56,40,28];
+    for(var si=0;si<sizes.length;si++){
+      var n=sizes[si],cells={},minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+      for(var i=0;i<pos.length;i+=3){
+        if(pos[i]<minX)minX=pos[i];if(pos[i]>maxX)maxX=pos[i];
+        if(pos[i+1]<minY)minY=pos[i+1];
+        if(pos[i+1]>maxY)maxY=pos[i+1];
+      }
+      var span=Math.max(maxX-minX,maxY-minY,1e-6);
+      for(var j=0;j<pos.length;j+=3){
+        var cx=Math.min(n-1,Math.floor((pos[j]-minX)/span*n));
+        var cy=Math.min(n-1,Math.floor((pos[j+1]-minY)/span*n));
+        var key=cx+','+cy,cell=cells[key];
+        if(!cell)cell=cells[key]={x:0,y:0,z:0,r:0,g:0,b:0,k:0};
+        cell.x+=pos[j];cell.y+=pos[j+1];cell.z+=pos[j+2];
+        cell.r+=col[j];cell.g+=col[j+1];cell.b+=col[j+2];cell.k++;
+      }
+      Object.keys(cells).forEach(function(key){
+        var c=cells[key];
+        c.x/=c.k;c.y/=c.k;c.z/=c.k;c.r/=c.k;c.g/=c.k;c.b/=c.k;
+      });
+      var mp=[],mc=[],limit=radius*0.35;
+      function tri(a,b,c){
+        if(!a||!b||!c)return;
+        var zs=[a.z,b.z,c.z];
+        if(Math.max.apply(null,zs)-Math.min.apply(null,zs)>limit)
+          return;
+        [a,b,c].forEach(function(v){
+          mp.push(v.x,v.y,v.z);mc.push(v.r,v.g,v.b);
+        });
+      }
+      for(var x=0;x<n-1;x++)for(var y=0;y<n-1;y++){
+        var a=cells[x+','+y],b=cells[(x+1)+','+y];
+        var c=cells[x+','+(y+1)],d=cells[(x+1)+','+(y+1)];
+        tri(a,b,d);tri(a,d,c);
+      }
+      if(mp.length>=900||si===sizes.length-1){
+        if(!mp.length)return null;
+        var g=new THREE.BufferGeometry();
+        g.setAttribute('position',
+          new THREE.Float32BufferAttribute(mp,3));
+        g.setAttribute('color',
+          new THREE.Float32BufferAttribute(mc,3));
+        g.computeVertexNormals();
+        return new THREE.Mesh(g,new THREE.MeshBasicMaterial({
+          vertexColors:true,side:THREE.DoubleSide,
+          transparent:true,opacity:0.92}));
+      }
+    }
+    return null;
+  }
+  var showCloud=true,showMesh=true;
+  function applyLayers(){
+    if(window.__cloudPoints)
+      window.__cloudPoints.visible=showCloud;
+    if(window.__cloudMesh)window.__cloudMesh.visible=showMesh;
+    document.getElementById('show-cloud')
+      .setAttribute('aria-pressed',showCloud?'true':'false');
+    document.getElementById('show-mesh')
+      .setAttribute('aria-pressed',showMesh?'true':'false');
+  }
+  document.querySelector('.layers').addEventListener(
+    'pointerdown',function(e){e.stopPropagation();});
+  document.getElementById('show-cloud').addEventListener(
+    'click',function(){showCloud=!showCloud;applyLayers();});
+  document.getElementById('show-mesh').addEventListener(
+    'click',function(){showMesh=!showMesh;applyLayers();});
   fetch(mediaBase+'/model3d-file/%(quoted_url)s')
   .then(function(r){
     if(!r.ok)throw new Error('absent');return r.text();
@@ -2028,6 +2109,12 @@ Nuage de points expérimental calculé sur la carte, pas un maillage.</p>
       new THREE.Float32BufferAttribute(pos,3));
     geo.setAttribute('color',
       new THREE.Float32BufferAttribute(col,3));
+    geo.computeBoundingBox();
+    var ctr=new THREE.Vector3();
+    geo.boundingBox.getCenter(ctr);
+    for(var ci=0;ci<pos.length;ci+=3){
+      pos[ci]-=ctr.x;pos[ci+1]-=ctr.y;pos[ci+2]-=ctr.z;
+    }
     geo.center();
     geo.computeBoundingSphere();
     cloudRadius=geo.boundingSphere?geo.boundingSphere.radius:1;
@@ -2035,6 +2122,15 @@ Nuage de points expérimental calculé sur la carte, pas un maillage.</p>
     var points=new THREE.Points(geo,new THREE.PointsMaterial({
       size:Math.max(0.02,cloudRadius/160),vertexColors:true}));
     group.add(points);
+    window.__cloudPoints=points;
+    // Maillage de surface derive du nuage, cote navigateur :
+    // les modeles deja calcules s'affichent sans recalcul, et
+    // la carte ne depense rien. Grille XY, hauteur moyenne par
+    // cellule, triangles entre cellules voisines dont les
+    // hauteurs restent compatibles (pas de falaise inventee).
+    var mesh=buildMesh(pos,col,cloudRadius);
+    if(mesh){group.add(mesh);window.__cloudMesh=mesh;}
+    applyLayers();
     // Bornes relatives a la taille reelle du nuage : des bornes
     // fixes empechaient de zoomer sur un nuage tres grand ou
     // tres petit.

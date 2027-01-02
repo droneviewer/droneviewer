@@ -277,6 +277,13 @@ with tempfile.TemporaryDirectory() as tmp:
                        "#scene canvas{display:block;touch-action:none}",
                        "cloudRadius*0.12", "cloudRadius*8"):
             assert needle in page, needle
+        # Restitution double : nuage et maillage, bascules.
+        for needle in ("id=\"show-cloud\"", "id=\"show-mesh\"",
+                       "Nuage de points", "Modèle 3D",
+                       "buildMesh(pos,col,cloudRadius)",
+                       "THREE.Mesh", "applyLayers()",
+                       "maillage de surface"):
+            assert needle in page, needle
         page = model3d.viewer_html(
             name, {"model3d": {"status": "running"}},
             disabled=True)
